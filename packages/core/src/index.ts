@@ -152,6 +152,10 @@ export function createRuntime(options: Options = {}): Runtime {
       received = performance.now(),
       now = Date.now(),
       busy = new Set<Promise<unknown>>();
+    let accept!: (ok: boolean) => void;
+    const admitted = new Promise<boolean>((resolve) => {
+      accept = resolve;
+    });
     const operations: Op[] = [],
       summary: Summary = { run: id, attempts: [], operations };
     const listeners = new Set<(e: Event) => void>();
@@ -245,6 +249,7 @@ export function createRuntime(options: Options = {}): Runtime {
           await clock.wait(() =>
             admission.admit(who, intent, !!r.background, fingerprint, id),
           );
+        accept(true);
         recording = true;
         await emit("queued");
         clock.check();
@@ -344,6 +349,7 @@ export function createRuntime(options: Options = {}): Runtime {
       .then(perform)
       .catch(fail)
       .finally(() => {
+        accept(false);
         finished = true;
         clock.close();
         listeners.clear();
@@ -370,6 +376,7 @@ export function createRuntime(options: Options = {}): Runtime {
         dispatch();
       });
     const handle: Handle = {
+      admitted,
       id,
       result,
       cancel() {

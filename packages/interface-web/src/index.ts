@@ -14,7 +14,7 @@ import type {
   Permission,
   Result,
 } from "hargeness";
-import type { WebOptions, WebServer, RunView } from "./types.js";
+import type { WebOptions, WebServer, RunView, Development } from "./types.js";
 export type * from "./types.js";
 
 const nonce = () => randomBytes(24).toString("base64url");
@@ -74,6 +74,7 @@ type Job = {
   result?: Result;
   cancelled?: boolean;
   preview: string;
+  progress: string[];
 };
 type Session = {
   key: string;
@@ -97,6 +98,7 @@ function view(job: Job) {
   return {
     run: job.handle.id,
     status: job.status,
+    progress: job.progress,
     text: r && "text" in r ? r.text.slice(0, 100000) : job.preview,
     code: r && "code" in r ? r.code : undefined,
     approvals: [...job.pending.values()].map(({ challenge, approval }) => ({
@@ -127,6 +129,7 @@ export function webInterface({
       url.port,
   );
   const sessions = new Map<string, Session>();
+  let dev: Development | undefined;
   let agent: Agent,
     session: string,
     started = false,
@@ -201,7 +204,8 @@ export function webInterface({
         runs: new Map(),
       };
       sessions.set(id, s);
-      json(res, { csrf: s.csrf, notice });
+      s.last = Date.now();
+      json(res, { csrf: s.csrf, notice, development: !!dev });
       return;
     }
     const s = sessions.get(id);
@@ -234,6 +238,17 @@ export function webInterface({
       json(res, {});
       return;
     }
+    if (dev && path === "/history" && !post) {
+      const items = [];
+      for (const row of await dev.recent(who)) {
+        await permit("view", row.intent);
+        items.push({ intent: row.intent, run: row.run, status: row.status });
+      }
+      const usage = await dev.report(who);
+      current();
+      json(res, { items, usage });
+      return;
+    }
     if (path === "/intents" && post) {
       await body(req, []);
       const intent = nonce();
@@ -249,6 +264,11 @@ export function webInterface({
       await permit("submit", intent);
       const slot = s.runs.get(intent);
       requireThat(slot && slot.expires > Date.now(), 404);
+      if (dev && !slot.job) {
+        const stored = await dev.lookup(who, intent);
+        current();
+        requireThat(slot.job || !stored, 409);
+      }
       const history = s.history;
       const authorizeHistory = async () => {
         const visible = await Promise.all(
@@ -277,6 +297,7 @@ export function webInterface({
       const fingerprint = hash(text!);
       if (slot.job) {
         requireThat(slot.job.fingerprint === fingerprint, 409);
+        if (dev) requireThat(await slot.job.handle.admitted, 409);
         json(res, { run: slot.job.handle.id });
         return;
       }
@@ -290,7 +311,7 @@ export function webInterface({
         session,
         identity: who,
         receivedMs: Date.now(),
-        pureOnly: true,
+        pureOnly: !dev,
         ...(reuse &&
           history === s.history && {
             history: history.flatMap((turn) => turn.messages),
@@ -307,11 +328,16 @@ export function webInterface({
         status: "accepted",
         pending: new Map(),
         preview: "",
+        progress: [],
       };
       slot.job = job;
       slot.expires = Date.now() + 900000;
       handle.on((e) => {
         if (!job.result && e.type === "started") job.status = "running";
+        if (dev && (e.type === "attempt" || e.type === "tool"))
+          job.progress.push(
+            e.type === "attempt" ? "モデル呼び出し" : "ツール " + e.status,
+          );
       });
       void handle.result.then((r) => {
         job.status = r.kind;
@@ -337,15 +363,48 @@ export function webInterface({
           s.history = [...s.history.slice(-5), { intent, messages }];
         }
       });
+      if (dev) requireThat(await handle.admitted, 409);
       json(res, { run: handle.id });
       return;
     }
-    const match = /^\/runs\/([\w-]+)(?:\/(decision|cancel))?$/.exec(path);
-    requireThat(match && post === !!match[2], 404);
+    const match = /^\/runs\/([\w-]+)(?:\/(decision|cancel|patch))?$/.exec(path);
+    requireThat(match && post === (!!match[2] && match[2] !== "patch"), 404);
     const intent = match[1]!,
       action = match[2];
     const job = s.runs.get(intent)?.job;
-    requireThat(job, 404);
+    if (dev && !post) {
+      await permit("view", intent);
+      const row = await dev.lookup(who, intent);
+      current();
+      if (action === "patch") {
+        requireThat(
+          row &&
+            row.status === "done" &&
+            row.patchAvailable &&
+            (!job || job.result?.kind === "done"),
+          404,
+        );
+        await permit("patch", intent);
+        const patch = await dev.patch(who, row.run);
+        await permit("view", intent);
+        await permit("patch", intent);
+        json(res, { patch });
+        return;
+      }
+      requireThat(job || row, 404);
+      json(
+        res,
+        job
+          ? {
+              ...view(job),
+              patchAvailable:
+                job.result?.kind === "done" && !!row?.patchAvailable,
+            }
+          : { ...row, approvals: [] },
+      );
+      return;
+    }
+    requireThat(job && action !== "patch", 404);
     if (action === "cancel") {
       await body(req, []);
       await permit("cancel", intent);
@@ -394,8 +453,20 @@ export function webInterface({
   return {
     async start(o) {
       requireThat(
-        !started && !closing && o.mode === "preview" && o.session.trim(),
+        !started &&
+          !closing &&
+          (o.mode === "preview" || o.mode === "development") &&
+          o.session.trim(),
       );
+      if (o.mode === "development") {
+        requireThat(
+          !o.agent.issues.length &&
+            [o.lookup, o.recent, o.patch, o.report].every(
+              (f) => typeof f === "function",
+            ),
+        );
+        dev = o;
+      }
       agent = o.agent;
       session = o.session;
       started = true;

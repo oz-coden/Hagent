@@ -1,0 +1,28 @@
+{
+  "name": "@hargeness/tool-workspace",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oz-coden/Hargeness.git",
+    "directory": "packages/tool-workspace"
+  },
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "import.py"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "hargeness": "0.1.0"
+  }
+}

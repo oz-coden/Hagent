@@ -21,7 +21,13 @@ for (const root of roots) {
   });
   const core = root === "packages/core";
   assert.equal(p.name, core ? "hargeness" : "@hargeness/" + root.split("/")[1]);
-  if (!core) assert.deepEqual(p.dependencies, { hargeness: version });
+  if (!core)
+    assert.deepEqual(p.dependencies, {
+      hargeness: version,
+      ...(p.name === "@hargeness/storage-sqlite" && {
+        "@hargeness/service-runtime": version,
+      }),
+    });
   else
     assert.ok(
       Object.values(p.dependencies).every((v) => /^\d+\.\d+\.\d+$/.test(v)),
@@ -43,9 +49,10 @@ for (const root of roots) {
   const names = pack.files.map((f) => f.path);
   for (const file of names)
     assert.ok(
-      /^(?:package.json|README.md|LICENSE|dist\/[\w-]+(?:\.d\.ts|\.js)|public\/(?:index\.html|app\.js|style\.css))$/.test(
-        file,
-      ),
+      (p.name === "@hargeness/tool-workspace" && file === "import.py") ||
+        /^(?:package.json|README.md|LICENSE|dist\/[\w-]+(?:\.d\.ts|\.js)|public\/(?:index\.html|app\.js|style\.css))$/.test(
+          file,
+        ),
       file,
     );
   for (const file of ["dist/index.d.ts", "dist/index.js", "README.md"])

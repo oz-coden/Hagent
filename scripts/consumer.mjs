@@ -22,7 +22,14 @@ for (const p of packages) {
 }
 const core = packages.find((p) => p.name === "hargeness"),
   extensions = packages.filter((p) => p !== core);
-for (const group of [[core], ...extensions.map((p) => [core, p]), packages]) {
+for (const group of [
+  [core],
+  ...extensions.map((p) => [
+    ...packages.filter((dep) => Object.hasOwn(p.dependencies, dep.name)),
+    p,
+  ]),
+  packages,
+]) {
   const cwd = mkdtempSync(join(tmpdir(), "consumer-"));
   const run = (...args) =>
     execFileSync(process.execPath, args, { cwd, stdio: "inherit" });

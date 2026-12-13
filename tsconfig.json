@@ -12,6 +12,15 @@
     },
     {
       "path": "packages/interface-cli"
+    },
+    {
+      "path": "packages/service-runtime"
+    },
+    {
+      "path": "packages/storage-sqlite"
+    },
+    {
+      "path": "packages/tool-workspace"
     }
   ]
 }

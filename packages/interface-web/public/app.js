@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id);
+let development = false;
 let token,
   csrf,
   intent,
@@ -6,6 +7,7 @@ let token,
   polling = false,
   previous = "";
 const state = {
+  interrupted: "中断",
   accepted: "受付済み",
   running: "実行中…",
   limited: "出力上限",
@@ -40,6 +42,16 @@ $("login").onsubmit = async (e) => {
     const session = await api("/session", {});
     csrf = session.csrf;
     $("notice").textContent = session.notice;
+    development = session.development;
+    if (development) {
+      $("history").hidden = false;
+      $("welcome").querySelector("p").textContent =
+        "指定した基準版から依頼ごとに新しいコピーを作成します。変更はパッチで取得できます。";
+      $("sample").textContent = "空入力の不具合を修正する ↗";
+      await refresh();
+    } else {
+      $("settings").replaceWith($("notice"));
+    }
     $("gate").hidden = true;
     $("desk").hidden = false;
     $("text").focus();
@@ -60,7 +72,9 @@ $("login").onsubmit = async (e) => {
   }
 };
 $("sample").onclick = () => {
-  $("text").value = "/square 12";
+  $("text").value = development
+    ? "集計処理を調査し、空入力で失敗する問題を直してビルドとテストを実行してください。"
+    : "/square 12";
   $("text").focus();
 };
 $("text").onkeydown = (e) => {
@@ -85,6 +99,9 @@ function scroll() {
 }
 function busy(on) {
   $("submit").hidden = on;
+  $("lookup").disabled = on;
+  if (on && development) $("settings").open = false;
+  if (!on) $("progress").textContent = "";
   $("stop").hidden = !on;
   $("text").disabled = on;
   if (!on) {
@@ -101,7 +118,25 @@ function decisions(items) {
   for (const item of items) {
     const preview = document.createElement("pre");
     preview.textContent =
-      "確認用の模擬承認\n" + JSON.stringify(item.plan, null, 2);
+      (development
+        ? "操作の承認 · " +
+          item.plan.tool +
+          " · " +
+          new Date(item.expiresMs).toLocaleTimeString() +
+          " まで"
+        : "確認用の模擬承認") +
+      "\n" +
+      JSON.stringify(item.plan, null, 2);
+    if (development && item.plan.normalized.diff) {
+      const { diff, before, after, ...meta } = item.plan.normalized;
+      preview.textContent =
+        "編集内容の確認 · " +
+        new Date(item.expiresMs).toLocaleTimeString() +
+        " まで\n" +
+        JSON.stringify(meta, null, 2) +
+        "\n" +
+        diff;
+    }
     panel.append(preview);
     for (const choice of ["approve", "deny"]) {
       const b = document.createElement("button");
@@ -133,17 +168,27 @@ async function poll() {
       return;
     }
     decisions(r.approvals);
+    if (development)
+      $("progress").textContent = r.progress?.slice(-4).join(" → ") || "";
     const active = ["running", "accepted"].includes(r.status);
     const footer = [state[r.status], r.code, ...(r.operations ?? [])]
       .filter(Boolean)
       .join(" · ");
-    answer.textContent = r.text + (r.status === "done" ? "" : "\n" + footer);
+    answer.textContent =
+      r.text + (development || r.status === "done" ? "" : "\n" + footer);
     const usage = r.attempts
       ?.map((a) => (a.input ?? "—") + " 入力 / " + (a.output ?? "—") + " 出力")
       .join(" · ");
     $("hint").textContent = usage || footer;
     scroll();
-    if (!active) busy(false);
+    if (!active) {
+      if (development) {
+        answer.append(document.createTextNode("\n" + footer + " · " + r.run));
+        if (r.patchAvailable) attachPatch(answer, intent);
+        void refresh().catch(() => warn("履歴の更新に失敗しました。"));
+      }
+      busy(false);
+    }
   } catch (e) {
     if (["401", "403", "404"].includes(e.message)) {
       warn("状態を確認できません。再送せず接続を確認してください。");
@@ -189,3 +234,67 @@ $("stop").onclick = async () => {
     warn("中止を確認できません。");
   }
 };
+
+async function refresh() {
+  const { items, usage: u } = await api("/history");
+  $("budget").textContent =
+    "今月の残枠 " +
+    u.remaining.toLocaleString() +
+    " / " +
+    u.limit.toLocaleString() +
+    " tokens · 入力 " +
+    u.input +
+    " · 出力 " +
+    u.output +
+    " · 予約・保留 " +
+    u.held +
+    " · 要照合 " +
+    u.pending +
+    "件";
+  $("recent").replaceChildren(
+    ...items.map(
+      (item) =>
+        new Option(
+          item.run.slice(0, 8) + " · " + (state[item.status] ?? item.status),
+          item.intent,
+        ),
+    ),
+  );
+  $("lookup").hidden = $("recent").hidden = !items.length;
+}
+$("lookup").onclick = async () => {
+  if (intent || !$("recent").value) return;
+  intent = $("recent").value;
+  $("welcome").hidden = true;
+  answer = line("answer", "照会中…");
+  busy(true);
+  await poll();
+};
+function attachPatch(node, id) {
+  const button = document.createElement("button");
+  button.className = "quiet patch";
+  button.textContent = "差分を確認";
+  node.append(button);
+  button.onclick = async () => {
+    try {
+      const { patch } = await api("/runs/" + id + "/patch");
+      const pre = document.createElement("pre");
+      pre.textContent = patch;
+      const download = document.createElement("button");
+      download.textContent = "パッチを保存";
+      download.onclick = () => {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(
+          new Blob([patch], { type: "text/plain" }),
+        );
+        link.download = "changes-" + id + ".patch";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      };
+      button.replaceWith(pre, download);
+      scroll();
+    } catch {
+      warn("差分を取得できません。閲覧権と実行結果を確認してください。");
+    }
+  };
+}

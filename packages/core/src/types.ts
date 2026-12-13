@@ -271,6 +271,8 @@ export type Result = Summary &
     | { kind: "failed" | "cancelled" | "timeout" | "pending"; code: string }
   );
 export type Handle = {
+  /** Resolves after the admission hook succeeds, or false on rejection. */
+  admitted?: Promise<boolean>;
   id: string;
   result: Promise<Result>;
   cancel(): void;

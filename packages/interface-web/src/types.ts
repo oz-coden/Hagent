@@ -5,6 +5,29 @@ export type RunView = {
   run: string;
   status: "accepted" | "running" | "interrupted" | Result["kind"];
 };
+type Archive = RunView & {
+  intent: string;
+  text: string;
+  operations: string[];
+  patchAvailable: boolean;
+};
+export type Development = {
+  mode: "development";
+  lookup(who: Identity, intent: string): Promise<Archive | null>;
+  recent(who: Identity): Promise<Archive[]>;
+  patch(who: Identity, run: string): Promise<string>;
+  report(
+    who: Identity,
+  ): Promise<{
+    remaining: number;
+    limit: number;
+    pending: number;
+    input: number;
+    output: number;
+    held: number;
+    attempts: number;
+  }>;
+};
 export type WebOptions = {
   origin: string;
   notice?: string;
@@ -18,7 +41,7 @@ export type WebOptions = {
 export type WebServer = {
   readonly approve: Approve;
   start(
-    o: { agent: Agent; session: string } & { mode: "preview" },
+    o: { agent: Agent; session: string } & ({ mode: "preview" } | Development),
   ): Promise<void>;
   close(): Promise<void>;
 };
