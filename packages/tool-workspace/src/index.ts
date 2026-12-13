@@ -339,3 +339,4 @@ export async function workspace(options: WorkspaceOptions) {
     },
   };
 }
+export { project, type ProjectOptions } from "./project.js";

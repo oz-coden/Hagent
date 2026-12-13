@@ -16,7 +16,39 @@ function check(x: unknown): asserts x {
 }
 const key = (w: Identity) => JSON.stringify([w.scope, w.principal, w.audience]);
 const month = () => new Date().toISOString().slice(0, 7);
+export type Turn = {
+  thread: string;
+  prompt: string;
+  route: string;
+  contextTurns: number;
+};
+export type Prices = {
+  monthlyMicros: number;
+  runMicros: number;
+  rates: readonly {
+    provider: string;
+    model: string;
+    inputPerK: number;
+    outputPerK: number;
+  }[];
+};
+export type ProjectStore = Store & {
+  forTurn(who: Identity, turn: Turn): Store["admission"];
+  threads(who: Identity): { id: string; title: string; count: number }[];
+  turn(who: Identity, intent: string): (Turn & { run: string }) | null;
+  turns(
+    who: Identity,
+    thread: string,
+    before?: number,
+  ): (Turn & RunSummary & { cursor: number; text: string })[];
+  spending(
+    who: Identity,
+    run?: string,
+  ): { spent: number; reserved: number; remaining: number; limit: number };
+  unresolved(who: Identity): string[];
+};
 export type Options = {
+  prices?: Prices;
   path: string;
   namespace?: string;
   owner: Identity;
@@ -30,7 +62,21 @@ export function openStore({
   namespace = "",
   monthlyTokens,
   runTokens,
-}: Options): Store {
+  prices: settings,
+}: Options): ProjectStore {
+  const prices = structuredClone(settings);
+  if (prices) {
+    for (const n of [
+      prices.monthlyMicros,
+      prices.runMicros,
+      ...prices.rates.flatMap((r) => [r.inputPerK, r.outputPerK]),
+    ])
+      check(Number.isSafeInteger(n) && n > 0);
+    check(
+      new Set(prices.rates.map((r) => JSON.stringify([r.provider, r.model])))
+        .size === prices.rates.length,
+    );
+  }
   const identity = key(owner);
   const ownerKey = JSON.stringify([identity, namespace]);
   const access = (w: Identity) => check(key(w) === identity);
@@ -83,6 +129,7 @@ export function openStore({
   function recover() {
     atomic(() => {
       db.exec(`
+ UPDATE costs SET held=0 WHERE id IN (SELECT id FROM attempts WHERE state='reserved');
  UPDATE runs SET status='pending',code='archive'
  WHERE status='settling' OR (status IN ('done','limited') AND answer IS NULL)
  OR (status IN ('accepted','running') AND EXISTS
@@ -103,6 +150,9 @@ export function openStore({
  CREATE TABLE IF NOT EXISTS events(run TEXT REFERENCES runs,seq INTEGER,type TEXT,status TEXT,PRIMARY KEY(run,seq));
  CREATE TABLE IF NOT EXISTS sealed(family TEXT,intent TEXT,reason TEXT,PRIMARY KEY(family,intent));
  CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,run TEXT REFERENCES runs,intent TEXT,family TEXT,resource TEXT,fingerprint TEXT,plan TEXT,fence TEXT,state TEXT,result TEXT,proof TEXT);
+ CREATE TABLE IF NOT EXISTS turns(run TEXT PRIMARY KEY REFERENCES runs,thread TEXT,prompt TEXT,route TEXT,contextTurns INTEGER);
+ CREATE INDEX IF NOT EXISTS turns_by_thread ON turns(thread);
+ CREATE TABLE IF NOT EXISTS costs(id TEXT PRIMARY KEY REFERENCES attempts, inputRate INTEGER,outputRate INTEGER,held INTEGER,spent INTEGER DEFAULT 0);
  CREATE INDEX IF NOT EXISTS ops_by_run ON ops(run,state);
  CREATE INDEX IF NOT EXISTS resource_state ON ops(resource,state);
  CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,run TEXT REFERENCES runs,period TEXT,reserved INTEGER,held INTEGER,state TEXT,input INTEGER,output INTEGER,evidence TEXT);
@@ -183,6 +233,31 @@ export function openStore({
       limit,
     };
   }
+  function spending(run?: string) {
+    check(prices);
+    const row = one(
+      `SELECT COALESCE(SUM(c.spent),0) spent,COALESCE(SUM(c.held),0) held FROM costs c JOIN attempts a USING(id) WHERE ${run ? "a.run=?" : "a.period=?"}`,
+      run ?? month(),
+    )!;
+    const limit = run ? prices.runMicros : prices.monthlyMicros,
+      spent = Number(row.spent),
+      reserved = Number(row.held);
+    check(Number.isSafeInteger(spent + reserved));
+    return {
+      spent,
+      reserved,
+      remaining: Math.max(0, limit - spent - reserved),
+      limit,
+    };
+  }
+  // Integer micro-USD, rounded up once per attempt. Rates are frozen at reservation.
+  function quote(input: number, output: number, i: number, o: number) {
+    const n = Number(
+      (BigInt(input) * BigInt(i) + BigInt(output) * BigInt(o) + 999n) / 1000n,
+    );
+    check(Number.isSafeInteger(n) && n >= 0);
+    return n;
+  }
   function evidence(id: string, e: Evidence, final: boolean) {
     const r = one("SELECT * FROM attempts WHERE id=?", id);
     check(r && (r.state === "submitted" || (final && r.state === "reserved")));
@@ -194,6 +269,26 @@ export function openStore({
     for (const n of [input, output])
       check(n === null || (Number.isSafeInteger(n) && n >= 0));
     const known = !e.conflict && input !== null && output !== null;
+    if (prices && final) {
+      const cost = one("SELECT * FROM costs WHERE id=?", id);
+      check(cost);
+      const settled = known || free;
+      const spent =
+        known && !free
+          ? quote(
+              input,
+              output,
+              Number(cost.inputRate),
+              Number(cost.outputRate),
+            )
+          : 0;
+      write(
+        "UPDATE costs SET held=?,spent=? WHERE id=?",
+        settled ? 0 : Number(cost.held),
+        spent,
+        id,
+      );
+    }
     const held =
       free || known
         ? 0
@@ -293,19 +388,99 @@ export function openStore({
       e.status ?? null,
     );
   }
-  return {
-    admission: {
+  function admission(turn?: Turn): Store["admission"] {
+    return {
       async admit(w, intent, _bg, fingerprint, run) {
         access(w);
-        write(
-          "INSERT INTO runs(run,owner,intent,fingerprint,status,acceptedMs) VALUES(?,?,?,?,'accepted',?)",
-          run,
-          ownerKey,
-          intent,
-          fingerprint,
-          Date.now(),
-        );
+        atomic(() => {
+          write(
+            "INSERT INTO runs(run,owner,intent,fingerprint,status,acceptedMs) VALUES(?,?,?,?,'accepted',?)",
+            run,
+            ownerKey,
+            intent,
+            fingerprint,
+            Date.now(),
+          );
+          if (turn)
+            write(
+              "INSERT INTO turns VALUES(?,?,?,?,?)",
+              run,
+              turn.thread,
+              turn.prompt,
+              turn.route,
+              turn.contextTurns,
+            );
+        });
       },
+    };
+  }
+  return {
+    admission: admission(),
+    forTurn(w, t) {
+      access(w);
+      return admission({ ...t });
+    },
+    threads(w) {
+      access(w);
+      return all(
+        `WITH grouped AS (
+        SELECT thread,COUNT(*) n,MIN(turns.rowid) firstRow,MAX(turns.rowid) lastRow
+        FROM turns JOIN runs USING(run) WHERE owner=? GROUP BY thread
+      ) SELECT g.thread,g.n,substr(t.prompt,1,60) title FROM grouped g
+        JOIN turns t ON t.rowid=g.firstRow ORDER BY g.lastRow DESC`,
+        ownerKey,
+      ).map((r) => ({
+        id: String(r.thread),
+        title: String(r.title),
+        count: Number(r.n),
+      }));
+    },
+    turn(w, intent) {
+      access(w);
+      const row = one(
+        "SELECT turns.* FROM turns JOIN runs USING(run) WHERE owner=? AND intent=?",
+        ownerKey,
+        intent,
+      );
+      return row
+        ? {
+            run: String(row.run),
+            thread: String(row.thread),
+            route: String(row.route),
+            prompt: String(row.prompt),
+            contextTurns: Number(row.contextTurns),
+          }
+        : null;
+    },
+    turns(w, thread, before = Number.MAX_SAFE_INTEGER) {
+      access(w);
+      return all(
+        `SELECT ${summaryFields},answer,turns.*,turns.rowid cursor
+        FROM runs JOIN turns USING(run) WHERE owner=? AND thread=? AND turns.rowid<? ORDER BY turns.rowid DESC LIMIT 32`,
+        ownerKey,
+        thread,
+        before,
+      ).map((row) => ({
+        ...summary(row),
+        cursor: Number(row.cursor),
+        text: uncertain.has(String(row.run)) ? "" : String(row.answer ?? ""),
+        thread,
+        prompt: String(row.prompt),
+        route: String(row.route),
+        contextTurns: Number(row.contextTurns),
+      }));
+    },
+    spending(w, run) {
+      access(w);
+      if (run)
+        check(one("SELECT 1 FROM runs WHERE owner=? AND run=?", ownerKey, run));
+      return spending(run);
+    },
+    unresolved(w) {
+      access(w);
+      return all("SELECT id FROM ops WHERE state IN ('unknown','started')").map(
+        (r) => String(r.id),
+      );
     },
     records: {
       // A plain Core host may use the same store without a workspace.
@@ -463,6 +638,33 @@ export function openStore({
             units,
             units,
           );
+          if (prices) {
+            const rate = prices.rates.find(
+              (r) => r.provider === a.provider && r.model === a.model,
+            );
+            check(
+              rate &&
+                Number.isSafeInteger(a.maxOutput) &&
+                a.maxOutput > 0 &&
+                units >= a.maxOutput,
+            );
+            const hold = quote(
+              units - a.maxOutput,
+              a.maxOutput,
+              rate.inputPerK,
+              rate.outputPerK,
+            );
+            check(
+              hold <= spending().remaining && hold <= spending(a.run).remaining,
+            );
+            write(
+              "INSERT INTO costs(id,inputRate,outputRate,held) VALUES(?,?,?,?)",
+              a.id,
+              rate.inputPerK,
+              rate.outputPerK,
+              hold,
+            );
+          }
         });
       },
       async submit(id) {
@@ -475,7 +677,7 @@ export function openStore({
         evidence(id, e, false);
       },
       async finish(id, e) {
-        evidence(id, e, true);
+        atomic(() => evidence(id, e, true));
       },
     },
     async report(w) {
