@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Agent console</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div><span class="mark" aria-hidden="true">✳</span> Agent console</div>
+      <span id="state">未接続</span>
+    </header>
+    <main>
+      <section id="gate">
+        <p class="tag">LOCAL PREVIEW</p>
+        <h1>エージェントに接続</h1>
+        <p>ホストで設定したセッションキーを入力してください。</p>
+        <form id="login">
+          <label for="key">セッションキー</label>
+          <div class="row">
+            <input
+              type="password"
+              id="key"
+              autocomplete="off"
+              required
+            /><button>接続</button>
+          </div>
+        </form>
+      </section>
+      <section id="desk" hidden>
+        <div id="notice"></div>
+        <div id="log" aria-live="polite">
+          <div id="welcome">
+            <p class="tag">LOCAL PREVIEW</p>
+            <h1>何を手伝いましょうか？</h1>
+            <p>テキストと計算を利用できます。直近6往復を次の依頼に含めます。</p>
+            <button class="quiet" id="sample">12 × 12 を計算する ↗</button>
+          </div>
+        </div>
+        <div class="dock">
+          <div id="approval"></div>
+          <form id="send">
+            <textarea
+              id="text"
+              rows="3"
+              maxlength="16000"
+              placeholder="メッセージを入力"
+              aria-label="メッセージ"
+              required
+            ></textarea>
+            <div class="row">
+              <small id="hint">Ctrl + Enter で送信</small
+              ><button id="submit">送信 ↑</button
+              ><button type="button" id="stop" hidden>中止 ■</button>
+            </div>
+          </form>
+        </div>
+      </section>
+      <p role="alert" id="error"></p>
+    </main>
+  </body>
+</html>

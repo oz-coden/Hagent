@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/provider-openai"
+    },
+    {
+      "path": "packages/interface-web"
+    },
+    {
+      "path": "packages/interface-cli"
+    }
+  ]
+}

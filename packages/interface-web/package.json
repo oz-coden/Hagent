@@ -1,0 +1,28 @@
+{
+  "name": "@hargeness/interface-web",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oz-coden/Hargeness.git",
+    "directory": "packages/interface-web"
+  },
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "public"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "hargeness": "0.1.0"
+  }
+}

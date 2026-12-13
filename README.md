@@ -1,0 +1,63 @@
+# Hargeness
+
+Node.js のアプリにエージェントを組み込むための TypeScript ランタイム。モデル通信、操作、利用者との入出力をそれぞれ独立に選べます。最初のプレビューでは、ブラウザまたは端末からテキストと純粋な計算を扱います。
+
+## Ubuntu で試す
+
+Node.js 24.24.0 以降の 24 系または 26.15.0 以降の 26 系と npm を使用します。リポジトリのルートで実行してください。npm 公開前のためソースからビルドします。
+
+```bash
+npm ci --ignore-scripts
+npm run build
+npm run cli -- /square 12
+```
+
+初期設定ではネットワーク通信を行わないデモ用 Provider が動き、計算結果は 144 です。通常の文章はそのまま返します。対話モードは `npm run cli`、終了は `/quit`、割り込みは Ctrl+C です。
+
+### ブラウザで使う
+
+パスワードマネージャーなどで起動ごとに新しいランダムなキーを用意します。半角英数字、ハイフン、アンダースコアで 32〜128 文字です。API 鍵とは必ず別の値にしてください。
+
+```bash
+read -rs -p 'Session key: ' HARGENESS_SESSION && echo
+export HARGENESS_SESSION
+npm run web
+```
+
+[ローカル画面](http://127.0.0.1:8787) で同じキーを入力します。別端末からは Ubuntu ホストへ `ssh -N -L 8787:127.0.0.1:8787 user@host` で転送し、ブラウザでは同じ URL を使います。ポートはサーバーの `PORT` で変更できます。
+
+- `/square 12` で計算、`/wait` で10秒待つ間に「中止」を試せます。
+- 閲覧できる直近6往復までを次の依頼に含めます。過去の依頼に対する閲覧権を確認できなければ、会話の履歴を破棄します。画面の再読み込みで表示は消えますが、同じキーの会話はサーバーのメモリに残ります。別の会話を始めるには新しいキーで再起動してください。
+- 接続は起動から1時間で終了します。20秒間の生存通知途絶で実行中の依頼を取り消します。背面タブの休止にも注意してください。
+- ファイル操作、シェル、永続保存を提供しません。公開ネットワーク向けのサーバーではありません。
+
+### OpenAI を明示的に選ぶ
+
+**従量課金が発生し得ます。** 本文、直近の会話、計算結果を OpenAI に送ります。外部に送れない情報を含めないでください。鍵はホストの環境だけに設定します。
+
+```bash
+read -rs -p 'API key: ' OPENAI_API_KEY && echo
+export OPENAI_API_KEY
+export OPENAI_MODEL=gpt-4.1
+export HARGENESS_PROVIDER=responses
+npm run web
+```
+
+Chat Completions は `HARGENESS_PROVIDER=chat`、ローカルに戻す場合は `HARGENESS_PROVIDER=demo` を指定します。CLI でも同じ設定を利用できます。終了後は `unset OPENAI_API_KEY OPENAI_MODEL HARGENESS_PROVIDER HARGENESS_SESSION` でシェルから設定を外せます。
+
+ローカルアプリは1依頼あたり最大4試行、各試行の出力上限は2,048トークンです。金額上限や請求管理はありません。使用量の欠測は「—」または「?」です。中止前に送信したリクエストの課金を取り消すことはできません。
+
+## 開発者向け
+
+| パッケージ | 役割 |
+| --- | --- |
+| [hargeness](packages/core) | 実行枠、期限、Tool 検査、認可、使用量 |
+| [@hargeness/provider-openai](packages/provider-openai) | Responses、Chat Completions |
+| [@hargeness/interface-web](packages/interface-web) | ループバックの Web プレビュー |
+| [@hargeness/interface-cli](packages/interface-cli) | 単発・対話実行と割り込み |
+
+[設計と開発手順](docs/development.md) · [検証とレビューの観点](docs/validation.md) · [最小の外部利用例](tests/consumer.ts)
+
+## ライセンス
+
+Hargeness は [MIT License](LICENSE) で提供します。各 npm パッケージに同じライセンス全文を収録しています。第三者の依存パッケージにはそれぞれのライセンスが適用されます。
