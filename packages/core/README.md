@@ -18,6 +18,12 @@ export async function ask(provider: Provider, model: string, input: string) {
 
 Use `createRuntime().agent(definition)` when several agents share concurrency and rate limits. Close the runtime from its owner. Inspect `agent.issues` for excluded tools. Anonymous requests have access only to pure tools. Set `pureOnly: true` for a restricted authenticated request. A pending outcome requires reconciliation. Never automatically replay it.
 
-For requests with history, provide `authorizeHistory` to recheck access before each model attempt. Only an explicit `true` permits sending the history. A tool that outlives its timeout stops further tool starts in the same run.
+A tool that outlives its timeout stops further tool starts in the same run.
 
 The host supplies trusted implementations and access checks. In-process JavaScript is fully trusted. Avoid placing secrets in requests, identifiers or callbacks that render text.
+
+## Authorizing conversation history
+
+If you omit `authorizeHistory`, the host is responsible for checking that the supplied history may be sent. Core uses that history without rechecking access.
+
+If access can change during a run, pass an async `authorizeHistory` callback with the history. For nonempty history, Core calls it before each model attempt, including after a tool call. Only an explicit `true` allows the attempt to proceed. If the callback returns `false` or throws, Core stops the run before sending that request.
