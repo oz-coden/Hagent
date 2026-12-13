@@ -336,39 +336,39 @@ export function createRuntime(options: Options = {}): Runtime {
           type: "terminal",
           status: terminal.kind,
         };
-        let committed = false;
-        if (records?.finalize) {
+        const sink = records?.terminal;
+        if (sink) {
+          // Preserve the candidate until the writer has resolved an uncertain
+          // acknowledgement. Only the writer may choose the fallback record.
+          const candidate: FinalRecord = freeze(
+            "text" in terminal
+              ? { run: id, kind: terminal.kind, text: terminal.text }
+              : { run: id, kind: terminal.kind, code: terminal.code },
+          );
+          freeze(event);
           const cleanup = new Clock(busy, undefined, 5000);
           try {
-            // Keep conversation history, assets and usage evidence out of this hook.
-            const result: FinalRecord =
-              "text" in terminal
-                ? { run: id, kind: terminal.kind, text: terminal.text }
-                : { run: id, kind: terminal.kind, code: terminal.code };
-            // Acknowledged commits win even when a synchronous write ran long.
             await cleanup.race(() =>
-              records.finalize!(
-                freeze(event),
-                freeze(result),
-                meta,
-                cleanup.signal,
-              ),
+              sink.commit(event, candidate, meta, cleanup.signal),
             );
-            committed = true;
           } catch {
-            terminal = fail(new Stop("archive", "pending"));
-            event = { ...event, status: terminal.kind };
+            cleanup.cancel();
+            let committed = false;
+            try {
+              committed =
+                sink.reconcile(event, candidate, meta) === "committed";
+            } catch {
+              // No authoritative receipt. Never publish the candidate on error.
+            }
+            if (!committed) terminal = fail(new Stop("archive", "pending"));
           } finally {
             cleanup.close();
           }
-        }
-        if (records && !committed) {
+        } else if (records) {
           try {
             await settle(clock, () => records.append(freeze(event), meta));
           } catch {
-            terminal = fail(
-              new Stop(records.finalize ? "archive" : "record", "pending"),
-            );
+            terminal = fail(new Stop("record", "pending"));
           }
         }
         publish({ ...event, status: terminal.kind });

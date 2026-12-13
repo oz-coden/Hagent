@@ -14,7 +14,13 @@ import type {
   Permission,
   Result,
 } from "hargeness";
-import type { WebOptions, WebServer, RunView, Development } from "./types.js";
+import type {
+  WebOptions,
+  WebServer,
+  RunView,
+  Development,
+  HistoryItem,
+} from "./types.js";
 export type * from "./types.js";
 
 const nonce = () => randomBytes(24).toString("base64url");
@@ -92,6 +98,26 @@ function cancel(job: Job) {
 }
 function revoke(s: Session) {
   for (const { job } of s.runs.values()) if (job) cancel(job);
+}
+// Keep the live session on the same side of the publication boundary for
+// history, details and downloads, even while a commit response is in flight.
+function publication(row: HistoryItem, job?: Job) {
+  if (job) {
+    requireThat(job.handle.id === row.run, 503);
+    if (!job.result)
+      return { status: job.status, code: null, patchAvailable: false };
+    const result = job.result;
+    requireThat(
+      row.status === result.kind &&
+        row.code === ("code" in result ? result.code : null),
+      503,
+    );
+  }
+  return {
+    status: row.status,
+    code: row.code,
+    patchAvailable: row.status === "done" && row.patchAvailable,
+  };
 }
 function view(job: Job) {
   const r = job.result;
@@ -245,10 +271,8 @@ export function webInterface({
         items.push({
           intent: row.intent,
           run: row.run,
-          status: row.status,
+          ...publication(row, s.runs.get(row.intent)?.job),
           acceptedMs: row.acceptedMs,
-          code: row.code,
-          patchAvailable: row.patchAvailable,
           completedOps: row.completedOps,
           otherOps: row.otherOps,
         });
@@ -386,14 +410,10 @@ export function webInterface({
       await permit("view", intent);
       const row = await dev.lookup(who, intent);
       current();
+      requireThat(row && row.intent === intent, 404);
+      const state = publication(row, job);
       if (action === "patch") {
-        requireThat(
-          row &&
-            row.status === "done" &&
-            row.patchAvailable &&
-            (!job || job.result?.kind === "done"),
-          404,
-        );
+        requireThat(state.patchAvailable, 404);
         await permit("patch", intent);
         const patch = await dev.patch(who, row.run);
         await permit("view", intent);
@@ -401,21 +421,19 @@ export function webInterface({
         json(res, { patch });
         return;
       }
-      requireThat(job || row, 404);
-      json(
-        res,
-        job
-          ? {
-              ...view(job),
-              ...(job.result && { text: row?.text ?? "" }),
-              commands: row?.commands,
-              completedOps: row?.completedOps,
-              otherOps: row?.otherOps,
-              patchAvailable:
-                job.result?.kind === "done" && !!row?.patchAvailable,
-            }
-          : { ...row, approvals: [] },
-      );
+      json(res, {
+        ...(job ? view(job) : { ...row, approvals: [] }),
+        ...state,
+        text:
+          job && !job.result
+            ? job.preview
+            : state.status === "done" || state.status === "limited"
+              ? row.text
+              : "",
+        commands: row.commands,
+        completedOps: row.completedOps,
+        otherOps: row.otherOps,
+      });
       return;
     }
     requireThat(job && action !== "patch", 404);

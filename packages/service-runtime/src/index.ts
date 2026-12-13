@@ -10,6 +10,7 @@ import {
   type Journal,
   type RecordSink,
   type Result,
+  type TerminalSink,
 } from "hargeness";
 
 export type RunSummary = {
@@ -45,11 +46,13 @@ export type Store = {
   recent(who: Identity): Promise<RunSummary[]>;
   patch(who: Identity, run: string): Promise<string>;
   report(who: Identity): Promise<UsageReport>;
+  reconcile: TerminalSink["reconcile"];
   archive(
-    who: Identity,
+    who: Identity & { intent: string },
     result: FinalRecord,
     patch: string,
     event: Event,
+    signal: AbortSignal,
   ): Promise<void>;
   close(): Promise<void>;
 };
@@ -68,25 +71,18 @@ export function developmentAgent(
     admission: store.admission,
     journal: store.journal,
     records: {
-      ...store.records,
-      async finalize(event, result, owner, signal) {
-        const patch = await workspace.finish(result.run);
-        signal.throwIfAborted();
-        try {
-          await store.archive(owner, result, patch, event);
-        } catch (error) {
-          // A lost acknowledgement may follow a successful transaction.
-          const saved = await store.lookup(owner, owner.intent);
-          if (
-            saved?.run !== result.run ||
-            saved.status !== result.kind ||
-            saved.code !== ("code" in result ? result.code : null) ||
-            saved.text !==
-              ("text" in result ? result.text.slice(0, 100000) : "") ||
-            saved.patchAvailable !== (result.kind === "done" && !!patch)
-          )
-            throw error;
-        }
+      append: (event, meta) => store.records.append(event, meta),
+      ...(store.records.usage && {
+        usage: store.records.usage.bind(store.records),
+      }),
+      terminal: {
+        async commit(event, result, owner, signal) {
+          const patch = await workspace.finish(result.run);
+          signal.throwIfAborted();
+          await store.archive(owner, result, patch, event, signal);
+        },
+        reconcile: (event, result, owner) =>
+          store.reconcile(event, result, owner),
       },
     },
     accounting: store.accounting,
@@ -94,6 +90,8 @@ export function developmentAgent(
   if (
     core.issues.length ||
     !store.journal.durable ||
+    typeof store.reconcile !== "function" ||
+    typeof store.archive !== "function" ||
     !definition.authorize ||
     !definition.tools?.length
   )

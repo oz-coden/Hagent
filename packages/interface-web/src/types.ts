@@ -5,7 +5,7 @@ export type RunView = {
   run: string;
   status: "accepted" | "running" | "interrupted" | Result["kind"];
 };
-type HistoryItem = RunView & {
+export type HistoryItem = RunView & {
   intent: string;
   acceptedMs: number | null;
   code: string | null;

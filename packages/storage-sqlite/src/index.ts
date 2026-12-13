@@ -84,7 +84,7 @@ export function openStore({
     atomic(() => {
       db.exec(`
  UPDATE runs SET status='pending',code='archive'
- WHERE (status IN ('done','limited') AND answer IS NULL)
+ WHERE status='settling' OR (status IN ('done','limited') AND answer IS NULL)
  OR (status IN ('accepted','running') AND EXISTS
     (SELECT 1 FROM events WHERE events.run=runs.run AND type='settling'));
  UPDATE ops SET state='unknown' WHERE state='started';
@@ -122,17 +122,21 @@ export function openStore({
     db
       .prepare("INSERT OR IGNORE INTO sealed VALUES(?,?,?)")
       .run(family, intent, reason);
-  const summaryFields = `run,intent,status,acceptedMs,code,patch<>'' AS hasPatch,
+  // Scoped to this exclusive writer. If even the fallback cannot be saved,
+  // keep the run closed to late commits and hide unconfirmed artifacts.
+  const uncertain = new Set<string>();
+  const summaryFields = `run,intent,CASE WHEN status='settling' THEN 'running' ELSE status END AS status,acceptedMs,code,patch<>'' AS hasPatch,
     (SELECT count(*) FROM ops WHERE ops.run=runs.run AND state='ok') AS completedOps,
     (SELECT count(*) FROM ops WHERE ops.run=runs.run AND state<>'ok') AS otherOps`;
   function summary(row: NonNullable<ReturnType<typeof one>>): RunSummary {
+    const unresolved = uncertain.has(String(row.run));
     return {
       run: String(row.run),
       intent: String(row.intent),
-      status: row.status as RunSummary["status"],
+      status: unresolved ? "pending" : (row.status as RunSummary["status"]),
       acceptedMs: row.acceptedMs == null ? null : Number(row.acceptedMs),
-      code: row.code == null ? null : String(row.code),
-      patchAvailable: !!row.hasPatch,
+      code: unresolved ? "archive" : row.code == null ? null : String(row.code),
+      patchAvailable: !unresolved && row.status === "done" && !!row.hasPatch,
       completedOps: Number(row.completedOps),
       otherOps: Number(row.otherOps),
     };
@@ -142,7 +146,7 @@ export function openStore({
     const run = String(row.run);
     return {
       ...summary(row),
-      text: String(row.answer ?? ""),
+      text: uncertain.has(run) ? "" : String(row.answer ?? ""),
       commands: all(
         "SELECT result FROM ops WHERE run=? AND state='ok' ORDER BY rowid",
         run,
@@ -204,25 +208,81 @@ export function openStore({
       id,
     );
   }
-  const archive: Store["archive"] = async (w, r, patch, event) => {
+  const archive: Store["archive"] = async (w, r, patch, event, signal) => {
     access(w);
+    signal.throwIfAborted();
     check(
-      event.type === "terminal" &&
+      !uncertain.has(r.run) &&
+        event.type === "terminal" &&
         event.run === r.run &&
         event.status === r.kind,
     );
     atomic(() => {
       record(event);
       write(
-        "UPDATE runs SET status=?,code=?,answer=?,patch=? WHERE owner=? AND run=? AND status IN ('accepted','running')",
+        "UPDATE runs SET status=?,code=?,answer=?,patch=? WHERE owner=? AND intent=? AND run=? AND status IN ('accepted','running','settling')",
         r.kind,
         "code" in r ? r.code : null,
         "text" in r ? r.text.slice(0, 100000) : "",
         r.kind === "done" ? patch : "",
         ownerKey,
+        w.intent,
         r.run,
       );
     });
+  };
+  // No await between observing the receipt and fencing the losing write.
+  // The connection owns SQLite's exclusive lock throughout this decision.
+  const reconcile: Store["reconcile"] = (event, r, w) => {
+    access(w);
+    check(
+      event.type === "terminal" &&
+        event.run === r.run &&
+        event.status === r.kind,
+    );
+    if (uncertain.has(r.run)) return "pending";
+    try {
+      // A failed rollback can leave a transaction open on this connection.
+      // A row visible only inside that transaction is not a receipt.
+      check(!db.isTransaction);
+      const row = one(
+        `SELECT runs.status,code,answer,patch IS NOT NULL AS archived,events.status AS receipt
+         FROM runs LEFT JOIN events ON events.run=runs.run AND events.seq=? AND events.type='terminal'
+         WHERE owner=? AND intent=? AND runs.run=?`,
+        event.seq,
+        ownerKey,
+        w.intent,
+        r.run,
+      );
+      if (!row) return "pending";
+      if (
+        row.archived &&
+        row.receipt === r.kind &&
+        row.status === r.kind &&
+        row.code === ("code" in r ? r.code : null) &&
+        row.answer === ("text" in r ? r.text.slice(0, 100000) : "")
+      )
+        return "committed";
+      if (row.status === "pending" && row.code === "archive") return "pending";
+      check(
+        row.status === "accepted" ||
+          row.status === "running" ||
+          row.status === "settling",
+      );
+      atomic(() => {
+        record({ ...event, status: "pending" });
+        write(
+          "UPDATE runs SET status='pending',code='archive' WHERE owner=? AND intent=? AND run=? AND status IN ('accepted','running','settling')",
+          ownerKey,
+          w.intent,
+          r.run,
+        );
+      });
+    } catch {
+      // This is a local fence, not evidence of a successful database write.
+      uncertain.add(r.run);
+    }
+    return "pending";
   };
   function record(e: Event) {
     write(
@@ -249,8 +309,13 @@ export function openStore({
     },
     records: {
       // A plain Core host may use the same store without a workspace.
-      finalize: (event, result, who) => archive(who, result, "", event),
+      terminal: {
+        commit: (event, result, who, signal) =>
+          archive(who, result, "", event, signal),
+        reconcile,
+      },
       async append(e) {
+        check(e.type !== "terminal");
         atomic(() => {
           record(e);
           if (e.type === "started")
@@ -258,16 +323,13 @@ export function openStore({
               "UPDATE runs SET status='running' WHERE run=? AND status='accepted'",
               e.run,
             );
-          if (e.type === "terminal") {
-            // Development successes can only be published by archive().
-            check(e.status !== "done" && e.status !== "limited");
+          // Stop new operation starts and reservations before collecting artifacts.
+          if (e.type === "settling")
             write(
-              "UPDATE runs SET status=?,code=? WHERE run=? AND status IN ('accepted','running')",
-              e.status!,
-              e.status === "pending" ? "archive" : null,
+              "UPDATE runs SET status='settling' WHERE owner=? AND run=? AND status IN ('accepted','running')",
+              ownerKey,
               e.run,
             );
-          }
         });
       },
     },
@@ -438,8 +500,10 @@ export function openStore({
       ).map(summary);
     },
     archive,
+    reconcile,
     async patch(w, run) {
       access(w);
+      check(!uncertain.has(run));
       const row = one(
         "SELECT patch FROM runs WHERE owner=? AND run=? AND status='done'",
         ownerKey,

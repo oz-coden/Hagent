@@ -5,7 +5,7 @@ import { demo } from "../apps/development/demo.mjs";
 import { openStore } from "@hargeness/storage-sqlite";
 import { developmentAgent } from "@hargeness/service-runtime";
 import { terminal } from "@hargeness/interface-cli";
-import { test } from "node:test";
+import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
@@ -105,6 +105,9 @@ async function session(t, automatic = false) {
   const { origin, token } = await preview();
   const app = await serve({ origin, token, state, config });
   t.after(() => app.close());
+  return client(origin, token);
+}
+async function client(origin, token) {
   let csrf = "";
   async function send(path, data) {
     const r = await fetch(origin + path, {
@@ -131,7 +134,7 @@ async function session(t, automatic = false) {
     }
     throw Error("run did not reach expected state");
   }
-  return { send, submit, run, waitFor };
+  return { send, submit, run, waitFor, intent };
 }
 test("developer approval cancellation invalidates the decision and patch", async (t) => {
   const { send, run, submit, waitFor } = await session(t);
@@ -349,5 +352,201 @@ test("development publishes a single durable terminal state after collecting the
     }
     store = openStore(options);
     await verify();
+  }
+});
+
+// Hold the writer at a known boundary until Core has made its decision.
+// Use the production timeout without depending on a narrowly timed sleep.
+describe("development settlement", { concurrency: true }, () => {
+  for (const mode of [
+    "lost response",
+    "late rejection",
+    "late write",
+    "both writes blocked",
+    "class sink",
+  ]) {
+    test(mode, { timeout: 20000 }, async (t) => {
+      const { config, state } = fixture(t);
+      const { web, origin, token, who: owner } = await preview();
+      const path = join(state, "runs.sqlite");
+      const options = { ...config, owner, path };
+      const ws = await workspace({ ...config, owner });
+      const blocked = mode === "both writes blocked";
+      const delayed = [
+        "late write",
+        "lost response",
+        "late rejection",
+      ].includes(mode);
+      const done = !blocked && mode !== "late write";
+      const status = done ? "done" : "pending";
+      const code = done ? null : "archive";
+      if (blocked) {
+        await openStore(options).close();
+        const db = new DatabaseSync(path);
+        db.exec(`CREATE TRIGGER fail_terminal BEFORE INSERT ON events
+          WHEN NEW.type='terminal' BEGIN SELECT RAISE(ABORT,'unavailable'); END`);
+        db.close();
+      }
+      const store = openStore(options);
+      const entered = Promise.withResolvers(),
+        release = Promise.withResolvers();
+      let late,
+        writes = 0;
+      async function archive(...args) {
+        writes++;
+        if (mode !== "late write") await store.archive(...args);
+        if (delayed) {
+          entered.resolve();
+          await release.promise;
+          if (mode === "late write") return store.archive(...args);
+          if (mode === "late rejection") throw Error("lost acknowledgement");
+        }
+      }
+      class Records {
+        events = [];
+        usageCount = 0;
+        async append(event, meta) {
+          this.events.push(event.type);
+          return store.records.append(event, meta);
+        }
+        async usage() {
+          this.usageCount++;
+        }
+      }
+      const records = mode === "class sink" ? new Records() : store.records;
+      const agent = developmentAgent(
+        {
+          ...store,
+          records,
+          archive(...args) {
+            return (late = archive(...args));
+          },
+        },
+        {
+          provider: demo,
+          model: "exercise",
+          tools: ws.tools,
+          authorize: async () => "allow",
+          approve: async () => "allow",
+          policyRevision: async () => "fixture",
+        },
+        ws,
+      );
+      t.after(async () => {
+        release.resolve();
+        await web.close();
+        await agent.close();
+        await ws.close();
+        await store.close().catch(() => {});
+      });
+      let handle, atNotification;
+      let stale = false;
+      const notifications = [];
+      await web.start({
+        ...store,
+        mode: "development",
+        session: "fixture",
+        async lookup(...args) {
+          const row = await store.lookup(...args);
+          return stale ? { ...row, status: "running" } : row;
+        },
+        async recent(...args) {
+          const rows = await store.recent(...args);
+          return stale
+            ? rows.map((row) => ({ ...row, status: "running" }))
+            : rows;
+        },
+        agent: {
+          issues: agent.issues,
+          run(request) {
+            handle = agent.run(request);
+            handle.on((e) => {
+              if (e.type === "terminal") {
+                notifications.push(e.status);
+                atNotification = store.lookup(owner, request.intent);
+              }
+            });
+            return handle;
+          },
+        },
+      });
+      const { send, submit, run, intent } = await client(origin, token);
+      const first = await submit();
+      assert.equal(first.http, 200);
+      if (delayed) {
+        await entered.promise;
+        for (const item of [
+          await send(run),
+          (await send("/history")).items[0],
+        ]) {
+          assert.equal(item.status, "running");
+          assert.equal(item.patchAvailable, false);
+        }
+        assert.equal((await send(run + "/patch")).http, 404);
+      }
+      const result = await handle.result;
+      assert.equal(result.kind, status);
+      assert.equal(result.code ?? null, code);
+      const check = (row) => {
+        assert.equal(row.run, first.run);
+        assert.equal(row.status, status);
+        assert.equal(row.code, code);
+        assert.equal(row.patchAvailable, done);
+        assert.equal(row.completedOps, 1);
+        if ("text" in row) assert.equal(row.text, result.text ?? "");
+      };
+      check(await atNotification);
+      const verifyWeb = async () => {
+        check(await send(run));
+        const history = await send("/history");
+        check(history.items[0]);
+        assert.equal(history.usage.attempts, 5);
+        const response = await send(run + "/patch");
+        assert.equal(response.http, done ? 200 : 404);
+        if (done) assert.match(response.patch, /diff --git/);
+      };
+      await verifyWeb();
+      release.resolve();
+      if (mode === "late write" || mode === "late rejection" || blocked)
+        await assert.rejects(late);
+      else await late;
+      assert.equal((await submit()).run, first.run);
+      await verifyWeb();
+      if (done) {
+        stale = true;
+        for (const path of [run, "/history", run + "/patch"])
+          assert.equal((await send(path)).http, 503);
+        stale = false;
+      }
+      assert.deepEqual(notifications, [status]);
+      assert.equal(writes, 1);
+      if (mode === "class sink") {
+        assert.ok(records.events.includes("settling"));
+        assert.ok(records.usageCount > 0);
+      }
+      await web.close();
+      await agent.close();
+      await store.close();
+      const db = new DatabaseSync(path, { readOnly: true });
+      const terminal = db
+        .prepare("SELECT status FROM events WHERE type='terminal'")
+        .all();
+      db.close();
+      assert.deepEqual(
+        terminal.map((e) => e.status),
+        blocked ? [] : [status],
+      );
+      const reopened = openStore(options);
+      try {
+        check(await reopened.lookup(owner, intent));
+        check((await reopened.recent(owner))[0]);
+        assert.equal((await reopened.report(owner)).attempts, 5);
+        if (done)
+          assert.match(await reopened.patch(owner, first.run), /diff --git/);
+        else await assert.rejects(reopened.patch(owner, first.run));
+      } finally {
+        await reopened.close();
+      }
+    });
   }
 });

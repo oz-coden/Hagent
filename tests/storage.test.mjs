@@ -214,3 +214,28 @@ test("restart during settlement never publishes an incomplete result", async (t)
   assert.equal(row.patchAvailable, false);
   await assert.rejects(s.db.patch(owner, "a"));
 });
+
+test("settlement closes admission to new effects and fences a delayed archive", async (t) => {
+  const s = fixture(t);
+  await begin(s.db, "a");
+  const c = await s.db.journal.claim(claim("a"));
+  await s.db.records.append({ type: "settling", run: "a", seq: 2 });
+  assert.equal(await s.db.journal.start(c.ticket), "rejected");
+  await assert.rejects(s.db.accounting.reserve(attempt("late")));
+  const result = { kind: "done", run: "a", text: "answer" };
+  const event = { type: "terminal", run: "a", seq: 3, status: "done" };
+  const who = { ...owner, intent: "a" };
+  const signal = new AbortController().signal;
+  await assert.rejects(
+    s.db.archive({ ...who, intent: "other" }, result, "patch", event, signal),
+  );
+  assert.equal(s.db.reconcile(event, result, who), "pending");
+  assert.equal(s.db.reconcile(event, result, who), "pending");
+  await assert.rejects(s.db.archive(who, result, "patch", event, signal));
+  await assert.rejects(s.db.patch(owner, "a"));
+  await s.restart();
+  const row = await s.db.lookup(owner, "a");
+  assert.equal(row.status, "pending");
+  assert.equal(row.code, "archive");
+  assert.equal(row.text, "");
+});

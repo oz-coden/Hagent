@@ -252,15 +252,25 @@ export type FinalRecord = { run: string } & (
   | { kind: "done" | "limited"; text: string }
   | { kind: "failed" | "cancelled" | "timeout" | "pending"; code: string }
 );
-export type RecordSink = {
-  /** Commit artifacts and the terminal event together before publication.
-   * On rejection, append receives the pending terminal event instead. */
-  finalize?(
+export type TerminalSink = {
+  /** Resolve only after the event and its artifacts commit together. */
+  commit(
     event: Event,
     result: FinalRecord,
     owner: Identity & { intent: string },
     signal: AbortSignal,
   ): Promise<void>;
+  /** On rejection or timeout, synchronously confirm this exact commit or
+   * fence late writes and expose pending/archive on all read paths. */
+  reconcile(
+    event: Event,
+    result: FinalRecord,
+    owner: Identity & { intent: string },
+  ): "committed" | "pending";
+};
+export type RecordSink = {
+  /** Replaces append for terminal events, including failure handling. */
+  terminal?: TerminalSink;
   usage?(run: string, id: string, route: string, e: Evidence): Promise<void>;
   append(
     e: Event,

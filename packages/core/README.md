@@ -28,4 +28,11 @@ If you omit `authorizeHistory`, the host is responsible for checking that the su
 
 If access can change during a run, pass an async `authorizeHistory` callback with the history. For nonempty history, Core calls it before each model attempt, including after a tool call. Only an explicit `true` allows the attempt to proceed. If the callback returns `false` or throws, Core stops the run before sending that request.
 
-A trusted `RecordSink.finalize` can commit the terminal event and the final answer or error code in one transaction. It replaces the normal terminal append. Check its abort signal before committing. On failure, Core falls back to appending a pending event with the same sequence number. Observers receive one terminal notification after settlement.
+## Terminal records
+
+An append-only `RecordSink` receives each event through `append`. To archive results, provide `RecordSink.terminal` with both methods below. This replaces the former `finalize` callback. Core never sends the same terminal event through both interfaces.
+
+- `commit(event, result, owner, signal)` must persist the terminal event and the answer or error code atomically with any artifacts. Check the signal immediately before committing. A resolved promise acknowledges the commit.
+- On rejection or expiry of the five-second wait, Core aborts the signal and invokes `reconcile(event, result, owner)` synchronously. Return `"committed"` only with evidence of that exact commit. Otherwise prevent a later commit, expose the run as pending and return `"pending"`. Keep this decision local and bounded. Do not wait for the original promise.
+
+Core publishes one terminal notification and resolves the handle with the same outcome. If reconciliation fails, the outcome is `pending` with code `archive`. This signals uncertainty and does not certify a successful write. A synchronous extension can still block the event loop.

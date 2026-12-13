@@ -9,3 +9,5 @@ The server associates each stored exchange with its intent. Before reuse, it che
 The preview requests pure tools only. Its approval UI is for synthetic demonstrations. No file access, process execution or durable history is provided.
 
 For a single-owner development session use `server.start({ mode: 'development', session, agent, lookup, recent, patch, report })`. Provide the authenticated store methods and an agent with durable admission. Bind interactive approvals to `server.approve`. The development interface permits the host's registered tools and offers patch retrieval for completed runs. Do not expose it outside loopback.
+
+In development mode the live session exposes a final status and patch only after the agent settles. History, details and downloads use the same decision. A conflicting stored run ID, status or error code makes the result temporarily unavailable (HTTP 503). Check the persisted history after recovery before submitting new work.
