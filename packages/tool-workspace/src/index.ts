@@ -30,7 +30,9 @@ const schema = (properties: Obj) => ({
 function fields(x: Obj, ...keys: string[]) {
   return schema({ ...Object.fromEntries(keys.map((k) => [k, string])), ...x });
 }
-const empty = schema({});
+// Paths are ASCII and at most 240 characters. Even 50 maximal entries
+// including their metadata fit in Core's default 18,000-unit result.
+const pageSize = 50;
 const identity = (c: Identity) =>
   JSON.stringify([c.scope, c.principal, c.audience]);
 export async function workspace(options: WorkspaceOptions) {
@@ -95,30 +97,58 @@ export async function workspace(options: WorkspaceOptions) {
   const tools: Tool[] = [
     {
       name: "inspect_workspace",
-      version: "1",
+      version: "2",
       effect: "read",
       description:
-        "List permitted paths, editable files, registered commands, Git changes and current revision. Each run starts from the baseline.",
-      input: empty,
-      output: fields(
-        {},
-        "revision",
-        "files",
-        "writable",
-        "commands",
-        "changed",
-      ),
-      async invoke(_, c) {
+        "List registered commands and permitted files in pages. Start with offset 0, then pass nextOffset until null. Each run starts from the baseline.",
+      input: { ...schema({ offset: integer }), required: [] },
+      output: schema({
+        revision: string,
+        commands: { type: "array", items: string },
+        files: {
+          type: "array",
+          items: schema({
+            path: string,
+            writable: { type: "boolean" },
+            state: {
+              type: "string",
+              enum: ["unchanged", "modified", "created", "creatable"],
+            },
+          }),
+        },
+        nextOffset: { anyOf: [integer, { type: "null" }] },
+      }),
+      async invoke({ offset = 0 }, c) {
         const files = copy(c);
+        const total = registered.length + names.length;
+        check(
+          typeof offset === "number" &&
+            Number.isSafeInteger(offset) &&
+            offset >= 0 &&
+            offset < total,
+        );
+        const end = Math.min(offset + pageSize, total);
+        // Manifest order is stable even if a new file is created between pages.
+        const paths = names.slice(
+          Math.max(0, offset - registered.length),
+          Math.max(0, end - registered.length),
+        );
         return {
           value: {
             revision: revision(files),
-            files: [...files.keys()].join("\n"),
-            writable: writable.join("\n"),
-            commands: Object.keys(commands).join("\n"),
-            changed: [...files.keys()]
-              .filter((p) => files.get(p)?.text !== base.get(p)?.text)
-              .join("\n"),
+            commands: registered.slice(offset, end).map(([id]) => id),
+            files: paths.map((path) => ({
+              path,
+              writable: writable.includes(path),
+              state: !files.has(path)
+                ? "creatable"
+                : !base.has(path)
+                  ? "created"
+                  : files.get(path)!.text === base.get(path)!.text
+                    ? "unchanged"
+                    : "modified",
+            })),
+            nextOffset: end < total ? end : null,
           },
         };
       },

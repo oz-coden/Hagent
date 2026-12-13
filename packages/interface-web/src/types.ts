@@ -5,17 +5,23 @@ export type RunView = {
   run: string;
   status: "accepted" | "running" | "interrupted" | Result["kind"];
 };
-type Archive = RunView & {
+type HistoryItem = RunView & {
   intent: string;
+  acceptedMs: number | null;
+  code: string | null;
+  patchAvailable: boolean;
+  completedOps: number;
+  otherOps: number;
+};
+type Archive = HistoryItem & {
   text: string;
   operations: string[];
-  patchAvailable: boolean;
   commands?: { command: string; exit: number; output: string }[];
 };
 export type Development = {
   mode: "development";
   lookup(who: Identity, intent: string): Promise<Archive | null>;
-  recent(who: Identity): Promise<Pick<Archive, "intent" | "status" | "run">[]>;
+  recent(who: Identity): Promise<HistoryItem[]>;
   patch(who: Identity, run: string): Promise<string>;
   report(who: Identity): Promise<{
     remaining: number;

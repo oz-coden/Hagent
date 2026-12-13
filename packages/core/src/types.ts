@@ -248,7 +248,19 @@ export type Event = {
   type: "queued" | "started" | "attempt" | "tool" | "settling" | "terminal";
   status?: Outcome["kind"] | Result["kind"];
 };
+export type FinalRecord = { run: string } & (
+  | { kind: "done" | "limited"; text: string }
+  | { kind: "failed" | "cancelled" | "timeout" | "pending"; code: string }
+);
 export type RecordSink = {
+  /** Commit artifacts and the terminal event together before publication.
+   * On rejection, append receives the pending terminal event instead. */
+  finalize?(
+    event: Event,
+    result: FinalRecord,
+    owner: Identity & { intent: string },
+    signal: AbortSignal,
+  ): Promise<void>;
   usage?(run: string, id: string, route: string, e: Evidence): Promise<void>;
   append(
     e: Event,

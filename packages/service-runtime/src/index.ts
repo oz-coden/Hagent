@@ -3,6 +3,8 @@ import {
   type Accounting,
   type Admission,
   type Definition,
+  type Event,
+  type FinalRecord,
   type Handle,
   type Identity,
   type Journal,
@@ -10,12 +12,18 @@ import {
   type Result,
 } from "hargeness";
 
-export type StoredRun = {
+export type RunSummary = {
   intent: string;
   run: string;
   status: Result["kind"] | "accepted" | "running" | "interrupted";
-  text: string;
+  acceptedMs: number | null;
+  code: string | null;
   patchAvailable: boolean;
+  completedOps: number;
+  otherOps: number;
+};
+export type StoredRun = RunSummary & {
+  text: string;
   commands?: { command: string; exit: number; output: string }[];
   operations: string[];
 };
@@ -34,12 +42,15 @@ export type Store = {
   records: RecordSink;
   accounting: Accounting;
   lookup(who: Identity, intent: string): Promise<StoredRun | null>;
-  recent(
-    who: Identity,
-  ): Promise<Pick<StoredRun, "intent" | "status" | "run">[]>;
+  recent(who: Identity): Promise<RunSummary[]>;
   patch(who: Identity, run: string): Promise<string>;
   report(who: Identity): Promise<UsageReport>;
-  archive(who: Identity, result: Result, patch: string): Promise<void>;
+  archive(
+    who: Identity,
+    result: FinalRecord,
+    patch: string,
+    event: Event,
+  ): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -56,7 +67,28 @@ export function developmentAgent(
     ...definition,
     admission: store.admission,
     journal: store.journal,
-    records: store.records,
+    records: {
+      ...store.records,
+      async finalize(event, result, owner, signal) {
+        const patch = await workspace.finish(result.run);
+        signal.throwIfAborted();
+        try {
+          await store.archive(owner, result, patch, event);
+        } catch (error) {
+          // A lost acknowledgement may follow a successful transaction.
+          const saved = await store.lookup(owner, owner.intent);
+          if (
+            saved?.run !== result.run ||
+            saved.status !== result.kind ||
+            saved.code !== ("code" in result ? result.code : null) ||
+            saved.text !==
+              ("text" in result ? result.text.slice(0, 100000) : "") ||
+            saved.patchAvailable !== (result.kind === "done" && !!patch)
+          )
+            throw error;
+        }
+      },
+    },
     accounting: store.accounting,
   });
   if (
@@ -66,39 +98,21 @@ export function developmentAgent(
     !definition.tools?.length
   )
     throw Error("Development tools unavailable");
-  const live = new Set<Promise<Result>>();
+  let busy = false;
   return {
     issues: core.issues,
     run(request: Parameters<typeof core.run>[0]): Handle {
-      const who = request.identity;
-      if (!who || !request.intent || live.size)
+      if (!request.identity || !request.intent || busy)
         throw Error("Busy or missing identity");
-      const owner = { ...who };
       const h = core.run(request);
-      const result = h.result
-        .then(async (r): Promise<Result> => {
-          try {
-            const patch = await workspace.finish(r.run);
-            if (!(await h.admitted)) return r;
-            await store.archive(owner, r, patch);
-            return r;
-          } catch {
-            return {
-              kind: "pending",
-              code: "archive",
-              run: r.run,
-              attempts: r.attempts,
-              operations: r.operations,
-            };
-          }
-        })
-        .finally(() => live.delete(result));
-      live.add(result);
-      return { ...h, result };
+      busy = true;
+      return {
+        ...h,
+        result: h.result.finally(() => {
+          busy = false;
+        }),
+      };
     },
-    async close() {
-      await core.close();
-      await Promise.allSettled([...live]);
-    },
+    close: core.close,
   };
 }

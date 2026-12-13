@@ -9,6 +9,7 @@ import type {
   Handle,
   Event,
   Result,
+  FinalRecord,
   Message,
   Summary,
   Context,
@@ -335,11 +336,40 @@ export function createRuntime(options: Options = {}): Runtime {
           type: "terminal",
           status: terminal.kind,
         };
-        try {
-          if (records)
+        let committed = false;
+        if (records?.finalize) {
+          const cleanup = new Clock(busy, undefined, 5000);
+          try {
+            // Keep conversation history, assets and usage evidence out of this hook.
+            const result: FinalRecord =
+              "text" in terminal
+                ? { run: id, kind: terminal.kind, text: terminal.text }
+                : { run: id, kind: terminal.kind, code: terminal.code };
+            // Acknowledged commits win even when a synchronous write ran long.
+            await cleanup.race(() =>
+              records.finalize!(
+                freeze(event),
+                freeze(result),
+                meta,
+                cleanup.signal,
+              ),
+            );
+            committed = true;
+          } catch {
+            terminal = fail(new Stop("archive", "pending"));
+            event = { ...event, status: terminal.kind };
+          } finally {
+            cleanup.close();
+          }
+        }
+        if (records && !committed) {
+          try {
             await settle(clock, () => records.append(freeze(event), meta));
-        } catch {
-          terminal = fail(new Stop("record", "pending"));
+          } catch {
+            terminal = fail(
+              new Stop(records.finalize ? "archive" : "record", "pending"),
+            );
+          }
         }
         publish({ ...event, status: terminal.kind });
       }

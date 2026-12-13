@@ -113,6 +113,9 @@ try {
   }
   db.close();
   const next = await start();
+  const label = await next.locator("#recent option").first().textContent();
+  assert.match(label, /差分あり/);
+  assert.ok(label.includes("操作完了 " + (full ? 4 : 1)));
   await next.click("#lookup");
   await next.locator(".patch").waitFor();
   await next.locator(".patch").click();

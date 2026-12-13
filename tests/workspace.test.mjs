@@ -1,3 +1,10 @@
+import { DatabaseSync } from "node:sqlite";
+import { createAgent } from "hargeness";
+import { route, ok, call, calls } from "./fixture.mjs";
+import { demo } from "../apps/development/demo.mjs";
+import { openStore } from "@hargeness/storage-sqlite";
+import { developmentAgent } from "@hargeness/service-runtime";
+import { terminal } from "@hargeness/interface-cli";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -80,7 +87,11 @@ test("new-file patch applies in a separate tree and revisions remain run-local",
   await assert.rejects(edit.perform(proposed, context));
   const inspect = ws.tools.find((x) => x.name === "inspect_workspace");
   const other = await inspect.invoke({}, { ...context, run: "two" });
-  assert.equal(other.value.changed, "");
+  assert.equal(other.value.files.at(-1).state, "creatable");
+  assert.equal(
+    (await inspect.invoke({}, context)).value.files.at(-1).state,
+    "created",
+  );
   const patch = await ws.finish("one");
   assert.equal(await ws.finish("two"), "");
   execFileSync("git", ["apply", "-"], { cwd: state, input: patch });
@@ -147,6 +158,10 @@ test("explicit auto-edit policy returns one patch and one accounting record per 
   assert.match((await send(run + "/patch")).patch, /diff --git/);
   const history = await send("/history");
   assert.equal(history.items.length, 1);
+  assert.equal(history.items[0].completedOps, 1);
+  assert.equal(history.items[0].otherOps, 0);
+  assert.equal(history.items[0].patchAvailable, true);
+  assert.ok(history.items[0].acceptedMs > 0);
   assert.equal(history.usage.attempts, 5);
   assert.equal(history.usage.input, 50);
   assert.equal(history.usage.output, 10);
@@ -155,10 +170,6 @@ test("explicit auto-edit policy returns one patch and one accounting record per 
 
 test("a trusted CLI host can inject the same tools for one development request", async (t) => {
   const { config, owner, state } = fixture(t);
-  const { terminal } = await import("@hargeness/interface-cli");
-  const { developmentAgent } = await import("@hargeness/service-runtime");
-  const { openStore } = await import("@hargeness/storage-sqlite");
-  const { demo } = await import("../apps/development/demo.mjs");
   const ws = await workspace({ ...config, owner });
   const db = openStore({ ...config, path: join(state, "cli.sqlite"), owner });
   const agent = developmentAgent(
@@ -188,5 +199,155 @@ test("a trusted CLI host can inject the same tools for one development request",
     await agent.close();
     await db.close();
     await ws.close();
+  }
+});
+
+test("all 500 maximum-length file names reach the model in complete pages", async (t) => {
+  const { config, owner } = fixture(t);
+  const paths = Array.from({ length: 500 }, (_, i) =>
+    String(i).padStart(240, "x"),
+  );
+  for (const path of paths) writeFileSync(join(config.root, path), "test");
+  const ws = await workspace({
+    ...config,
+    owner,
+    allow: paths,
+    writable: paths,
+  });
+  const seen = [];
+  const agent = createAgent({
+    ...route(async ({ messages }) => {
+      const last = messages.at(-1);
+      if (last.role === "tool") {
+        const page = JSON.parse(last.body);
+        assert.ok(!page.truncated);
+        for (const file of page.files) {
+          assert.ok(file.writable);
+          assert.equal(file.state, "unchanged");
+          seen.push(file.path);
+        }
+        if (page.nextOffset === null) return ok;
+        assert.equal(page.nextOffset, seen.length);
+      }
+      return calls(
+        call(
+          String(seen.length),
+          "inspect_workspace",
+          JSON.stringify({ offset: seen.length }),
+        ),
+      );
+    }),
+    authorize: async () => "allow",
+    tools: ws.tools.filter((tool) => tool.effect === "read"),
+  });
+  t.after(async () => {
+    await agent.close();
+    await ws.close();
+  });
+  const result = await agent.run({ identity: owner, input: "list" }).result;
+  assert.equal(result.kind, "done");
+  assert.deepEqual(seen, paths);
+});
+
+test("development publishes a single durable terminal state after collecting the patch", async (t) => {
+  const { config, owner, state } = fixture(t);
+  const path = join(state, "archive.sqlite");
+  const options = { ...config, owner, path };
+  const ws = await workspace({ ...config, owner });
+  let store = openStore(options);
+  t.after(async () => {
+    await ws.close();
+    await store.close();
+  });
+  for (const mode of [
+    "normal",
+    "unchanged",
+    "collection",
+    "write",
+    "rollback",
+    "receipt",
+  ]) {
+    const failed = ["collection", "write", "rollback"].includes(mode);
+    if (mode === "rollback") {
+      // Fail the result update after the terminal event insert in the same transaction.
+      await store.close();
+      const db = new DatabaseSync(path);
+      db.exec(`CREATE TRIGGER fail_result BEFORE UPDATE OF answer ON runs
+        WHEN NEW.intent='rollback' BEGIN SELECT RAISE(ABORT,'write failed'); END`);
+      db.close();
+      store = openStore(options);
+    }
+    const expected = failed ? "pending" : "done";
+    const hasPatch = !failed && mode !== "unchanged";
+    const fail = async () => {
+      throw Error("simulated failure");
+    };
+    const agent = developmentAgent(
+      {
+        ...store,
+        async archive(...args) {
+          if (mode === "write") return fail();
+          await store.archive(...args);
+          if (mode === "receipt") return fail();
+        },
+      },
+      {
+        provider: demo,
+        model: "exercise",
+        tools: ws.tools,
+        authorize: async () => "allow",
+        approve: async () => "allow",
+        policyRevision: async () => "test",
+      },
+      mode === "collection" ? { finish: fail } : ws,
+    );
+    const received = [],
+      observed = [];
+    const h = agent.run({
+      identity: owner,
+      intent: mode,
+      input: mode === "unchanged" ? "help" : "空入力",
+      onEvent: (e) => {
+        if (e.type === "terminal") received.push(e.status);
+      },
+    });
+    h.on((e) => {
+      if (e.type === "terminal") observed.push(e.status);
+    });
+    const result = await h.result;
+    await agent.close();
+    assert.equal(result.kind, expected);
+    assert.deepEqual(received, [expected]);
+    assert.deepEqual(observed, [expected]);
+    const verify = async () => {
+      const row = await store.lookup(owner, mode);
+      const [recent] = await store.recent(owner);
+      for (const item of [row, recent]) {
+        assert.equal(item.run, h.id);
+        assert.equal(item.status, expected);
+        assert.equal(item.patchAvailable, hasPatch);
+        assert.equal(item.code, failed ? "archive" : null);
+        assert.ok(item.acceptedMs > 0);
+      }
+      assert.equal(row.text, failed ? "" : result.text);
+      if (hasPatch) assert.match(await store.patch(owner, h.id), /diff --git/);
+      else await assert.rejects(store.patch(owner, h.id));
+    };
+    await verify();
+    await store.close();
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      const rows = db
+        .prepare("SELECT status FROM events WHERE run=? AND type='terminal'")
+        .all(h.id);
+      assert.deepEqual(
+        rows.map((x) => x.status),
+        [expected],
+      );
+    } finally {
+      db.close();
+    }
+    store = openStore(options);
+    await verify();
   }
 });

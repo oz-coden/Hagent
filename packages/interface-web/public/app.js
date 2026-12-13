@@ -17,6 +17,13 @@ const state = {
   cancelled: "取消済み",
   timeout: "時間切れ",
 };
+function operationSummary(item) {
+  const parts = [];
+  if (item.completedOps) parts.push("操作完了 " + item.completedOps);
+  if (item.otherOps) parts.push("未完了 " + item.otherOps);
+  if (item.patchAvailable) parts.push("差分あり");
+  return parts.join(" · ");
+}
 function warn(text) {
   $("error").textContent = text;
 }
@@ -171,7 +178,12 @@ async function poll() {
     if (development)
       $("progress").textContent = r.progress?.slice(-4).join(" → ") || "";
     const active = ["running", "accepted"].includes(r.status);
-    const footer = [state[r.status], r.code, ...(r.operations ?? [])]
+    const footer = [
+      state[r.status],
+      r.code,
+      !active && operationSummary(r),
+      ...(r.operations ?? []),
+    ]
       .filter(Boolean)
       .join(" · ");
     answer.textContent =
@@ -265,7 +277,17 @@ async function refresh() {
     ...items.map(
       (item) =>
         new Option(
-          item.run.slice(0, 8) + " · " + (state[item.status] ?? item.status),
+          [
+            item.acceptedMs == null
+              ? ""
+              : new Date(item.acceptedMs).toLocaleString("ja-JP"),
+            item.run.slice(0, 8),
+            state[item.status] ?? item.status,
+            item.code,
+            operationSummary(item),
+          ]
+            .filter(Boolean)
+            .join(" · "),
           item.intent,
         ),
     ),

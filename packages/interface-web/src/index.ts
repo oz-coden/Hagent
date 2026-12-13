@@ -242,7 +242,16 @@ export function webInterface({
       const items = [];
       for (const row of await dev.recent(who)) {
         await permit("view", row.intent);
-        items.push({ intent: row.intent, run: row.run, status: row.status });
+        items.push({
+          intent: row.intent,
+          run: row.run,
+          status: row.status,
+          acceptedMs: row.acceptedMs,
+          code: row.code,
+          patchAvailable: row.patchAvailable,
+          completedOps: row.completedOps,
+          otherOps: row.otherOps,
+        });
       }
       const usage = await dev.report(who);
       current();
@@ -398,7 +407,10 @@ export function webInterface({
         job
           ? {
               ...view(job),
+              ...(job.result && { text: row?.text ?? "" }),
               commands: row?.commands,
+              completedOps: row?.completedOps,
+              otherOps: row?.otherOps,
               patchAvailable:
                 job.result?.kind === "done" && !!row?.patchAvailable,
             }

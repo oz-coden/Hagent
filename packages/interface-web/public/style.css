@@ -225,6 +225,10 @@ textarea {
   border-bottom: 1px solid #dbdeeb;
   padding: 6px 0;
 }
+#recent {
+  max-width: 100%;
+  min-width: 0;
+}
 #history button,
 select {
   padding: 5px 10px;

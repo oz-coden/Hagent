@@ -199,4 +199,18 @@ test("rejected budget makes no provider request", async (t) => {
   });
   assert.equal(await duplicate.admitted, false);
   await agent.close();
+  await s.restart();
+  assert.equal((await s.db.lookup(owner, "check")).code, "reservation");
+});
+
+test("restart during settlement never publishes an incomplete result", async (t) => {
+  const s = fixture(t);
+  await begin(s.db, "a");
+  await s.db.records.append({ type: "settling", run: "a", seq: 2 });
+  await s.restart();
+  const row = await s.db.lookup(owner, "a");
+  assert.equal(row.status, "pending");
+  assert.equal(row.code, "archive");
+  assert.equal(row.patchAvailable, false);
+  await assert.rejects(s.db.patch(owner, "a"));
 });

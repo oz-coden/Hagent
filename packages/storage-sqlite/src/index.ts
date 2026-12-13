@@ -8,8 +8,8 @@ import {
   realpathSync,
   constants,
 } from "node:fs";
-import type { Identity, Outcome, Evidence } from "hargeness";
-import type { Store, StoredRun } from "@hargeness/service-runtime";
+import type { Identity, Outcome, Evidence, Event } from "hargeness";
+import type { Store, StoredRun, RunSummary } from "@hargeness/service-runtime";
 
 function check(x: unknown): asserts x {
   if (!x) throw Error("Store constraint");
@@ -83,7 +83,10 @@ export function openStore({
   function recover() {
     atomic(() => {
       db.exec(`
- UPDATE runs SET status='pending' WHERE status IN ('done','limited') AND answer IS NULL;
+ UPDATE runs SET status='pending',code='archive'
+ WHERE (status IN ('done','limited') AND answer IS NULL)
+ OR (status IN ('accepted','running') AND EXISTS
+    (SELECT 1 FROM events WHERE events.run=runs.run AND type='settling'));
  UPDATE ops SET state='unknown' WHERE state='started';
  UPDATE ops SET state='unstarted' WHERE state='claimed';
  UPDATE attempts SET state='released',held=0 WHERE state='reserved';
@@ -96,14 +99,20 @@ export function openStore({
   try {
     db.exec(`PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=DELETE;
  PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
- CREATE TABLE IF NOT EXISTS runs(run TEXT PRIMARY KEY,owner TEXT,intent TEXT, fingerprint TEXT,status TEXT,answer TEXT,patch TEXT, UNIQUE(owner,intent));
+ CREATE TABLE IF NOT EXISTS runs(run TEXT PRIMARY KEY,owner TEXT,intent TEXT, fingerprint TEXT,status TEXT,answer TEXT,patch TEXT,acceptedMs INTEGER,code TEXT, UNIQUE(owner,intent));
  CREATE TABLE IF NOT EXISTS events(run TEXT REFERENCES runs,seq INTEGER,type TEXT,status TEXT,PRIMARY KEY(run,seq));
  CREATE TABLE IF NOT EXISTS sealed(family TEXT,intent TEXT,reason TEXT,PRIMARY KEY(family,intent));
  CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,run TEXT REFERENCES runs,intent TEXT,family TEXT,resource TEXT,fingerprint TEXT,plan TEXT,fence TEXT,state TEXT,result TEXT,proof TEXT);
+ CREATE INDEX IF NOT EXISTS ops_by_run ON ops(run,state);
  CREATE INDEX IF NOT EXISTS resource_state ON ops(resource,state);
  CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,run TEXT REFERENCES runs,period TEXT,reserved INTEGER,held INTEGER,state TEXT,input INTEGER,output INTEGER,evidence TEXT);
  CREATE INDEX IF NOT EXISTS period_idx ON attempts(period);
  `);
+    const columns = all("PRAGMA table_info(runs)").map((c) => c.name);
+    if (!columns.includes("acceptedMs"))
+      db.exec("ALTER TABLE runs ADD COLUMN acceptedMs INTEGER");
+    if (!columns.includes("code"))
+      db.exec("ALTER TABLE runs ADD COLUMN code TEXT");
     recover();
   } catch (e) {
     db.close();
@@ -113,15 +122,27 @@ export function openStore({
     db
       .prepare("INSERT OR IGNORE INTO sealed VALUES(?,?,?)")
       .run(family, intent, reason);
+  const summaryFields = `run,intent,status,acceptedMs,code,patch<>'' AS hasPatch,
+    (SELECT count(*) FROM ops WHERE ops.run=runs.run AND state='ok') AS completedOps,
+    (SELECT count(*) FROM ops WHERE ops.run=runs.run AND state<>'ok') AS otherOps`;
+  function summary(row: NonNullable<ReturnType<typeof one>>): RunSummary {
+    return {
+      run: String(row.run),
+      intent: String(row.intent),
+      status: row.status as RunSummary["status"],
+      acceptedMs: row.acceptedMs == null ? null : Number(row.acceptedMs),
+      code: row.code == null ? null : String(row.code),
+      patchAvailable: !!row.hasPatch,
+      completedOps: Number(row.completedOps),
+      otherOps: Number(row.otherOps),
+    };
+  }
   function readRun(row: ReturnType<typeof one>): StoredRun | null {
     if (!row) return null;
     const run = String(row.run);
     return {
-      run,
-      intent: String(row.intent),
-      status: row.status as StoredRun["status"],
+      ...summary(row),
       text: String(row.answer ?? ""),
-      patchAvailable: !!row.patch,
       commands: all(
         "SELECT result FROM ops WHERE run=? AND state='ok' ORDER BY rowid",
         run,
@@ -183,35 +204,70 @@ export function openStore({
       id,
     );
   }
+  const archive: Store["archive"] = async (w, r, patch, event) => {
+    access(w);
+    check(
+      event.type === "terminal" &&
+        event.run === r.run &&
+        event.status === r.kind,
+    );
+    atomic(() => {
+      record(event);
+      write(
+        "UPDATE runs SET status=?,code=?,answer=?,patch=? WHERE owner=? AND run=? AND status IN ('accepted','running')",
+        r.kind,
+        "code" in r ? r.code : null,
+        "text" in r ? r.text.slice(0, 100000) : "",
+        r.kind === "done" ? patch : "",
+        ownerKey,
+        r.run,
+      );
+    });
+  };
+  function record(e: Event) {
+    write(
+      "INSERT INTO events VALUES(?,?,?,?)",
+      e.run,
+      e.seq,
+      e.type,
+      e.status ?? null,
+    );
+  }
   return {
     admission: {
       async admit(w, intent, _bg, fingerprint, run) {
         access(w);
         write(
-          "INSERT INTO runs VALUES(?,?,?,?,'accepted',NULL,NULL)",
+          "INSERT INTO runs(run,owner,intent,fingerprint,status,acceptedMs) VALUES(?,?,?,?,'accepted',?)",
           run,
           ownerKey,
           intent,
           fingerprint,
+          Date.now(),
         );
       },
     },
     records: {
+      // A plain Core host may use the same store without a workspace.
+      finalize: (event, result, who) => archive(who, result, "", event),
       async append(e) {
         atomic(() => {
-          write(
-            "INSERT INTO events VALUES(?,?,?,?)",
-            e.run,
-            e.seq,
-            e.type,
-            e.status ?? null,
-          );
-          if (e.type === "started" || e.type === "terminal")
+          record(e);
+          if (e.type === "started")
             write(
-              "UPDATE runs SET status=? WHERE run=? AND status IN ('accepted','running')",
-              e.type === "started" ? "running" : e.status!,
+              "UPDATE runs SET status='running' WHERE run=? AND status='accepted'",
               e.run,
             );
+          if (e.type === "terminal") {
+            // Development successes can only be published by archive().
+            check(e.status !== "done" && e.status !== "limited");
+            write(
+              "UPDATE runs SET status=?,code=? WHERE run=? AND status IN ('accepted','running')",
+              e.status!,
+              e.status === "pending" ? "archive" : null,
+              e.run,
+            );
+          }
         });
       },
     },
@@ -367,31 +423,21 @@ export function openStore({
     async lookup(w, intent) {
       access(w);
       return readRun(
-        one("SELECT * FROM runs WHERE owner=? AND intent=?", ownerKey, intent),
+        one(
+          `SELECT ${summaryFields},answer FROM runs WHERE owner=? AND intent=?`,
+          ownerKey,
+          intent,
+        ),
       );
     },
     async recent(w) {
       access(w);
       return all(
-        "SELECT run,intent,status FROM runs WHERE owner=? ORDER BY rowid DESC LIMIT 20",
+        `SELECT ${summaryFields} FROM runs WHERE owner=? ORDER BY rowid DESC LIMIT 20`,
         ownerKey,
-      ).map((r) => ({
-        intent: String(r.intent),
-        run: String(r.run),
-        status: r.status as StoredRun["status"],
-      }));
+      ).map(summary);
     },
-    async archive(w, r, patch) {
-      access(w);
-      write(
-        "UPDATE runs SET answer=?,patch=? WHERE owner=? AND run=? AND status=? AND answer IS NULL",
-        "text" in r ? r.text.slice(0, 100000) : "",
-        r.kind === "done" ? patch : "",
-        ownerKey,
-        r.run,
-        r.kind,
-      );
-    },
+    archive,
     async patch(w, run) {
       access(w);
       const row = one(

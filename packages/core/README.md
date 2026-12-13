@@ -27,3 +27,5 @@ The host supplies trusted implementations and access checks. In-process JavaScri
 If you omit `authorizeHistory`, the host is responsible for checking that the supplied history may be sent. Core uses that history without rechecking access.
 
 If access can change during a run, pass an async `authorizeHistory` callback with the history. For nonempty history, Core calls it before each model attempt, including after a tool call. Only an explicit `true` allows the attempt to proceed. If the callback returns `false` or throws, Core stops the run before sending that request.
+
+A trusted `RecordSink.finalize` can commit the terminal event and the final answer or error code in one transaction. It replaces the normal terminal append. Check its abort signal before committing. On failure, Core falls back to appending a pending event with the same sequence number. Observers receive one terminal notification after settlement.
