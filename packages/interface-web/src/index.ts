@@ -397,6 +397,7 @@ export function webInterface({
         job
           ? {
               ...view(job),
+              commands: row?.commands,
               patchAvailable:
                 job.result?.kind === "done" && !!row?.patchAvailable,
             }

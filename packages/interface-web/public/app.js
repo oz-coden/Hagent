@@ -184,7 +184,17 @@ async function poll() {
     if (!active) {
       if (development) {
         answer.append(document.createTextNode("\n" + footer + " · " + r.run));
+        for (const { command, exit, output } of r.commands ?? []) {
+          const details = document.createElement("details"),
+            summary = document.createElement("summary"),
+            pre = document.createElement("pre");
+          summary.textContent = command + " · 終了コード " + exit;
+          pre.textContent = output;
+          details.append(summary, pre);
+          answer.append(details);
+        }
         if (r.patchAvailable) attachPatch(answer, intent);
+        scroll();
         void refresh().catch(() => warn("履歴の更新に失敗しました。"));
       }
       busy(false);
@@ -279,6 +289,7 @@ function attachPatch(node, id) {
     try {
       const { patch } = await api("/runs/" + id + "/patch");
       const pre = document.createElement("pre");
+      pre.className = "changes";
       pre.textContent = patch;
       const download = document.createElement("button");
       download.textContent = "パッチを保存";

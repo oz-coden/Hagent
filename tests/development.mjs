@@ -70,12 +70,18 @@ try {
       assert.ok(plan.includes('"command": "' + expected + '"'));
       assert.ok(plan.includes(config.image));
     }
+    const previous = await button.elementHandle();
     await button.click();
-    await button.waitFor({ state: "detached" });
+    await previous.waitForElementState("hidden");
   }
   await page.locator(".patch").waitFor();
   const answer = await page.locator(".answer").innerText();
   assert.match(answer, full ? /ビルド・テスト成功/ : /テスト未実行/);
+  if (full)
+    assert.deepEqual(
+      await page.locator(".answer details summary").allTextContents(),
+      ["test · 終了コード 1", "build · 終了コード 0", "test · 終了コード 0"],
+    );
   await page.locator(".patch").click();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "パッチを保存" }).click();
@@ -110,9 +116,9 @@ try {
   await next.click("#lookup");
   await next.locator(".patch").waitFor();
   await next.locator(".patch").click();
-  await next.locator(".answer pre").waitFor();
+  await next.locator(".answer pre.changes").waitFor();
   assert.equal(
-    await next.locator(".answer pre").textContent(),
+    await next.locator(".answer pre.changes").textContent(),
     readFileSync(file, "utf8"),
   );
   console.log(

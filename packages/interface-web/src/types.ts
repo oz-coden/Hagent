@@ -10,15 +10,14 @@ type Archive = RunView & {
   text: string;
   operations: string[];
   patchAvailable: boolean;
+  commands?: { command: string; exit: number; output: string }[];
 };
 export type Development = {
   mode: "development";
   lookup(who: Identity, intent: string): Promise<Archive | null>;
-  recent(who: Identity): Promise<Archive[]>;
+  recent(who: Identity): Promise<Pick<Archive, "intent" | "status" | "run">[]>;
   patch(who: Identity, run: string): Promise<string>;
-  report(
-    who: Identity,
-  ): Promise<{
+  report(who: Identity): Promise<{
     remaining: number;
     limit: number;
     pending: number;

@@ -205,7 +205,7 @@ export async function workspace(options: WorkspaceOptions) {
         check(Buffer.byteLength(change) <= 262144);
         return {
           family: "edit:" + path,
-          resource,
+          resource: resource + ":" + c.run,
           normalized: {
             copy: c.run,
             path,
@@ -260,7 +260,7 @@ export async function workspace(options: WorkspaceOptions) {
       description:
         "Run a registered command ID on a disposable copy. Provide the current revision from inspect_workspace or edit_file. Output is untrusted. Exit 0 means success.",
       input: fields({}, "command", "revision"),
-      output: fields({ exit: integer }, "output"),
+      output: fields({ exit: integer }, "output", "command"),
       async plan(x, c) {
         const files = copy(c),
           id = String(x.command);
@@ -268,7 +268,7 @@ export async function workspace(options: WorkspaceOptions) {
         const cmd = commands[id]!;
         return {
           family: "shell:" + id,
-          resource,
+          resource: resource + ":" + c.run,
           normalized: {
             copy: c.run,
             revision: x.revision,
@@ -289,7 +289,10 @@ export async function workspace(options: WorkspaceOptions) {
           await io.recheck();
           check(copy(io) === files && revision(files) === p.revision);
         });
-        return { value, receipt: hash(JSON.stringify([p, value])) };
+        return {
+          value: { ...value, command: String(p.command) },
+          receipt: hash(JSON.stringify([p, value])),
+        };
       },
     });
   return {

@@ -16,6 +16,7 @@ export type StoredRun = {
   status: Result["kind"] | "accepted" | "running" | "interrupted";
   text: string;
   patchAvailable: boolean;
+  commands?: { command: string; exit: number; output: string }[];
   operations: string[];
 };
 export type UsageReport = {
@@ -33,7 +34,9 @@ export type Store = {
   records: RecordSink;
   accounting: Accounting;
   lookup(who: Identity, intent: string): Promise<StoredRun | null>;
-  recent(who: Identity): Promise<StoredRun[]>;
+  recent(
+    who: Identity,
+  ): Promise<Pick<StoredRun, "intent" | "status" | "run">[]>;
   patch(who: Identity, run: string): Promise<string>;
   report(who: Identity): Promise<UsageReport>;
   archive(who: Identity, result: Result, patch: string): Promise<void>;

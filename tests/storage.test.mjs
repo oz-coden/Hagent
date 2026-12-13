@@ -1,0 +1,153 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { openStore } from "@hargeness/storage-sqlite";
+import { createAgent } from "hargeness";
+
+const owner = { scope: "one", principal: "local", audience: "self" };
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "ledger-"));
+  const options = {
+    owner,
+    path: join(dir, "state.sqlite"),
+    monthlyTokens: 1000,
+    runTokens: 700,
+  };
+  let store = openStore(options);
+  t.after(async () => {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return {
+    get db() {
+      return store;
+    },
+    async restart() {
+      await store.close();
+      store = openStore(options);
+    },
+    options,
+  };
+}
+async function begin(db, id) {
+  await db.admission.admit(owner, id, false, "fp", id);
+  await db.records.append({ type: "started", run: id, seq: 1 });
+}
+const claim = (id) => ({
+  key: id,
+  run: id,
+  family: "family",
+  resource: "copy",
+  fingerprint: "fp",
+  planDigest: "plan",
+  intent: id,
+});
+const attempt = (id, run = "a") => ({
+  id,
+  run,
+  identity: owner,
+  inputBytes: 40,
+  maxOutput: 72,
+  messageCount: 1,
+});
+test("durable admission, ownership, restart and fenced reconciliation", async (t) => {
+  const s = fixture(t);
+  await begin(s.db, "a");
+  await assert.rejects(s.db.admission.admit(owner, "a", false, "fp", "b"));
+  await assert.rejects(s.db.lookup({ ...owner, scope: "other" }, "a"));
+  assert.throws(() => openStore(s.options));
+  const first = await s.db.journal.claim(claim("a"));
+  assert.equal(first.kind, "owner");
+  assert.equal(
+    await s.db.journal.start({ ...first.ticket, fence: "stale" }),
+    "rejected",
+  );
+  await s.db.journal.start(first.ticket);
+  await s.restart();
+  const row = await s.db.lookup(owner, "a");
+  assert.equal(row.status, "pending");
+  assert.deepEqual(row.operations, ["a"]);
+  await assert.rejects(
+    s.db.journal.finish(
+      first.ticket,
+      { kind: "ok", receipt: "x", value: {} },
+      false,
+    ),
+  );
+  await begin(s.db, "b");
+  assert.equal((await s.db.journal.claim(claim("b"))).kind, "blocked");
+  await s.db.journal.resolve("a", owner.principal, "inspected", {
+    kind: "failed",
+    code: "stopped",
+    noEffectProof: "absent",
+  });
+  assert.equal((await s.db.journal.claim(claim("b"))).kind, "owner");
+  await s.restart();
+  assert.equal((await s.db.lookup(owner, "b")).status, "interrupted");
+  await assert.rejects(s.db.patch(owner, "a"));
+});
+test("per-run and monthly reservations, partial evidence and interruption", async (t) => {
+  const s = fixture(t);
+  await begin(s.db, "a");
+  await s.db.accounting.reserve(attempt("1"));
+  await assert.rejects(s.db.accounting.reserve(attempt("2")));
+  await s.db.accounting.submit("1");
+  const partial = { charge: "reported", usage: { input: 12, output: null } };
+  await s.db.accounting.observe("1", partial);
+  await s.db.accounting.finish("1", partial);
+  const report = await s.db.report(owner);
+  assert.equal(report.held, 388);
+  assert.equal(report.remaining, 600);
+  assert.equal(report.pending, 1);
+  await begin(s.db, "b");
+  await s.db.accounting.reserve(attempt("3", "b"));
+  await begin(s.db, "c");
+  await assert.rejects(s.db.accounting.reserve(attempt("4", "c")));
+  await s.restart();
+  assert.equal((await s.db.report(owner)).remaining, 600);
+  await begin(s.db, "d");
+  await s.db.accounting.reserve(attempt("5", "d"));
+  await s.db.accounting.submit("5");
+  await s.restart();
+  assert.equal((await s.db.report(owner)).remaining, 200);
+});
+test("rejected budget makes no provider request", async (t) => {
+  const s = fixture(t);
+  let sends = 0;
+  const agent = createAgent({
+    provider: {
+      id: "fixture",
+      features: () => ({
+        inputs: ["text"],
+        tools: false,
+        multiple: false,
+        stream: false,
+        choice: ["none"],
+        retention: [],
+        options: [],
+        continuation: "replay",
+      }),
+      request: async () => {
+        sends++;
+        throw Error();
+      },
+    },
+    model: "local",
+    admission: s.db.admission,
+    records: s.db.records,
+    accounting: s.db.accounting,
+  });
+  const h = agent.run({ identity: owner, intent: "check", input: "query" });
+  assert.equal(await h.admitted, true);
+  assert.equal((await h.result).kind, "failed");
+  assert.equal(sends, 0);
+  const duplicate = agent.run({
+    identity: owner,
+    intent: "check",
+    input: "query",
+  });
+  assert.equal(await duplicate.admitted, false);
+  await agent.close();
+});

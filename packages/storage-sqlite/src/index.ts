@@ -74,6 +74,7 @@ export function openStore({
   function recover() {
     atomic(() => {
       db.exec(`
+ UPDATE runs SET status='pending' WHERE status IN ('done','limited') AND answer IS NULL;
  UPDATE ops SET state='unknown' WHERE state='started';
  UPDATE ops SET state='unstarted' WHERE state='claimed';
  UPDATE attempts SET state='released',held=0 WHERE state='reserved';
@@ -91,7 +92,7 @@ export function openStore({
  CREATE TABLE IF NOT EXISTS sealed(family TEXT,intent TEXT,reason TEXT,PRIMARY KEY(family,intent));
  CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,run TEXT REFERENCES runs,intent TEXT,family TEXT,resource TEXT,fingerprint TEXT,plan TEXT,fence TEXT,state TEXT,result TEXT,proof TEXT);
  CREATE INDEX IF NOT EXISTS resource_state ON ops(resource,state);
- CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,run TEXT REFERENCES runs,period TEXT,held INTEGER,state TEXT,input INTEGER,output INTEGER,evidence TEXT);
+ CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY,run TEXT REFERENCES runs,period TEXT,reserved INTEGER,held INTEGER,state TEXT,input INTEGER,output INTEGER,evidence TEXT);
  CREATE INDEX IF NOT EXISTS period_idx ON attempts(period);
  `);
     recover();
@@ -112,6 +113,17 @@ export function openStore({
       status: row.status as StoredRun["status"],
       text: String(row.answer ?? ""),
       patchAvailable: !!row.patch,
+      commands: all(
+        "SELECT result FROM ops WHERE run=? AND state='ok' ORDER BY rowid",
+        run,
+      ).flatMap((x) => {
+        const value = JSON.parse(String(x.result)).value;
+        return typeof value.command === "string" &&
+          Number.isInteger(value.exit) &&
+          typeof value.output === "string"
+          ? [{ command: value.command, exit: value.exit, output: value.output }]
+          : [];
+      }),
       operations: all(
         "SELECT id FROM ops WHERE run=? AND state='unknown'",
         run,
@@ -145,11 +157,13 @@ export function openStore({
     const free =
       r.state === "reserved" ||
       (e.charge === "none" && !!e.proof && !e.conflict);
+    for (const n of [input, output])
+      check(n === null || (Number.isSafeInteger(n) && n >= 0));
     const known = !e.conflict && input !== null && output !== null;
     const held =
       free || known
         ? 0
-        : Math.max(0, Number(r.held) - (input ?? 0) - (output ?? 0));
+        : Math.max(0, Number(r.reserved) - (input ?? 0) - (output ?? 0));
     write(
       "UPDATE attempts SET state=?,held=?,input=?,output=?,evidence=? WHERE id=?",
       final ? (known || free ? "finished" : "pending") : "submitted",
@@ -315,10 +329,11 @@ export function openStore({
             ),
           );
           write(
-            "INSERT INTO attempts VALUES(?,?,?,?,'reserved',NULL,NULL,NULL)",
+            "INSERT INTO attempts VALUES(?,?,?,?,?,'reserved',NULL,NULL,NULL)",
             a.id,
             a.run,
             month(),
+            units,
             units,
           );
         });
@@ -349,9 +364,13 @@ export function openStore({
     async recent(w) {
       access(w);
       return all(
-        "SELECT * FROM runs WHERE owner=? ORDER BY rowid DESC LIMIT 20",
+        "SELECT run,intent,status FROM runs WHERE owner=? ORDER BY rowid DESC LIMIT 20",
         ownerKey,
-      ).map((r) => readRun(r)!);
+      ).map((r) => ({
+        intent: String(r.intent),
+        run: String(r.run),
+        status: r.status as StoredRun["status"],
+      }));
     },
     async archive(w, r, patch) {
       access(w);
