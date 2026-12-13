@@ -80,7 +80,7 @@ type Session = {
   csrf: string;
   expires: number;
   last: number;
-  history: Message[];
+  history: { intent: string; messages: Message[] }[];
   runs: Map<string, { expires: number; job?: Job }>;
 };
 function cancel(job: Job) {
@@ -249,6 +249,31 @@ export function webInterface({
       await permit("submit", intent);
       const slot = s.runs.get(intent);
       requireThat(slot && slot.expires > Date.now(), 404);
+      const history = s.history;
+      const authorizeHistory = async () => {
+        const visible = await Promise.all(
+          history.map(async (turn) => {
+            const source = s.runs.get(turn.intent);
+            if (!source || source.expires <= Date.now()) return false;
+            try {
+              return (await allowed(who, "view", turn.intent)) === true;
+            } catch {
+              return false;
+            }
+          }),
+        );
+        current();
+        if (history !== s.history) return false;
+        // Later answers can quote earlier ones. Discard the whole context
+        // when its sources are no longer readable.
+        if (visible.every(Boolean)) return true;
+        s.history = [];
+        return false;
+      };
+      const reuse =
+        !slot.job && history.length > 0 && (await authorizeHistory());
+      // A concurrent submission can have claimed this slot during authorization.
+      requireThat(slot.expires > Date.now(), 404);
       const fingerprint = hash(text!);
       if (slot.job) {
         requireThat(slot.job.fingerprint === fingerprint, 409);
@@ -266,7 +291,11 @@ export function webInterface({
         identity: who,
         receivedMs: Date.now(),
         pureOnly: true,
-        history: s.history,
+        ...(reuse &&
+          history === s.history && {
+            history: history.flatMap((turn) => turn.messages),
+            authorizeHistory,
+          }),
         onText: (part) => {
           if (!job.result && !job.cancelled)
             job.preview = (job.preview + part).slice(0, 100000);
@@ -297,15 +326,15 @@ export function webInterface({
           r.text.length <= 100000 &&
           !job.cancelled
         ) {
-          s.history.push(
+          const messages: Message[] = [
             { role: "user", content: [{ kind: "text", text: text! }] },
             {
               role: "assistant",
               calls: [],
               content: [{ kind: "text", text: r.text }],
             },
-          );
-          s.history = s.history.slice(-12);
+          ];
+          s.history = [...s.history.slice(-5), { intent, messages }];
         }
       });
       json(res, { run: handle.id });

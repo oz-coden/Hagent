@@ -4,13 +4,13 @@
 
 | 観点 | 確認方法 |
 | --- | --- |
-| 待機と停止 | [Runtime](../tests/runtime.test.mjs) で複数 Agent の同じ lane、親取消、解決しない処理、必須記録と監視例外を分離 |
+| 待機と停止 | [Runtime](../tests/runtime.test.mjs) で期限通知が遅れた待機列、未回収の Tool と並列枠、複数 Agent の同じ lane、親取消、解決しない処理、必須記録と監視例外を分離 |
 | 呼び出し境界 | 同じ試験で不正 Schema、重複名、エスケープ後に重複するキー、不正な応答、結果の実長、次の提示一覧を確認 |
-| 操作開始 | [Actions](../tests/actions.test.mjs) で記録と進入を別に数え、拒否、応答喪失、進入後例外、不正な成功値、時間切れ、同値と別引数を比較 |
-| モデル通信 | [OpenAI](../tests/openai.test.mjs) で fetch を差し替え、分割 UTF-8、終了前の切断、固有 ID、継続、矛盾する使用量証拠を確認 |
-| 入口 | [HTTP と CLI](../tests/entry.test.mjs) で再送、主体の偽装、CSRF、セッション認証、承認の期限・単回消費、端末表示を確認 |
+| 操作開始 | [Actions](../tests/actions.test.mjs) で認可中と開始保存中の親期限切れを挿入し、記録と進入を別に数え、拒否、応答喪失、進入後例外、不正な成功値、時間切れ、同値と別引数を比較 |
+| モデル通信 | [OpenAI](../tests/openai.test.mjs) で fetch を差し替え、分割 UTF-8、終了前の切断、固有 ID、継続、失敗イベントの部分計数、生成 ID の矛盾を確認 |
+| 入口 | [HTTP と CLI](../tests/entry.test.mjs) で再送、履歴の閲覧権失効、主体の偽装、CSRF、セッション認証、承認の期限・単回消費、端末表示を確認 |
 | 利用画面 | [Chromium](../tests/browser.mjs) でログイン、計算、非信頼テキスト、幅360pxでの取消を確認 |
-| 配布境界 | [梱包](../scripts/pack.mjs) と [外部プロジェクト](../scripts/consumer.mjs) で Core 単体、各拡張、全体、動的 import、非公開サブパス、公開型を検査 |
+| 配布境界 | [梱包](../scripts/pack.mjs) と [外部プロジェクト](../scripts/consumer.mjs) で Core 単体、各拡張、全体、動的 import、非公開サブパス、公開型、各 tgz の MIT ライセンス本文を検査 |
 
 ## 独立レビューで重視する点
 
@@ -21,4 +21,4 @@
 
 ## 仕様上の選択
 
-プレビューでは authenticated request に pureOnly を加え、CLI と Web が同じ制限を指定します。ModelInput.run は不透明な継続を実行に結びます。Evidence.conflict は食い違った生成 ID を照合用に残します。Journal.start の rejected は確定した拒否を示します。フォールバックは Tool を1回でも実行した後は使用しません。ローカル配布試験は固定した依存と候補 tgz の直接導入で行います。レジストリでの配布、タグ昇格、再開処理は含みません。
+プレビューでは authenticated request に pureOnly を加え、CLI と Web が同じ制限を指定します。ModelInput.run は必須で、不透明な継続を実行に結びます。Evidence.conflict は食い違った生成 ID を照合用に残します。Journal.start の rejected は確定した拒否を示します。フォールバックは Tool を1回でも実行した後は使用しません。ローカル配布試験は固定した依存と候補 tgz の直接導入で行います。レジストリでの配布、タグ昇格、再開処理は含みません。

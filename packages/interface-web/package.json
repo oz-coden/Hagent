@@ -2,7 +2,7 @@
   "name": "@hargeness/interface-web",
   "version": "0.1.0",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/oz-coden/Hargeness.git",

@@ -39,12 +39,12 @@ type Job = { lane: string; bg: boolean; clock: Clock; start: () => void };
 function snapshot(request: Request) {
   fields(
     request,
-    "pureOnly identity input receivedMs session intent budgetGroup task history signal deadlineMs lane background choice visible ephemeral waitUntilMs onEvent onText",
+    "pureOnly identity input receivedMs session intent budgetGroup task history authorizeHistory signal deadlineMs lane background choice visible ephemeral waitUntilMs onEvent onText",
   );
-  const { signal, onEvent, onText, ...data } = request;
+  const { signal, onEvent, onText, authorizeHistory, ...data } = request;
   for (const x of [data.pureOnly, data.ephemeral, data.background])
     check(x === undefined || typeof x === "boolean");
-  for (const f of [onEvent, onText])
+  for (const f of [onEvent, onText, authorizeHistory])
     check(f === undefined || typeof f === "function");
   for (const n of [data.receivedMs, data.deadlineMs, data.waitUntilMs])
     check(n === undefined || nat(n));
@@ -74,6 +74,7 @@ function snapshot(request: Request) {
   const r: Request = Object.freeze({
     ...freeze(structuredClone(data)),
     ...(signal && { signal }),
+    ...(authorizeHistory && data.history?.length && { authorizeHistory }),
     ...(onEvent && { onEvent }),
     ...(onText && { onText }),
   });
@@ -132,7 +133,7 @@ export function createRuntime(options: Options = {}): Runtime {
     const seen = new Set<string>();
     for (const job of [...waiting]) {
       if (lanes.size >= slots) break;
-      if (job.clock.signal.aborted || seen.has(job.lane) || lanes.has(job.lane))
+      if (job.clock.isStopped() || seen.has(job.lane) || lanes.has(job.lane))
         continue;
       seen.add(job.lane);
       if (job.bg && background >= backgroundSlots) continue;
@@ -148,6 +149,7 @@ export function createRuntime(options: Options = {}): Runtime {
     request: Request,
   ): Handle {
     const id = randomUUID(),
+      received = performance.now(),
       now = Date.now(),
       busy = new Set<Promise<unknown>>();
     const operations: Op[] = [],
@@ -200,7 +202,8 @@ export function createRuntime(options: Options = {}): Runtime {
           d.limits.queueMs ?? Infinity,
           (r.deadlineMs ?? Infinity) - now,
           (r.waitUntilMs ?? Infinity) - now,
-        ),
+        ) -
+          (performance.now() - received),
       );
       if (r.onEvent) listeners.add(observer(r.onEvent));
     } catch (e) {
@@ -337,7 +340,6 @@ export function createRuntime(options: Options = {}): Runtime {
       }
       return terminal;
     };
-    const received = performance.now();
     const result = Promise.resolve()
       .then(perform)
       .catch(fail)

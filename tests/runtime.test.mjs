@@ -207,3 +207,91 @@ test("deadlines, ephemeral input, rate cooldown and retention precede submission
   assert.throws(() => createAgent({ ...primary, limits: { rounds: NaN } }));
   await rt.close();
 });
+
+test("dispatch rechecks the wait deadline before resetting the run clock", async (t) => {
+  let now = 0,
+    sent = 0;
+  t.mock.method(performance, "now", () => now);
+  const gate = Promise.withResolvers();
+  const a = createAgent(
+    route(async () => {
+      sent++;
+      await gate.promise;
+      return ok;
+    }),
+  );
+  const first = a.run({ ...input, session: "serial" });
+  const second = a.run({
+    ...input,
+    session: "serial",
+    waitUntilMs: Date.now() + 1000,
+  });
+  await tick();
+  now += 1001;
+  gate.resolve();
+  assert.equal((await first.result).kind, "done");
+  assert.equal((await second.result).kind, "timeout");
+  assert.equal(sent, 1);
+  await a.close();
+});
+
+test("unsettled calls consume their worker capacity across turns", async () => {
+  const gate = Promise.withResolvers();
+  let entries = 0;
+  const offered = [];
+  const a = createAgent({
+    ...route(async (q) => {
+      offered.push(q.tools.length);
+      return offered.length === 1 ? calls(call("a"), call("b"), call("c")) : ok;
+    }),
+    tools: [
+      {
+        ...square,
+        async invoke(x) {
+          entries++;
+          await gate.promise;
+          return { value: x };
+        },
+      },
+    ],
+    limits: { parallel: 1, toolMs: 50 },
+  });
+  try {
+    const r = await a.run(input).result;
+    assert.equal(entries, 1);
+    assert.deepEqual(offered, [1, 0]);
+    assert.equal(r.kind, "done");
+    assert.deepEqual(
+      r.history.filter((m) => m.role === "tool").map((m) => m.id),
+      ["a", "b", "c"],
+    );
+  } finally {
+    gate.resolve();
+    await a.close();
+  }
+});
+
+test("missing and unreadable tool definitions are isolated during duplicate detection", async () => {
+  const a = createAgent({
+    ...route(async (q) => (q.messages.length === 1 ? calls(call("a")) : ok)),
+    tools: [
+      null,
+      null,
+      undefined,
+      {
+        get name() {
+          throw Error("unreadable");
+        },
+      },
+      square,
+    ],
+  });
+  assert.deepEqual(
+    a.issues,
+    [0, 1, 2, 3].map((index) => ({ index, code: "invalid" })),
+  );
+  const r = await a.run(input).result;
+  assert.equal(r.kind, "done");
+  assert.equal(r.history[2].body, '{"n":4}');
+  await a.close();
+});

@@ -4,4 +4,6 @@ Create a server with `webInterface({ origin, authenticate, allowed })`, then cal
 
 The host authenticates a fresh short-lived bearer token and authorizes each operation. Use a different secret from any API key. Never include tokens in URLs. Access remote hosts through a protected loopback tunnel. The browser holds the token in memory.
 
+The server associates each stored exchange with its intent. Before reuse, it checks the current view permission for all retained exchanges and discards the context if any check fails. Core rechecks permission on each model attempt and stops the run if access changes.
+
 The preview requests pure tools only. Its approval UI is for synthetic demonstrations. No file access, process execution or durable history is provided.

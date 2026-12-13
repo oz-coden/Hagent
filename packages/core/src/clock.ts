@@ -7,7 +7,12 @@ export class Clock {
   signal = this.controller.signal;
   private timer?: ReturnType<typeof setTimeout>;
   private end = Infinity;
-  private parent: AbortSignal | undefined;
+  private readonly parent: AbortSignal | undefined;
+  private readonly parentClock: Clock | undefined;
+  private pending = 0;
+  get unsettled() {
+    return this.pending > 0;
+  }
   private relay = () =>
     this.cancel(
       this.parent?.reason instanceof Stop
@@ -16,15 +21,17 @@ export class Clock {
     );
   constructor(
     readonly busy: Set<Promise<unknown>>,
-    parent?: AbortSignal,
+    parent?: AbortSignal | Clock,
     ms = Infinity,
   ) {
-    this.parent = parent;
+    this.parentClock = parent instanceof Clock ? parent : undefined;
+    this.parent = parent instanceof Clock ? parent.signal : parent;
     this.reset(ms);
-    if (parent?.aborted) this.relay();
-    else parent?.addEventListener("abort", this.relay, { once: true });
+    if (this.parent?.aborted) this.relay();
+    else this.parent?.addEventListener("abort", this.relay, { once: true });
   }
   reset(ms: number) {
+    if (this.isStopped()) return;
     clearTimeout(this.timer);
     this.end = performance.now() + ms;
     const tick = () => {
@@ -45,15 +52,31 @@ export class Clock {
       this.left <= 0 ? new Stop("timeout", "timeout") : reason,
     );
   }
-  check() {
+  // A timer callback can still be queued when an awaited operation resumes.
+  isStopped(): boolean {
+    if (this.parentClock?.isStopped() || this.parent?.aborted) this.relay();
     if (this.left <= 0) this.cancel();
-    this.signal.throwIfAborted();
+    return this.signal.aborted;
+  }
+  check() {
+    if (this.isStopped()) this.signal.throwIfAborted();
   }
   async wait<T>(work: () => Promise<T>): Promise<T> {
+    const value = await this.race(work);
+    this.check();
+    return value;
+  }
+  // An acknowledged journal transition must be classified before checking
+  // whether the next transition is still allowed.
+  async race<T>(work: () => Promise<T>): Promise<T> {
     this.check();
     const promise = Promise.resolve(work());
     this.busy.add(promise);
-    const done = () => this.busy.delete(promise);
+    this.pending++;
+    const done = () => {
+      this.pending--;
+      this.busy.delete(promise);
+    };
     promise.then(done, done);
     let stop: () => void;
     try {
@@ -62,9 +85,6 @@ export class Clock {
         promise.then(resolve, reject);
         if (this.signal.aborted) stop();
         else this.signal.addEventListener("abort", stop, { once: true });
-      }).then((v) => {
-        this.check();
-        return v;
       });
     } finally {
       this.signal.removeEventListener("abort", stop!);

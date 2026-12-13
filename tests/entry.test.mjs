@@ -131,3 +131,51 @@ test("server-side approval mocks bind a challenge to a live run and consume it o
   await send("runs/" + current + "/cancel", {});
   assert.equal((await decide()).status, 409);
 });
+
+test("preview checks history sources again on submission and before each send", async (t) => {
+  const denied = new Set(),
+    sizes = [];
+  let revokeDuringTool;
+  const ctx = await preview(
+    async (_, action, id) => action !== "view" || !denied.has(id),
+  );
+  const agent = createAgent({
+    model: "demo",
+    provider: {
+      ...demo,
+      async request(q, io) {
+        sizes.push(q.messages.length);
+        return demo.request(q, io);
+      },
+    },
+    tools: [
+      {
+        ...square,
+        async invoke(x) {
+          denied.add(revokeDuringTool);
+          return square.invoke(x);
+        },
+      },
+    ],
+  });
+  const send = await client(ctx, agent);
+  t.after(async () => {
+    await ctx.web.close();
+    await agent.close();
+  });
+  async function submit(text) {
+    const { intent } = await send("intents", {});
+    assert.equal((await send("runs", { intent, text })).status, 200);
+    return intent;
+  }
+  const first = await submit("first");
+  await submit("second");
+  denied.add(first);
+  const third = await submit("fresh");
+  assert.deepEqual(sizes, [1, 3, 1]);
+  assert.equal((await send("runs/" + first)).status, 403);
+  revokeDuringTool = third;
+  const last = await submit("/square 9");
+  assert.equal((await send("runs/" + last)).code, "revoked");
+  assert.deepEqual(sizes, [1, 3, 1, 3]);
+});

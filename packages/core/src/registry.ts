@@ -119,21 +119,32 @@ export function register(d: Config, r: Resources) {
   });
   const seen = new Set<string>(),
     dupes = new Set<string>();
-  for (const t of d.tools ?? []) {
-    if (seen.has(t?.name)) dupes.add(t.name);
-    seen.add(t?.name);
-  }
-  for (const [index, t] of (d.tools ?? []).entries()) {
-    const name =
-      typeof t?.name === "string" && /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(t.name)
-        ? t.name
-        : undefined;
+  const candidates = Array.from(d.tools ?? [], (t) => {
+    try {
+      const name = t?.name;
+      if (
+        typeof name !== "string" ||
+        !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(name)
+      )
+        return;
+      if (seen.has(name)) dupes.add(name);
+      seen.add(name);
+      return { name, t };
+    } catch {
+      return;
+    }
+  });
+  for (const [index, candidate] of candidates.entries()) {
+    if (!candidate) {
+      issues.push({ index, code: "invalid" });
+      continue;
+    }
+    const { name, t } = candidate;
     const issue = (code: ToolIssue["code"]) =>
-      issues.push({ index, ...(name && { name }), code });
+      issues.push({ index, name, code });
     try {
       check(
-        name &&
-          valid(t.version) &&
+        valid(t.version) &&
           valid(t.description) &&
           (t.timeoutMs === undefined || nat(t.timeoutMs)),
       );
@@ -143,6 +154,7 @@ export function register(d: Config, r: Resources) {
       }
       const tool = Object.freeze({
         ...t,
+        name,
         input: freeze(structuredClone(t.input)),
         output: freeze(structuredClone(t.output)),
       });
@@ -177,7 +189,9 @@ export function register(d: Config, r: Resources) {
           ) ||
           (tool.approval === "interactive" &&
             (!d.approve || !d.policyRevision)) ||
-          (tool.service && (!r.external?.take || !r.external.finish))
+          (tool.service &&
+            (typeof r.external?.take !== "function" ||
+              typeof r.external.finish !== "function"))
         ) {
           issue("missing_dependency");
           continue;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Asset, ModelInput, Provider, Reply } from "hargeness";
+import type { ModelInput, Provider, Reply } from "hargeness";
 import { chatInput, chatReply } from "./chat.js";
 import { functions, responsesInput } from "./input.js";
 import { responsesReply } from "./responses.js";
@@ -8,7 +8,6 @@ import { httpError, insist } from "./wire.js";
 type Options = {
   apiKey: string;
   api?: "responses" | "chat";
-  read?: (a: Asset, signal: AbortSignal) => Promise<Uint8Array>;
 };
 type State = {
   prefix: string;
@@ -50,7 +49,9 @@ export function openAI({ apiKey, api = "responses" }: Options): Provider {
       let sent = false;
       try {
         insist(
-          supported.test(q.model) &&
+          typeof q.run === "string" &&
+            q.run.trim() &&
+            supported.test(q.model) &&
             !Object.keys(q.options ?? {}).length &&
             q.retention.every((x) => x === "no-store"),
         );

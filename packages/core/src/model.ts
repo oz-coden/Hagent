@@ -168,7 +168,7 @@ export class Loop {
     if (accounting) await this.clock.wait(() => accounting.reserve(meta));
     const timer = new Clock(
       this.clock.busy,
-      this.clock.signal,
+      this.clock,
       this.d.limits.requestMs,
     );
     let live = true,
@@ -190,6 +190,8 @@ export class Loop {
       }
     };
     try {
+      if (this.r.authorizeHistory)
+        check((await timer.wait(this.r.authorizeHistory)) === true, "revoked");
       evidence.charge = "possible";
       if (accounting) await timer.wait(() => accounting.submit(id));
       if (this.prior) check(this.prior.expiresMs > Date.now(), "expired");

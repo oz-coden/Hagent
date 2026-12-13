@@ -13,6 +13,7 @@ const version = read("packages/core/package.json").version;
 for (const root of roots) {
   const p = read(root + "/package.json");
   assert.equal(p.version, version);
+  assert.equal(p.license, "MIT");
   assert.equal(p.scripts, undefined);
   assert.equal(p.type, "module");
   assert.deepEqual(p.exports, {
@@ -52,6 +53,10 @@ for (const root of roots) {
   assert.deepEqual(
     JSON.parse(exec("tar", "-xOf", path, "package/package.json")),
     p,
+  );
+  assert.equal(
+    exec("tar", "-xOf", path, "package/LICENSE"),
+    readFileSync("LICENSE", "utf8").trim(),
   );
   const bytes = readFileSync(path);
   const sha256 = createHash("sha256").update(bytes).digest("hex");

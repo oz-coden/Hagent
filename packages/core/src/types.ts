@@ -61,7 +61,7 @@ export type Evidence = {
 };
 export type Continuation = { expiresMs: number; handle: unknown };
 export type ModelInput = {
-  run?: string;
+  run: string;
   attempt: string;
   model: string;
   instructions: string;
@@ -301,6 +301,8 @@ export type Request = {
   budgetGroup?: string;
   task?: string;
   history?: readonly Message[];
+  /** Recheck permission to send the supplied history before each model request. */
+  authorizeHistory?: () => Promise<boolean>;
   signal?: AbortSignal;
   deadlineMs?: number;
   lane?: string;

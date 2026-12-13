@@ -321,8 +321,11 @@ export class Actions {
               await recheck();
               checkStart();
             }
-            starting = true;
-            const ack = await timer.wait(() => journal.start(ticket));
+            const ack = await timer.race(() => {
+              checkStart();
+              starting = true;
+              return journal.start(ticket);
+            });
             starting = false;
             if (ack === "rejected") {
               denied = true;

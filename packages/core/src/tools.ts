@@ -73,6 +73,7 @@ export class Batch {
   rounds = 0;
   calls = 0;
   units = 0;
+  private halted = false;
   constructor(
     private d: Config,
     private entries: Map<string, Entry>,
@@ -83,6 +84,7 @@ export class Batch {
   available() {
     const l = this.d.limits;
     return (
+      !this.halted &&
       this.rounds < l.rounds &&
       this.calls < l.calls &&
       this.units < l.resultUnits &&
@@ -106,7 +108,7 @@ export class Batch {
     }
     const timer = new Clock(
       this.clock.busy,
-      this.clock.signal,
+      this.clock,
       t.timeoutMs ?? this.d.limits.toolMs,
     );
     const c = Object.freeze({ ...this.c, signal: timer.signal });
@@ -141,6 +143,9 @@ export class Batch {
     } catch {
       return "withheld";
     } finally {
+      // The worker can finish waiting before the underlying Tool settles.
+      // Keep its lane leased and finish this Run with generation only.
+      if (timer.unsettled) this.halted = true;
       timer.close();
     }
   }
@@ -156,7 +161,7 @@ export class Batch {
     const values: Array<Outcome | "withheld"> = calls.map(() => skip("limit"));
     let next = 0;
     const worker = async () => {
-      while (next < count && !this.actions.pending) {
+      while (next < count && !this.halted && !this.actions.pending) {
         this.clock.check();
         const i = next++,
           call = calls[i]!;

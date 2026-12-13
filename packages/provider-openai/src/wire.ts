@@ -15,28 +15,42 @@ export function string(x: unknown, empty = false): string {
   insist(typeof x === "string" && (empty || x.trim()));
   return x;
 }
-function count(n: unknown) {
-  if (n == null) return null;
-  insist(typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
-  return n;
-}
 export async function observe(raw: Row, io: ModelIO, chat: boolean) {
   const evidence: Evidence = { generation: string(raw.id), charge: "possible" };
-  if (raw.model !== undefined) evidence.actualModel = string(raw.model);
+  if (typeof raw.model === "string" && raw.model.trim())
+    evidence.actualModel = raw.model;
   await io.observe(evidence);
   if (raw.usage != null) {
     const u = row(raw.usage),
       i = chat ? "prompt_tokens" : "input_tokens",
       o = chat ? "completion_tokens" : "output_tokens";
+    // Preserve valid counters even if a sibling field invalidates the reply.
+    let invalid = false;
+    function count(n: unknown) {
+      if (n == null) return null;
+      if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0) return n;
+      invalid = true;
+      return null;
+    }
+    function detail(value: unknown, field: string) {
+      if (value == null) return null;
+      if (typeof value === "object" && !Array.isArray(value))
+        return count((value as Row)[field]);
+      invalid = true;
+      return null;
+    }
     const usage: Usage = {
       input: count(u[i]),
       output: count(u[o]),
-      cached: count(row(u[i + "_details"] ?? {}).cached_tokens),
-      reasoning: count(row(u[o + "_details"] ?? {}).reasoning_tokens),
+      cached: detail(u[i + "_details"], "cached_tokens"),
+      reasoning: detail(u[o + "_details"], "reasoning_tokens"),
       cost: null,
     };
-    await io.observe({ ...evidence, charge: "reported", usage });
+    if (Object.values(usage).some((n) => n !== null))
+      await io.observe({ ...evidence, charge: "reported", usage });
+    insist(!invalid);
   }
+  insist(raw.model === undefined || evidence.actualModel);
 }
 export function turn(text: string, calls: Call[], finish: unknown): Reply {
   const content = text ? [{ kind: "text" as const, text }] : [];

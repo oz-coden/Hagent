@@ -209,3 +209,30 @@ test("explicit start rejection closes the family without entering or quarantinin
   assert.equal(s.receipts[0].seal, true);
   assert.equal(s.trace.filter((x) => x === "entry").length, 0);
 });
+
+test("a delayed parent timer cannot authorize a new start or entry", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  for (const boundary of ["authorize", "start"]) {
+    const s = scenario({
+      limits: { runMs: 1000, toolMs: 5000 },
+      authorize: async (_p, _c, stage) => {
+        if (boundary === "authorize" && stage === "commit") now += 1001;
+        return "allow";
+      },
+      start: async () => {
+        now += 1001;
+      },
+    });
+    const r = await s.a.run(input).result;
+    assert.equal(r.kind, "timeout");
+    assert.deepEqual(
+      s.trace,
+      boundary === "authorize" ? [] : ["start", "committed"],
+    );
+    assert.equal(s.receipts[0].seal, true);
+    if (boundary === "start")
+      assert.equal(s.receipts[0].r.noEffectProof, "no-entry");
+    await s.a.close();
+  }
+});

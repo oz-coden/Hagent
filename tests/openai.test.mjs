@@ -206,3 +206,77 @@ test("OpenAI rejects unsupported retention before transport", async (t) => {
   assert.equal((await a.run(input).result).code, "unsupported");
   assert.equal(f.mock.callCount(), 0);
 });
+
+test("Responses preserves failure evidence without mixing generation IDs", async (t) => {
+  const failed = (id, output_tokens = 0) => ({
+    type: "response.failed",
+    response: {
+      id,
+      model,
+      status: "failed",
+      error: { code: "server_error" },
+      usage: { input_tokens: 11, output_tokens },
+    },
+  });
+  const created = { type: "response.created", response: { id: "one", model } };
+  const x = setup(t, "responses", [
+    sse(failed("one")),
+    sse(created, failed("one", -1)),
+    sse(created, failed("two")),
+  ]);
+  for (const output of [0, null]) {
+    const r = await x.run();
+    assert.equal(r.kind, "failed");
+    const e = r.attempts[0].evidence;
+    assert.equal(e.generation, "one");
+    assert.equal(e.usage.input, 11);
+    assert.equal(e.usage.output, output);
+    assert.deepEqual(x.seen.at(-1), e);
+  }
+  const conflict = await x.run();
+  assert.equal(conflict.kind, "pending");
+  const e = conflict.attempts[0].evidence;
+  assert.equal(e.generation, "one");
+  assert.equal(e.conflict, "two");
+  assert.equal(e.usage, undefined);
+  assert.equal(x.count(), 0);
+});
+
+test("direct OpenAI requests require a run ID before transport", async (t) => {
+  const fetcher = t.mock.method(globalThis, "fetch", async () =>
+    Response.json(response("r1", [fn])),
+  );
+  const p = openAI({ apiKey: "offline" });
+  const q = {
+    model,
+    attempt: "t",
+    instructions: "",
+    messages: [{ role: "user", content: [{ kind: "text", text: "a" }] }],
+    tools: [square],
+    choice: "auto",
+    retention: [],
+    maxOutput: 512,
+    stream: false,
+  };
+  const io = {
+    signal: new AbortController().signal,
+    observe: async () => {},
+    delta() {},
+  };
+  assert.equal((await p.request(q, io)).kind, "error");
+  const first = await p.request({ ...q, run: "one" }, io);
+  assert.ok(first.next);
+  const messages = [
+    ...q.messages,
+    { role: "assistant", content: first.content, calls: first.calls },
+    { role: "tool", id: fn.call_id, status: "ok", body: "{}" },
+  ];
+  for (const run of [undefined, " ", "two"]) {
+    assert.equal(
+      (await p.request({ ...q, messages, run, prior: first.next }, io)).kind,
+      "error",
+    );
+  }
+  assert.equal(fetcher.mock.callCount(), 1);
+  p.dispose(first.next);
+});

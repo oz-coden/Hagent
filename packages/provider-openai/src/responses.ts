@@ -26,20 +26,21 @@ export async function responsesReply(
     insist(!final);
     if (stream) {
       const type = string(event.type);
+      if (event.response) {
+        const item = row(event.response);
+        await observe(item, io, false);
+        id ??= string(item.id);
+        insist(item.id === id);
+        if (type === "response.completed" || type === "response.incomplete") {
+          insist(type === "response." + item.status);
+          final = item;
+        }
+      }
       insist(type !== "error" && type !== "response.failed");
       if (type === "response.output_text.delta") {
         const delta = string(event.delta, true);
         partial += delta;
         io.delta(delta);
-      }
-      if (!event.response) continue;
-      const item = row(event.response);
-      await observe(item, io, false);
-      id ??= string(item.id);
-      insist(item.id === id);
-      if (type === "response.completed" || type === "response.incomplete") {
-        insist(type === "response." + item.status);
-        final = item;
       }
     } else {
       await observe(event, io, false);
