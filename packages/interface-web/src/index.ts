@@ -305,6 +305,7 @@ export function webInterface({
         ![...s.runs.values()].some((x) => x.job && !x.job.result),
         409,
       );
+      current();
       const handle = agent.run({
         input: text!,
         intent,

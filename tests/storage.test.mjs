@@ -142,6 +142,7 @@ test("rejected budget makes no provider request", async (t) => {
   const h = agent.run({ identity: owner, intent: "check", input: "query" });
   assert.equal(await h.admitted, true);
   assert.equal((await h.result).kind, "failed");
+  assert.equal((await h.result).code, "reservation");
   assert.equal(sends, 0);
   const duplicate = agent.run({
     identity: owner,

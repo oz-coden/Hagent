@@ -7,3 +7,5 @@ The host authenticates a fresh short-lived bearer token and authorizes each oper
 The server associates each stored exchange with its intent. Before reuse, it checks the current view permission for all retained exchanges and discards the context if any check fails. Core rechecks permission on each model attempt and stops the run if access changes.
 
 The preview requests pure tools only. Its approval UI is for synthetic demonstrations. No file access, process execution or durable history is provided.
+
+For a single-owner development session use `server.start({ mode: 'development', session, agent, lookup, recent, patch, report })`. Provide the authenticated store methods and an agent with durable admission. Bind interactive approvals to `server.approve`. The development interface permits the host's registered tools and offers patch retrieval for completed runs. Do not expose it outside loopback.

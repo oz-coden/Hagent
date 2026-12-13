@@ -165,7 +165,14 @@ export class Loop {
       ).length,
       maxOutput: input.maxOutput,
     };
-    if (accounting) await this.clock.wait(() => accounting.reserve(meta));
+    if (accounting) {
+      try {
+        await this.clock.wait(() => accounting.reserve(meta));
+      } catch {
+        this.clock.check();
+        throw new Stop("reservation");
+      }
+    }
     const timer = new Clock(
       this.clock.busy,
       this.clock,

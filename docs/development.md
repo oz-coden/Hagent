@@ -2,7 +2,7 @@
 
 ## 構成
 
-[ローカルホスト](../apps/local/main.mjs) が Provider、Tool、Interface を組み合わせます。Core はいずれの拡張も import しません。拡張は同一版の Core だけに依存します。Tool の実装には入出力画面を渡しません。
+[ローカルホスト](../apps/local/main.mjs) が Provider、Tool、Interface を組み合わせます。Core はいずれの拡張も import しません。各拡張は同一版の Core に依存し、storage-sqlite は service-runtime の型も利用します。Tool の実装には入出力画面を渡しません。
 
 [公開型](../packages/core/src/types.ts) と [外部利用例](../tests/consumer.ts) を参照してください。単独実行は createAgent、複数の Agent で待機列、資源ロック、Provider の冷却を共有する場合は createRuntime を使います。接続、環境変数の取得、停止はホストの責任です。
 
@@ -20,7 +20,15 @@
 - OpenAI の対応範囲は [モデル名検査](../packages/provider-openai/src/index.ts) を参照してください。テキストと引用のみを送ります。任意の URL、追加パラメーター、添付、サーバー側 Tool は扱いません。Responses の暗号化された推論項目は同じ実行・モデル・入力の継続に限りメモリ内で再利用します。Chat のストリームは終了理由と終端マーカーを要求します。失敗イベントでも生成 ID と有効な計数を保持し、別の生成 ID が現れた場合は同じ試行に数値を混ぜず照合待ちにします。
 - Tool は信頼済みのコードと閉じた object Schema を使います。不正定義、同名の全候補、依存不足は issues で診断します。prepare、commit、reveal の各段階で権限を確認し、閲覧不可なら本文を伏せます。実行済みの事実は変えません。
 - 効果を伴う Tool の使用には永続 Journal と明示認可が必要です。Core が計画を固定し、系列・資源を排他し、所有権、必要な承認、世代、権限を確認します。start の保存を待ち、取消・期限・世代・権限を再検査してから perform に入ります。明確な開始拒否は rejected、記録結果不明は例外で伝えます。成功には検証済みの receipt が必要です。外部受理の実証はアダプターの責任です。進入後の例外や保存結果不明では再試行を止めます。
-- この版は永続 Journal を同梱しません。durable を偽って設定しないでください。試験用の模擬記録先は製品利用できません。Web と CLI は pureOnly で起動します。プレビュー用 Agent には特権付きの prepare や非公開情報を注入しないでください。
+- 開発モードは storage-sqlite の永続 Journal を使用します。durable を偽って設定しないでください。試験用の模擬記録先は製品利用できません。Web と CLI のプレビューは pureOnly で起動します。プレビュー用 Agent には特権付きの prepare や非公開情報を注入しないでください。
+
+## 開発モード
+
+[開発ホスト](../apps/development/server.mjs) は一つの開発Agentを管理します。Webのdevelopmentモードは `handle.admitted` が成功してから受付を確定します。実行結果には、試行単位の記録と権限を確認済みのコマンド結果が含まれます。ストレージは実行主体、基準版、構成、モデルに対応する名前空間で照会します。同時書き込みを避けるためSQLiteファイルを排他的に開きます。
+
+[Workspace](../packages/tool-workspace/src/index.ts) は承認前に編集内容とダイジェストを固定し、元ファイルへの書き戻しを行わずにメモリ上のコピーを交換します。ソースは同梱のPythonヘルパーからLinux x64のopenat2で取り込みます。ホストGitは専用の一時ディレクトリだけで差分を生成します。登録コマンドは同じコピーから毎回新しいコンテナを作成し、実行前の再認可と終了後の削除を行います。起動条件と保管上の注意は[Ubuntuの手順](ubuntu.md)を確認してください。
+
+CLIから利用するには、同じWorkspaceとStoreをdevelopmentAgentに渡し、承認にterminalApproval()、端末の起動にterminal(agent, {session, scope, principal, once, developmentIntent})を使います。呼び出し側が発行した依頼ごとに異なるIDを指定し、終了後にstore.lookupとstore.patchで結果を取得します。
 
 ## 開発と梱包
 

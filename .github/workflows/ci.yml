@@ -33,6 +33,7 @@ jobs:
           docker pull "$image"
           export HARGENESS_IMAGE="$(docker image inspect --format '{{.Id}}' "$image")"
           node tests/development.mjs --docker
+          node tests/container-stop.mjs
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: candidate

@@ -79,6 +79,7 @@ export function developmentAgent(
         .then(async (r): Promise<Result> => {
           try {
             const patch = await workspace.finish(r.run);
+            if (!(await h.admitted)) return r;
             await store.archive(owner, r, patch);
             return r;
           } catch {
