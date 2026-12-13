@@ -1,0 +1,61 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.24.0
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run check
+      - run: npx --no playwright install chromium --only-shell --with-deps
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: candidate
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+  consumer:
+    needs: candidate
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            node: 24.24.0
+          - os: ubuntu-24.04
+            node: 26.15.0
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts --no-audit
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          name: candidate
+          path: artifacts
+      - run: npm run consumer

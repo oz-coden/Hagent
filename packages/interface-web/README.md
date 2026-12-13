@@ -1,0 +1,7 @@
+# @hargeness/interface-web
+
+Create a server with `webInterface({ origin, authenticate, allowed })`, then call `await server.start({ mode: 'preview', session, agent })`. Close the server before closing the agent. Use a fixed origin such as `http://127.0.0.1:8787`.
+
+The host authenticates a fresh short-lived bearer token and authorizes each operation. Use a different secret from any API key. Never include tokens in URLs. Access remote hosts through a protected loopback tunnel. The browser holds the token in memory.
+
+The preview requests pure tools only. Its approval UI is for synthetic demonstrations. No file access, process execution or durable history is provided.
