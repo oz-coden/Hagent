@@ -39,13 +39,22 @@ export function openStore({
   check(isAbsolute(path) && realpathSync(dirname(path)) === dirname(path));
   const dir = lstatSync(dirname(path));
   check(dir.uid === process.getuid!() && (dir.mode & 0o077) === 0);
-  closeSync(
-    openSync(
-      path,
-      constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW,
-      0o600,
-    ),
-  );
+  // Closing a second descriptor for an existing DB releases this process's
+  // POSIX locks, even if SQLite later rejects the duplicate connection.
+  try {
+    closeSync(
+      openSync(
+        path,
+        constants.O_CREAT |
+          constants.O_EXCL |
+          constants.O_RDWR |
+          constants.O_NOFOLLOW,
+        0o600,
+      ),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
   const file = lstatSync(path);
   check(
     file.isFile() &&

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openStore } from "@hargeness/storage-sqlite";
@@ -17,15 +18,19 @@ function fixture(t) {
   };
   let store = openStore(options);
   t.after(async () => {
-    await store.close();
+    await store?.close();
     rmSync(dir, { recursive: true, force: true });
   });
   return {
     get db() {
       return store;
     },
-    async restart() {
+    async release() {
       await store.close();
+      store = undefined;
+    },
+    async restart() {
+      await store?.close();
       store = openStore(options);
     },
     options,
@@ -51,6 +56,49 @@ const attempt = (id, run = "a") => ({
   inputBytes: 40,
   maxOutput: 72,
   messageCount: 1,
+});
+test("a rejected duplicate open preserves the live writer's interprocess lock", async (t) => {
+  const s = fixture(t);
+  await begin(s.db, "a");
+  const claimA = await s.db.journal.claim(claim("a"));
+  await s.db.journal.start(claimA.ticket);
+  await s.db.accounting.reserve(attempt("reserved"));
+  const probe = () =>
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+    import { openStore } from "@hargeness/storage-sqlite";
+    const options = JSON.parse(process.argv[1]);
+    try {
+      const store = openStore(options);
+      console.log((await store.lookup(options.owner, "a")).status);
+      await store.close();
+    } catch (e) {
+      if (e.errcode !== 5) throw e; // SQLITE_BUSY
+      console.log("locked");
+    }
+  `,
+        JSON.stringify(s.options),
+      ],
+      { encoding: "utf8" },
+    ).trim();
+  assert.equal(probe(), "locked");
+  assert.throws(() => openStore(s.options), { errcode: 5 });
+  assert.equal(probe(), "locked");
+  assert.equal((await s.db.lookup(owner, "a")).status, "running");
+  assert.equal((await s.db.report(owner)).held, 400);
+  await s.db.journal.finish(
+    claimA.ticket,
+    { kind: "ok", value: {}, receipt: "done" },
+    false,
+  );
+  await s.release();
+  assert.equal(probe(), "interrupted");
+  await s.restart();
+  assert.equal((await s.db.report(owner)).held, 0);
 });
 test("durable admission, ownership, restart and fenced reconciliation", async (t) => {
   const s = fixture(t);
