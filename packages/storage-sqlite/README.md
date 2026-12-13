@@ -11,3 +11,7 @@ Keep all access to an open database within SQLite. On POSIX systems closing an u
 Recording `settling` closes the run to new operation starts and reservations. The writer stores a terminal event and its result in one transaction. On a missing acknowledgement it checks the owner, namespace, intent, run and event sequence on the exclusive connection. A matching commit wins. Otherwise the writer attempts a pending record at the same sequence.
 
 If a fallback cannot be persisted, the open store keeps a local guard for the run. Reads report `pending / archive` and withhold the answer and patch. That guard lasts only for this connection. Reopening uses durable records alone. An unfinished settlement becomes pending without replay. If even the settlement marker was lost, ordinary interruption recovery applies and the exact reason may be unavailable.
+
+## Project sessions
+
+`openStore` also returns a `ProjectStore`. Use `forTurn` as the admission hook to insert the prompt and Run atomically. Read threads, turns and unresolved operations under the same owner. Optional `prices` sets monthly and per-run limits in integer micro-USD and per-route rates per thousand tokens. `spending` reports estimated usage and holds. Unknown charges keep their reservation. These are local estimates and do not enforce a supplier-side billing cap.

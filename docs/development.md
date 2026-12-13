@@ -1,5 +1,7 @@
 # 開発ガイド
 
+継続開発ホストのプロジェクト境界、会話、予算と今後の分担は [Studioの設計](studio-design.md) を参照してください。
+
 ## 構成
 
 [ローカルホスト](../apps/local/main.mjs) が Provider、Tool、Interface を組み合わせます。Core はいずれの拡張も import しません。各拡張は同一版の Core に依存し、storage-sqlite は service-runtime の型も利用します。Tool の実装には入出力画面を渡しません。
