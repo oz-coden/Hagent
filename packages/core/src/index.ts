@@ -9,6 +9,7 @@ import type {
   Handle,
   Event,
   Result,
+  FinalRecord,
   Message,
   Summary,
   Context,
@@ -152,6 +153,10 @@ export function createRuntime(options: Options = {}): Runtime {
       received = performance.now(),
       now = Date.now(),
       busy = new Set<Promise<unknown>>();
+    let accept!: (ok: boolean) => void;
+    const admitted = new Promise<boolean>((resolve) => {
+      accept = resolve;
+    });
     const operations: Op[] = [],
       summary: Summary = { run: id, attempts: [], operations };
     const listeners = new Set<(e: Event) => void>();
@@ -245,6 +250,7 @@ export function createRuntime(options: Options = {}): Runtime {
           await clock.wait(() =>
             admission.admit(who, intent, !!r.background, fingerprint, id),
           );
+        accept(true);
         recording = true;
         await emit("queued");
         clock.check();
@@ -330,11 +336,40 @@ export function createRuntime(options: Options = {}): Runtime {
           type: "terminal",
           status: terminal.kind,
         };
-        try {
-          if (records)
+        const sink = records?.terminal;
+        if (sink) {
+          // Preserve the candidate until the writer has resolved an uncertain
+          // acknowledgement. Only the writer may choose the fallback record.
+          const candidate: FinalRecord = freeze(
+            "text" in terminal
+              ? { run: id, kind: terminal.kind, text: terminal.text }
+              : { run: id, kind: terminal.kind, code: terminal.code },
+          );
+          freeze(event);
+          const cleanup = new Clock(busy, undefined, 5000);
+          try {
+            await cleanup.race(() =>
+              sink.commit(event, candidate, meta, cleanup.signal),
+            );
+          } catch {
+            cleanup.cancel();
+            let committed = false;
+            try {
+              committed =
+                sink.reconcile(event, candidate, meta) === "committed";
+            } catch {
+              // No authoritative receipt. Never publish the candidate on error.
+            }
+            if (!committed) terminal = fail(new Stop("archive", "pending"));
+          } finally {
+            cleanup.close();
+          }
+        } else if (records) {
+          try {
             await settle(clock, () => records.append(freeze(event), meta));
-        } catch {
-          terminal = fail(new Stop("record", "pending"));
+          } catch {
+            terminal = fail(new Stop("record", "pending"));
+          }
         }
         publish({ ...event, status: terminal.kind });
       }
@@ -344,6 +379,7 @@ export function createRuntime(options: Options = {}): Runtime {
       .then(perform)
       .catch(fail)
       .finally(() => {
+        accept(false);
         finished = true;
         clock.close();
         listeners.clear();
@@ -370,6 +406,7 @@ export function createRuntime(options: Options = {}): Runtime {
         dispatch();
       });
     const handle: Handle = {
+      admitted,
       id,
       result,
       cancel() {

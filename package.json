@@ -17,7 +17,8 @@
     "web": "node apps/local/main.mjs web",
     "cli": "node apps/local/main.mjs cli",
     "test:browser": "node tests/browser.mjs",
-    "consumer": "node scripts/consumer.mjs"
+    "consumer": "node scripts/consumer.mjs",
+    "develop": "node apps/development/main.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

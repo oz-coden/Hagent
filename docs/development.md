@@ -2,7 +2,7 @@
 
 ## 構成
 
-[ローカルホスト](../apps/local/main.mjs) が Provider、Tool、Interface を組み合わせます。Core はいずれの拡張も import しません。拡張は同一版の Core だけに依存します。Tool の実装には入出力画面を渡しません。
+[ローカルホスト](../apps/local/main.mjs) が Provider、Tool、Interface を組み合わせます。Core はいずれの拡張も import しません。各拡張は同一版の Core に依存し、storage-sqlite は service-runtime の型も利用します。Tool の実装には入出力画面を渡しません。
 
 [公開型](../packages/core/src/types.ts) と [外部利用例](../tests/consumer.ts) を参照してください。単独実行は createAgent、複数の Agent で待機列、資源ロック、Provider の冷却を共有する場合は createRuntime を使います。接続、環境変数の取得、停止はホストの責任です。
 
@@ -20,7 +20,36 @@
 - OpenAI の対応範囲は [モデル名検査](../packages/provider-openai/src/index.ts) を参照してください。テキストと引用のみを送ります。任意の URL、追加パラメーター、添付、サーバー側 Tool は扱いません。Responses の暗号化された推論項目は同じ実行・モデル・入力の継続に限りメモリ内で再利用します。Chat のストリームは終了理由と終端マーカーを要求します。失敗イベントでも生成 ID と有効な計数を保持し、別の生成 ID が現れた場合は同じ試行に数値を混ぜず照合待ちにします。
 - Tool は信頼済みのコードと閉じた object Schema を使います。不正定義、同名の全候補、依存不足は issues で診断します。prepare、commit、reveal の各段階で権限を確認し、閲覧不可なら本文を伏せます。実行済みの事実は変えません。
 - 効果を伴う Tool の使用には永続 Journal と明示認可が必要です。Core が計画を固定し、系列・資源を排他し、所有権、必要な承認、世代、権限を確認します。start の保存を待ち、取消・期限・世代・権限を再検査してから perform に入ります。明確な開始拒否は rejected、記録結果不明は例外で伝えます。成功には検証済みの receipt が必要です。外部受理の実証はアダプターの責任です。進入後の例外や保存結果不明では再試行を止めます。
-- この版は永続 Journal を同梱しません。durable を偽って設定しないでください。試験用の模擬記録先は製品利用できません。Web と CLI は pureOnly で起動します。プレビュー用 Agent には特権付きの prepare や非公開情報を注入しないでください。
+- 開発モードは storage-sqlite の永続 Journal を使用します。durable を偽って設定しないでください。試験用の模擬記録先は製品利用できません。Web と CLI のプレビューは pureOnly で起動します。プレビュー用 Agent には特権付きの prepare や非公開情報を注入しないでください。
+
+## 開発モード
+
+[開発ホスト](../apps/development/server.mjs) は一つの開発Agentを管理します。Webのdevelopmentモードは `handle.admitted` が成功してから受付を確定します。実行結果には、試行単位の記録と権限を確認済みのコマンド結果が含まれます。ストレージは実行主体、基準版、構成、モデルに対応する名前空間で照会します。同時書き込みを避けるためSQLiteファイルを排他的に開きます。既存ファイルを同一プロセスからSQLite以外で開閉するとPOSIXロックが解除され得ます。新規ファイルだけを排他的に作成し、既存ファイルの検査には lstat を使用します。
+
+### 終端状態と照合
+
+Coreは終端候補とイベント連番を固定し、保存先が返す判定に従って1回だけ通知します。ServiceはWorkspaceの差分を回収してStoreに渡します。保存と照合は同じStoreが担当します。Webは履歴、個別照会、パッチ取得に同じ公開条件を適用します。
+
+1. SQLiteは `settling` イベントと実行行の状態を同時に記録します。この段階から新しい操作の開始と利用枠予約を止めます。確定を待つ間の外部表示は実行中です。
+2. `RecordSink.terminal.commit` はService経由で `Store.archive(owner, result, patch, event, signal)` を呼びます。Storageは終端イベント、結果種別、コード、回答、パッチを同じトランザクションで保存します。変更なしの正常終了は `done` でパッチはありません。
+3. 差分回収・保存の例外や5秒の待機期限切れでは、Coreがシグナルを中止して `reconcile(event, result, owner)` を呼びます。SQLiteは排他接続で所有者、名前空間、依頼ID、Run、連番を照合します。確定済みの終端イベントと結果が候補に一致すれば元の結果を返します。未コミットのトランザクション内の値は根拠にしません。
+4. 未確定のRunには同じ連番で `pending / archive` の記録を試みます。保留の保存もできなければ、接続内でそのRunへの遅延保存を拒否し、読み出せる範囲で `lookup` と `recent` に保留を反映します。回答とパッチは公開しません。Coreから別経路で終端イベントを追記することはありません。
+
+| 永続記録 | 再起動時の扱い |
+| --- | --- |
+| 終端と結果が確定済み | 確定状態を維持。回答が欠けた旧形式の完了記録は要照合 |
+| 終端が未確定で `settling` が残存 | `pending / archive` として復旧。終端イベントの追加や操作の再実行は行わない |
+| `settling` 自体を記録できず受付・開始だけが残存 | 通常の中断復旧。結果不明の操作がある場合は `pending`、それ以外は `interrupted`。原因を正確に復元できない場合がある |
+
+接続内の保留は永続化成功の証明にはなりません。DBを読み出せない間は履歴や成果物の取得も保証できません。進行中のWebセッションではHandleの結果を待ち、確定後も保存行とRun・状態・コードが矛盾するときはHTTP 503で照会を止めます。
+
+独自の記録先では従来の `RecordSink.finalize` を `terminal.commit` と `terminal.reconcile` に置き換えます。開発用Storeは `archive` に依頼ID付きの所有者と中止シグナルを受け取り、確定直前にも中止を検査します。照合は待機中のPromiseに依存せず、同期的に確定を確認するか遅延保存を阻止できる必要があります。同期処理でイベントループが停止する時間は5秒の上限で制御できません。通常の `append` と任意の `usage` はクラスのメソッドとしても実装できます。
+
+### 作業コピーとCLI
+
+[Workspace](../packages/tool-workspace/src/index.ts) は承認前に編集内容とダイジェストを固定し、元ファイルへの書き戻しを行わずにメモリ上のコピーを交換します。ソースは同梱のPythonヘルパーからLinux x64のopenat2で取り込みます。ホストGitは専用の一時ディレクトリだけで差分を生成します。登録コマンドは同じコピーから毎回新しいコンテナを作成し、実行前の再認可と終了後の削除を行います。起動条件と保管上の注意は[Ubuntuの手順](ubuntu.md)を確認してください。
+
+CLIから利用するには、同じWorkspaceとStoreをdevelopmentAgentに渡し、承認にterminalApproval()、端末の起動にterminal(agent, {session, scope, principal, once, developmentIntent})を使います。呼び出し側が発行した依頼ごとに異なるIDを指定し、終了後にstore.lookupとstore.patchで結果を取得します。
 
 ## 開発と梱包
 

@@ -65,3 +65,11 @@ try {
 } finally {
   await a.close();
 }
+
+import { developmentAgent } from "@hargeness/service-runtime";
+import { openStore } from "@hargeness/storage-sqlite";
+import { workspace } from "@hargeness/tool-workspace";
+if (
+  [developmentAgent, openStore, workspace].some((f) => typeof f !== "function")
+)
+  throw Error("development exports");

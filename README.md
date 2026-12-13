@@ -2,7 +2,11 @@
 
 Node.js のアプリにエージェントを組み込むための TypeScript ランタイム。モデル通信、操作、利用者との入出力をそれぞれ独立に選べます。最初のプレビューでは、ブラウザまたは端末からテキストと純粋な計算を扱います。
 
-## Ubuntu で試す
+## ブラウザから開発する
+
+[Ubuntuでの導入・操作手順](docs/ubuntu.md) に沿って `npm run develop` を使うと、依頼単位のコピーでソースを調査・編集し、登録されたビルドやテストを実行できます。ブラウザから変更内容と実行結果を確認し、Gitパッチを保存できます。永続記録にはSQLite、コマンドの隔離にはDockerを使います。合成Providerによる演習にはAPIキーが不要です。
+
+## プレビューを試す
 
 Node.js 24.24.0 以降の 24 系または 26.15.0 以降の 26 系と npm を使用します。リポジトリのルートで実行してください。npm 公開前のためソースからビルドします。
 
@@ -53,8 +57,11 @@ Chat Completions は `HARGENESS_PROVIDER=chat`、ローカルに戻す場合は 
 | --- | --- |
 | [hargeness](packages/core) | 実行枠、期限、Tool 検査、認可、使用量 |
 | [@hargeness/provider-openai](packages/provider-openai) | Responses、Chat Completions |
-| [@hargeness/interface-web](packages/interface-web) | ループバックの Web プレビュー |
+| [@hargeness/interface-web](packages/interface-web) | ループバックの Web プレビューと開発画面 |
 | [@hargeness/interface-cli](packages/interface-cli) | 単発・対話実行と割り込み |
+| [@hargeness/service-runtime](packages/service-runtime) | 開発依頼の受付と結果の保存 |
+| [@hargeness/storage-sqlite](packages/storage-sqlite) | 永続Journal、使用量とトークン予算 |
+| [@hargeness/tool-workspace](packages/tool-workspace) | 作業コピー、登録コマンド、Git差分 |
 
 [設計と開発手順](docs/development.md) · [検証とレビューの観点](docs/validation.md) · [最小の外部利用例](tests/consumer.ts)
 

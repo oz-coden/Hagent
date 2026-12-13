@@ -27,6 +27,13 @@ jobs:
       - run: npm run check
       - run: npx --no playwright install chromium --only-shell --with-deps
       - run: npm run test:browser
+      - name: Exercise development in an isolated Ubuntu workspace
+        run: |
+          image=node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+          docker pull "$image"
+          export HARGENESS_IMAGE="$(docker image inspect --format '{{.Id}}' "$image")"
+          node tests/development.mjs --docker
+          node tests/container-stop.mjs
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: candidate

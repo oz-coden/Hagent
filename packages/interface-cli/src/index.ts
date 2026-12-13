@@ -46,12 +46,25 @@ export function terminalApproval(): Approve {
 }
 export async function terminal(
   agent: Agent,
-  o: { session: string; scope: string; principal: string; once?: string },
+  o: {
+    session: string;
+    scope: string;
+    principal: string;
+    once?: string;
+    developmentIntent?: string;
+  },
 ): Promise<number> {
   if (
     ![o.session, o.scope, o.principal].every(
       (k) => typeof k === "string" && k.trim(),
     )
+  )
+    return 2;
+  if (
+    o.developmentIntent !== undefined &&
+    (!o.once ||
+      typeof o.developmentIntent !== "string" ||
+      !o.developmentIntent.trim())
   )
     return 2;
   let current: Handle | undefined,
@@ -80,7 +93,9 @@ export async function terminal(
         identity: { scope: o.scope, principal: o.principal, audience: "self" },
         session: o.session,
         history,
-        pureOnly: true,
+        ...(o.developmentIntent
+          ? { intent: o.developmentIntent }
+          : { pureOnly: true }),
       });
       const r = await current.result;
       current = undefined;

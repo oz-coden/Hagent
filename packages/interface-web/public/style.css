@@ -201,3 +201,72 @@ textarea {
     height: 50px;
   }
 }
+#settings {
+  font-size: 14px;
+  padding-top: 8px;
+  max-height: 25dvh;
+  overflow: auto;
+}
+#settings summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+#settings #notice {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#history:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #dbdeeb;
+  padding: 6px 0;
+}
+#recent {
+  max-width: 100%;
+  min-width: 0;
+}
+#history button,
+select {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 13px;
+}
+#budget,
+#progress {
+  font-size: 12px;
+  color: #525a78;
+}
+#budget {
+  flex: 1;
+  min-width: 170px;
+}
+#log {
+  min-height: 70px;
+}
+#approval:not(:empty) {
+  max-height: 32dvh;
+}
+.patch {
+  display: block;
+  margin-top: 10px;
+}
+article pre,
+#approval pre {
+  background: #f1f4fa;
+  color: #183957;
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  unicode-bidi: plaintext;
+}
+.dock {
+  max-height: 62dvh;
+  overflow: auto;
+}
+#desk:not([hidden]) {
+  min-height: 480px;
+}

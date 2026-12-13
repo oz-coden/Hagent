@@ -14,7 +14,7 @@
     </header>
     <main>
       <section id="gate">
-        <p class="tag">LOCAL PREVIEW</p>
+        <p class="tag">HARGENESS</p>
         <h1>エージェントに接続</h1>
         <p>ホストで設定したセッションキーを入力してください。</p>
         <form id="login">
@@ -30,16 +30,25 @@
         </form>
       </section>
       <section id="desk" hidden>
-        <div id="notice"></div>
+        <details id="settings" open>
+          <summary>接続先と作業範囲</summary>
+          <div id="notice"></div>
+        </details>
+        <div id="history" hidden>
+          <span id="budget"></span>
+          <select id="recent" aria-label="実行履歴"></select>
+          <button type="button" id="lookup" class="quiet">結果を見る</button>
+        </div>
         <div id="log" aria-live="polite">
           <div id="welcome">
-            <p class="tag">LOCAL PREVIEW</p>
+            <p class="tag">HARGENESS</p>
             <h1>何を手伝いましょうか？</h1>
             <p>テキストと計算を利用できます。直近6往復を次の依頼に含めます。</p>
             <button class="quiet" id="sample">12 × 12 を計算する ↗</button>
           </div>
         </div>
         <div class="dock">
+          <div id="progress" role="status"></div>
           <div id="approval"></div>
           <form id="send">
             <textarea
