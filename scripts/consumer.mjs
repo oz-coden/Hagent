@@ -38,6 +38,33 @@ try {
         pack.name + " missing " + path,
       );
   }
+  // Run before installing the combined set, so missing dependencies cannot
+  // resolve through an ancestor node_modules directory.
+  const archive = (name) =>
+    join(root, packs.find((p) => p.name === "@hargeness/" + name).filename);
+  for (const name of [
+    "interface-web",
+    "storage-sqlite",
+    "accounting",
+    "memory",
+  ]) {
+    const cwd = mkdtempSync(join(root, "isolated-"));
+    writeFileSync(
+      join(cwd, "package.json"),
+      JSON.stringify({ private: true, type: "module" }),
+    );
+    const files =
+      name === "storage-sqlite"
+        ? [archive(name)]
+        : [archive("core"), archive(name)];
+    npm(["install", "--prefer-offline", ...files], cwd);
+    copyFileSync("scripts/packed.mjs", join(cwd, "packed.mjs"));
+    execFileSync(process.execPath, ["packed.mjs", name], {
+      cwd,
+      stdio: "inherit",
+    });
+  }
+  console.log("Verified four isolated extension installs");
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ private: true, type: "module" }),

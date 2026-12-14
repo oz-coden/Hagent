@@ -1,0 +1,246 @@
+import { run, type Message, type Options, type Status } from "@hargeness/core";
+
+interface Artifact {
+  id: string;
+  name: string;
+  data: string;
+}
+interface Turn {
+  text: string;
+  tools: { name: string; output?: string }[];
+}
+interface Task {
+  id: string;
+  prompt: string;
+  createdAt: number;
+  status: Status | "queued" | "running" | "cancelling" | "interrupted";
+  turns: Turn[];
+  artifacts: Artifact[];
+}
+export interface Conversation {
+  format: 1;
+  id: string;
+  history: Message[];
+  tasks: Task[];
+}
+
+export interface WebStore {
+  values(): Iterable<Conversation>;
+  set(id: string, value: Conversation): unknown;
+}
+
+export interface TaskContext {
+  conversationId: string;
+  taskId: string;
+  prompt: string;
+  signal: AbortSignal;
+  /** Copy host-selected data. The client has no file path API. */
+  publish(name: string, data: string | Uint8Array): void;
+}
+
+export interface WebOptions {
+  agent(context: TaskContext): Omit<Options, "history">;
+  store?: WebStore;
+  port?: number;
+  onError?(error: unknown): void;
+}
+
+function visible(c: Conversation) {
+  return {
+    id: c.id,
+    tasks: c.tasks.map(({ artifacts, ...task }) => ({
+      ...task,
+      artifacts: artifacts.map(({ id, name, data }) => ({
+        id,
+        name,
+        size: Buffer.byteLength(data, "base64"),
+      })),
+    })),
+  };
+}
+
+export function tasks(options: WebOptions, notify: (event: unknown) => void) {
+  const conversations = new Map<string, Conversation>();
+  const active = new Map<
+    string,
+    { controller: AbortController; done: Promise<void> }
+  >();
+  let closed = false;
+
+  function save(c: Conversation) {
+    options.store?.set(c.id, structuredClone(c));
+    notify({ conversation: visible(c) });
+  }
+
+  // A new host never redispatches a previously accepted operation.
+  for (const c of options.store?.values() ?? []) {
+    if (
+      c.format !== 1 ||
+      typeof c.id !== "string" ||
+      !Array.isArray(c.history) ||
+      !Array.isArray(c.tasks) ||
+      conversations.has(c.id)
+    )
+      throw new Error("Unsupported conversation");
+    conversations.set(c.id, structuredClone(c));
+  }
+  for (const c of conversations.values()) {
+    let changed = false;
+    for (const task of c.tasks) {
+      if (["queued", "running", "cancelling"].includes(task.status)) {
+        task.status = "interrupted";
+        changed = true;
+      }
+    }
+    if (changed) save(c);
+  }
+
+  async function execute(
+    c: Conversation,
+    t: Task,
+    controller: AbortController,
+  ) {
+    t.status = "running";
+    save(c);
+    let open = true;
+    try {
+      const agent = options.agent({
+        conversationId: c.id,
+        taskId: t.id,
+        prompt: t.prompt,
+        signal: controller.signal,
+        publish(name, data) {
+          if (
+            !open ||
+            controller.signal.aborted ||
+            !name.trim() ||
+            /[\x00-\x1f\x7f/\\]/.test(name) ||
+            name !== Buffer.from(name).toString()
+          )
+            throw new Error("Invalid artifact or inactive task");
+          t.artifacts.push({
+            id: crypto.randomUUID(),
+            name,
+            data: Buffer.from(data).toString("base64"),
+          });
+          save(c);
+        },
+      });
+      const signal = agent.signal
+        ? AbortSignal.any([controller.signal, agent.signal])
+        : controller.signal;
+      const result = await run(t.prompt, {
+        ...agent,
+        signal,
+        history: structuredClone(c.history),
+        onEvent(event) {
+          if (!open) return;
+          agent.onEvent?.(event);
+          if (event.type === "request") {
+            t.turns.push({ text: "", tools: [] });
+            save(c);
+          }
+          if (event.type === "text") {
+            t.turns.at(-1)!.text += event.delta;
+            notify({ id: c.id, task: t.id, delta: event.delta });
+          }
+          if (event.type === "tool-start") {
+            t.turns.at(-1)!.tools.push({ name: event.call.name });
+            save(c);
+          }
+          if (event.type === "tool-end") {
+            t.turns.at(-1)!.tools.at(-1)!.output = event.output;
+            save(c);
+          }
+        },
+      });
+      t.status = result.status;
+      if (result.status === "completed") t.turns.at(-1)!.text = result.text;
+      c.history = result.messages;
+      if (result.error) options.onError?.(result.error);
+    } catch (error) {
+      t.status = controller.signal.aborted ? "cancelled" : "failed";
+      options.onError?.(error);
+    } finally {
+      open = false;
+    }
+    save(c);
+  }
+
+  function dispatch(c: Conversation) {
+    if (closed || active.has(c.id)) return;
+    const next = c.tasks.find((t) => t.status === "queued");
+    if (!next) return;
+    const controller = new AbortController();
+    const done = execute(c, next, controller).then(
+      () => {
+        active.delete(c.id);
+        dispatch(c);
+      },
+      (error) => {
+        // A failed checkpoint must not release the next instruction.
+        closed = true;
+        active.delete(c.id);
+        options.onError?.(error);
+        notify({ error: "storage" });
+      },
+    );
+    active.set(c.id, { controller, done });
+  }
+
+  return {
+    snapshot: () => ({
+      conversations: Array.from(conversations.values(), visible),
+      closed,
+    }),
+    submit(prompt: string, id?: string) {
+      if (closed) throw new Error("Host stopped");
+      const c: Conversation | undefined =
+        id === undefined
+          ? { format: 1, id: crypto.randomUUID(), tasks: [], history: [] }
+          : conversations.get(id);
+      if (!c) return;
+      const task: Task = {
+        id: crypto.randomUUID(),
+        prompt,
+        createdAt: Date.now(),
+        turns: [],
+        artifacts: [],
+        status: "queued",
+      };
+      c.tasks.push(task);
+      try {
+        save(c);
+      } catch (error) {
+        c.tasks.pop();
+        throw error;
+      }
+      conversations.set(c.id, c);
+      dispatch(c);
+      return { conversationId: c.id, taskId: task.id };
+    },
+    cancel(id: string, taskId: string) {
+      const c = conversations.get(id);
+      const t = c?.tasks.find((t) => t.id === taskId);
+      if (!c || !t) return false;
+      if (t.status === "running") {
+        t.status = "cancelling";
+        active.get(id)?.controller.abort();
+      } else if (t.status === "queued") t.status = "cancelled";
+      else return false;
+      save(c);
+      return true;
+    },
+    artifact(id: string, taskId: string, fileId: string) {
+      return conversations
+        .get(id)
+        ?.tasks.find((t) => t.id === taskId)
+        ?.artifacts.find((f) => f.id === fileId);
+    },
+    async stop() {
+      closed = true;
+      for (const { controller } of active.values()) controller.abort();
+      await Promise.all(Array.from(active.values(), (a) => a.done));
+    },
+  };
+}

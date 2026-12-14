@@ -28,3 +28,4 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run check
+      - run: npm run test:browser

@@ -1,0 +1,27 @@
+{
+  "name": "@hargeness/accounting",
+  "version": "0.2.0",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oz-coden/Hargeness.git",
+    "directory": "packages/accounting"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@hargeness/core": "0.2.0"
+  }
+}

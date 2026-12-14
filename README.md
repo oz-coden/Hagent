@@ -1,6 +1,6 @@
 # Hargeness
 
-TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI、ホストでのコマンド実行、Agent Skills を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
+TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI や Web、ホストでのコマンド実行、Agent Skills、永続化、会計、長期記憶を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
 
 [製品仕様・設計・ロードマップ](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
 
@@ -16,6 +16,18 @@ npm run cli -- --help
 ```
 
 [直接実行の例](examples/direct.mjs) は自作 Provider と Tool を Core に渡して `HELLO` を返します。実際にファイルを編集する合成通信のデモは、Ubuntu で `node --test tests/host.test.mjs` を実行してください。ローカルの模擬サーバーが Skill の読み込みとコマンドの実行を要求し、一時ディレクトリ内に関数を作ってテストします。API キーは不要です。
+
+## ブラウザから依頼する
+
+ビルド後、信頼できる POSIX ホストで `npm run web` を実行し、端末のリンクをブラウザで開きます。**リンクは秘密にしてください。** [オフラインデモ](examples/web.mjs) は入力内容にかかわらず、合成 Provider が指定した固定コマンドを既存の Shell で実行します。
+
+1. 新しい会話で「2倍にする関数を作って」と送信します。進捗と Shell の結果を開き、sample.mjs を確認します。
+2. 同じ会話で「二乗する関数も作って」と送信します。実行中なら待機し、履歴を引き継いで次の関数を作成します。
+3. タブを閉じた場合は同じリンクから会話を選びます。Ctrl+C でホストを停止します。ファイルは起動時に表示した一時ディレクトリに残ります。
+
+実際の開発には `serveWeb` の agent で対象の Provider、モデルと、必要なら `shell({cwd})` を返します。CLI と同じく Shell はホスト上で任意のコマンドを実行できます。ファイルの公開範囲はホストが `publish` で指定します。
+
+[組み合わせ例](examples/combined.mjs) は任意の Provider を受け取る別のホストです。会話、会計、記憶を SQLite の別領域に保存し、日別とタスク別にモデル要求の回数を制限します。[設計と復旧の境界](docs/design.md) も参照してください。
 
 ## CLI で開発を依頼する
 
@@ -85,6 +97,10 @@ else console.error(result.status, result.error?.message);
 | `@hargeness/interface-cli` | `cli(prompt, options, terminal?)`。任意の Provider を使い、出力先を差し替えられます。 |
 | `@hargeness/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
 | `@hargeness/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
+| [`@hargeness/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |
+| [`@hargeness/storage-sqlite`](packages/storage-sqlite/README.md) | `sqlite` で JSON データをローカルに永続化。 |
+| [`@hargeness/accounting`](packages/accounting/README.md) | `accounting` でモデル要求や外部操作を集計し、複数の利用枠を適用。 |
+| [`@hargeness/memory`](packages/memory/README.md) | `memory` と `memoryTools` でホストと Agent が長期記憶を利用。 |
 
 Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
@@ -126,4 +142,6 @@ Responses は `store: false` で動作します。ホストは同じモデルと
 
 ## 検証
 
-Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。CI は Node.js 24 と 26 で同じ手順を実行します。実サービスへの推論要求は送りません。
+Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。新しい 4 パッケージは個別の導入と実行も検査します。
+
+ビルド後の `npm run test:browser` はインストール済みの Google Chrome を使い、タブを閉じている間の Shell 実行、再接続、追加指示、成果物のダウンロードと取消を検証します。Chromium を使う場合は `CHROME_PATH` に実行ファイルの絶対パスを指定してください。CI は Node.js 24 と 26 で両方の手順を実行します。実サービスへの推論要求は送りません。

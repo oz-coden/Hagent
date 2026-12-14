@@ -24,6 +24,18 @@
     },
     {
       "path": "packages/skills"
+    },
+    {
+      "path": "packages/interface-web"
+    },
+    {
+      "path": "packages/accounting"
+    },
+    {
+      "path": "packages/memory"
+    },
+    {
+      "path": "packages/storage-sqlite"
     }
   ]
 }
