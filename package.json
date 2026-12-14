@@ -13,10 +13,14 @@
     "build": "tsc -b",
     "test": "node --test tests/*.test.mjs",
     "check": "npm run build && npm test && node scripts/consumer.mjs",
-    "cli": "node examples/develop.mjs"
+    "cli": "node examples/develop.mjs",
+    "test:browser": "node --test tests/browser.mjs",
+    "web": "node examples/web.mjs",
+    "web:dev": "node examples/web-develop.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
+    "playwright-core": "1.57.0",
     "typescript": "6.0.3"
   }
 }

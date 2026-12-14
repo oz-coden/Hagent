@@ -7,6 +7,11 @@ import { gemini } from "@hargeness/provider-gemini";
 import { shell } from "@hargeness/tool-shell";
 import { discoverSkills, skillTool } from "@hargeness/skills";
 
+import { serveWeb, type Conversation } from "@hargeness/interface-web";
+import { accounting, type Charge } from "@hargeness/accounting";
+import { memory, memoryTools, type MemoryEntry } from "@hargeness/memory";
+import { sqlite } from "@hargeness/storage-sqlite";
+
 export async function checkTypes() {
   const providers: Provider[] = [
     openai,
@@ -23,4 +28,25 @@ export async function checkTypes() {
     const result = await run("first", options);
     await cli("next", { ...options, history: result.messages });
   }
+}
+
+export async function extensions(provider: Provider) {
+  const db = sqlite(":memory:");
+  const ledger = accounting(db.table<Charge>("charges"));
+  const notes = memory({ scope: "a" }, db.table<MemoryEntry>("notes"));
+  const web = await serveWeb({
+    store: db.table<Conversation>("web"),
+    agent({ taskId, publish }) {
+      publish("hello.txt", "Hello");
+      return {
+        model: "test",
+        provider: ledger.wrap(provider, {
+          limits: [{ key: taskId, calls: 2 }],
+        }),
+        tools: memoryTools(notes, ["search"]),
+      };
+    },
+  });
+  await web.close();
+  db.close();
 }

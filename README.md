@@ -1,6 +1,6 @@
 # Hargeness
 
-TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI、ホストでのコマンド実行、Agent Skills を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
+TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI や Web、ホストでのコマンド実行、Agent Skills、永続化、会計、長期記憶を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
 
 [製品仕様・設計・ロードマップ](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
 
@@ -16,6 +16,44 @@ npm run cli -- --help
 ```
 
 [直接実行の例](examples/direct.mjs) は自作 Provider と Tool を Core に渡して `HELLO` を返します。実際にファイルを編集する合成通信のデモは、Ubuntu で `node --test tests/host.test.mjs` を実行してください。ローカルの模擬サーバーが Skill の読み込みとコマンドの実行を要求し、一時ディレクトリ内に関数を作ってテストします。API キーは不要です。
+
+## ブラウザから依頼する
+
+ビルド後、信頼できる POSIX ホストで `npm run web` を実行し、端末のリンクをブラウザで開きます。**リンクは秘密にしてください。** [オフラインデモ](examples/web.mjs) は入力内容にかかわらず、合成 Provider が指定した固定コマンドを既存の Shell で実行します。
+
+1. 新しい会話で「2倍にする関数を作って」と送信します。進捗と Shell の結果を開き、sample.mjs を確認します。
+2. 同じ会話で「二乗する関数も作って」と送信します。実行中なら待機し、履歴を引き継いで次の関数を作成します。
+3. タブを閉じた場合は同じリンクから会話を選びます。Ctrl+C でホストを停止します。ファイルは起動時に表示した一時ディレクトリに残ります。
+
+実際の開発には `serveWeb` の agent で対象の Provider、モデルと、必要なら `shell({cwd})` を返します。CLI と同じく Shell はホスト上で任意のコマンドを実行できます。ファイルの公開範囲はホストが `publish` で指定します。
+
+[組み合わせ例](examples/combined.mjs) は任意の Provider を受け取る別のホストです。会話、会計、記憶を SQLite の別領域に保存し、日別とタスク別にモデル要求の回数を制限します。[設計と復旧の境界](docs/design.md) も参照してください。
+
+### Ubuntu VM で Web から開発を依頼する
+
+[開発用ホスト](examples/web-develop.mjs) は OpenAI Responses と Shell を組み合わせます。**依頼を送ると外部 API の料金が発生し得ます。モデルは実行ユーザーの権限で任意のコマンドを確認なしで実行できます。** 信頼できる利用者 1 人の専用 VM と非特権ユーザーを使ってください。依頼、完了した会話、コマンド出力などがモデルに送られます。
+
+1. VM に上記の Node.js と npm、Git、作業に必要なツールを用意します。Hargeness のルートで `npm ci --ignore-scripts`、`npm run build` を実行します。
+2. VM の非公開の Bash 端末で次を実行します。ストリーミングと関数呼び出しに対応する Responses のモデル ID と、編集対象の既存ディレクトリを指定します。
+
+```bash
+read -rp 'Model ID: ' model
+read -rp 'Project directory: ' project
+read -rsp 'OpenAI API key: ' key && echo
+OPENAI_API_KEY="$key" npm run web:dev -- --model "$model" --cwd "$project"
+unset key
+```
+
+3. 手元の端末で接続先を置き換え、SSH 転送を開始します。VM の Web ポートを外部に公開する必要はありません。
+
+```bash
+ssh -N -T -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@vm
+```
+
+4. VM に表示された `http://127.0.0.1:8787/#…` を鍵も含めて手元のブラウザで開きます。リンクを知る人は Shell を利用できるため、ログや共有先に残さないでください。ポートを変更する場合は起動時の `--port` と転送元・転送先を揃えます。ホストを起動したままなら、転送を再接続して同じリンクから戻れます。
+5. まず「Git の状態とテスト方法を調べて」と依頼し、実行結果を確認します。VM 側の Ctrl+C で終了します。会話はメモリ上だけに保持し、作業先のファイル変更は残ります。
+
+1 タスクにつきモデル要求 12 回、Tool 実行 30 回、5 分が上限です。Shell に渡す環境変数は PATH、HOME、LANG に絞っています。作業ディレクトリは開始位置で、同一ユーザーの他のファイルや秘密を隔離しません。ホストで公開する成果物を選ぶ場合は [publish の使い方](packages/interface-web/README.md) を参照してください。
 
 ## CLI で開発を依頼する
 
@@ -85,6 +123,10 @@ else console.error(result.status, result.error?.message);
 | `@hargeness/interface-cli` | `cli(prompt, options, terminal?)`。任意の Provider を使い、出力先を差し替えられます。 |
 | `@hargeness/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
 | `@hargeness/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
+| [`@hargeness/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |
+| [`@hargeness/storage-sqlite`](packages/storage-sqlite/README.md) | `sqlite` で JSON データをローカルに永続化。 |
+| [`@hargeness/accounting`](packages/accounting/README.md) | `accounting` でモデル要求や外部操作を集計し、複数の利用枠を適用。 |
+| [`@hargeness/memory`](packages/memory/README.md) | `memory` と `memoryTools` でホストと Agent が長期記憶を利用。 |
 
 Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
@@ -126,4 +168,6 @@ Responses は `store: false` で動作します。ホストは同じモデルと
 
 ## 検証
 
-Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。CI は Node.js 24 と 26 で同じ手順を実行します。実サービスへの推論要求は送りません。
+Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。新しい 4 パッケージは個別の導入と実行も検査します。
+
+ビルド後の `npm run test:browser` はインストール済みの Google Chrome を使い、タブを閉じている間の Shell 実行、再接続、追加指示、成果物のダウンロードと取消を検証します。Chromium を使う場合は `CHROME_PATH` に実行ファイルの絶対パスを指定してください。CI は Node.js 24 と 26 で両方の手順を実行します。実サービスへの推論要求は送りません。

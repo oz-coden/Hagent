@@ -1,0 +1,40 @@
+// Executed from a temporary consumer directory with only the declared dependencies.
+import assert from "node:assert/strict";
+const name = process.argv[2];
+const api = await import("@hargeness/" + name);
+switch (name) {
+  case "interface-web": {
+    const host = await api.serveWeb({ agent: () => assert.fail() });
+    try {
+      for (const path of ["/", "/app.css", "/app.js"]) {
+        const response = await fetch(new URL(path, host.url));
+        assert.equal(response.status, 200);
+        assert.ok((await response.text()).length);
+      }
+    } finally {
+      await host.close();
+    }
+    break;
+  }
+  case "memory": {
+    const notes = api.memory({ scope: "a" });
+    notes.save("abc");
+    assert.equal(notes.search("a").length, 1);
+    break;
+  }
+  case "accounting": {
+    const ledger = api.accounting();
+    ledger.finish(ledger.begin("tool", []), "completed", { cost: 0 });
+    assert.equal(ledger.totals().cost, 0);
+    break;
+  }
+  case "storage-sqlite": {
+    const db = api.sqlite(":memory:");
+    db.table("example").set("id", 42);
+    assert.equal(db.table("example").get("id"), 42);
+    db.close();
+    break;
+  }
+  default:
+    assert.fail(name);
+}

@@ -1,0 +1,52 @@
+# @hargeness/accounting
+
+モデル要求またはホストが明示した操作ごとに、使用量・原価・実行状態を記録します。標準ではメモリ上で動作します。
+
+```js
+import { accounting } from "@hargeness/accounting";
+
+const ledger = accounting();
+const metered = ledger.wrap(provider, (model) => ({
+  limits: [
+    { key: "user:42", calls: 1000 },
+    { key: "user:42/day:" + new Date().toISOString().slice(0, 10), cost: 8000 },
+    { key: "task:7", tokens: 4000 },
+    { key: "model:" + model },
+  ],
+  price({ inputTokens, outputTokens }) {
+    // ホスト独自の整数単位による例示用の単価
+    if (inputTokens === undefined || outputTokens === undefined) return undefined;
+    return inputTokens + 3 * outputTokens;
+  },
+}));
+// Core の run に provider: metered を渡す
+```
+
+## 枠の設定
+
+`wrap` の第 2 引数には固定の設定またはモデル名から設定を返す関数を渡せます。毎回、親と子を含むすべての枠を指定します。同じ key の記録を集計し、1 つでも指定項目が上限以上または不明なら、送信前に BudgetExceeded を投げます。Core では failed の error として受け取ります。枠の選択・一貫した上限・期間の境界はホストの責任です。金額や回数には非負の安全な整数を使用します。
+
+判定と開始記録は同じ JavaScript スレッドで同期的に処理します。送信を開始した要求は失敗・取消でも 1 回です。拒否された要求は数えません。使用量・原価に上限がある場合、その値が未確定の先行要求も次の要求を止めます。回数だけの枠では並行実行が可能です。**使用量と原価は実行後に判明するため、最後の 1 回で上限を超えることがあります。** 実際の請求額を保証するものではありません。
+
+## 記録の読み方
+
+- `records(key?)` で個別の記録を取得します。status は Provider の要求単位です。後続の Tool で失敗した Run でも、それ以前の要求が completed のまま残ります。
+- usageState は missing / provisional / final です。スナップショットは最後の値を使い、加算しません。総数は totalTokens を優先し、なければ入力・出力の両方が揃った場合に加算します。総数不明、失敗・取消時の報告、実行中の値は provisional です。
+- costState は missing / final です。正常に終了し使用量の報告があった場合に price を呼びます。単価不明時は undefined を返します。確定はホスト基準であり、請求書との一致を示しません。
+- `totals(key?)` の tokens・cost はそれぞれ未確定分があると undefined です。knownTokens・knownCost は確定分の小計、unknownTokens・unknownCost は該当する未確定件数です。キー省略時は全体を各 1 件として数えます。
+- 永続化には `accounting(db.table<Charge>("charges"))` を使います。台帳の所有者は 1 インスタンスに限定してください。初期化時に残っていた running は interrupted になります。`settle(id, {usage, cost})` で照合後に未確定項目を個別に確定できます。確定済み項目の上書きは拒否します。
+
+モデル以外の操作も同じ台帳に加えられます。以下では Tool の実行回数と原価を管理します。
+
+```js
+const id = ledger.begin("lookup", [{ key: "tool:lookup", calls: 20 }]);
+try {
+  await lookup();
+} catch (error) {
+  ledger.finish(id, "failed");
+  throw error;
+}
+ledger.finish(id, "completed", { cost: 5 });
+```
+
+トークンを消費しない操作であるとホストが確認できる場合は `usage: { totalTokens: 0 }` を明示できます。
