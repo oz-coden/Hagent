@@ -59,7 +59,8 @@ export function setupLedger({ db }: Queries, prices?: Prices) {
      SELECT 1 FROM billing b WHERE b.id=a.id AND b.linked IS NULL
        AND (a.held>0 OR (
          (b.generation IS NOT NULL OR a.input IS NOT NULL OR a.output IS NOT NULL)
-         AND json_extract(a.evidence,'$.charge') IN ('possible','reported')
+         AND NOT (json_extract(a.evidence,'$.charge') IS 'none'
+                  AND json_extract(a.evidence,'$.proof') IS NOT NULL)
        ))
    );
  `);
@@ -430,9 +431,24 @@ export function ledger(
             r.id!,
           );
           const e = r.evidence ? receipt(r) : null;
+          // Legacy adjust also overwrote "released". With neither counter
+          // observed, a submitted request would still hold its full budget.
+          const legacyRelease =
+            r.state === "finished" &&
+            adjustments.length > 0 &&
+            !e?.conflict &&
+            ((e?.charge === "none" && named(e.proof)) ||
+              (!r.generation &&
+                r.input == null &&
+                r.output == null &&
+                r.tokenHold === 0 &&
+                e?.charge !== "reported" &&
+                adjustments[0]!.held === 0 &&
+                adjustments[0]!.previous === 0));
           const usageState = r.linked
             ? "linked"
-            : r.state === "released" && (r.input == null || r.output == null)
+            : (r.state === "released" || legacyRelease) &&
+                (r.input == null || r.output == null)
               ? "released"
               : r.input != null && r.output != null && !e?.conflict
                 ? "measured"

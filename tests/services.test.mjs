@@ -476,6 +476,10 @@ test("upgrade leaves measured, linked, unsent and non-billable attempts out of p
   const migrated = await restart(legacyAdjust);
   const rows = migrated.ledger.report(owner);
   assert.deepEqual(migrated.ledger.report(owner, { pending: true }), []);
+  assert.deepEqual(
+    rows.map((r) => r.usageState),
+    ["released", "released", "linked", "measured"],
+  );
   assert.equal(rows.find((r) => r.id === "b").linked, "a");
   assert.equal(migrated.spending(owner).spent, 99);
   assert.deepEqual((await restart()).ledger.report(owner), rows);
@@ -499,6 +503,10 @@ test("upgrade distinguishes partial and interrupted usage from releases without 
   for (const id of ["a", "b", "c", "d"])
     recovered.ledger.adjust(owner, id, "op-" + id, "verified", 0);
   const migrated = await restart(legacyAdjust);
+  assert.deepEqual(
+    migrated.ledger.report(owner).map((r) => r.usageState),
+    ["released", "released", "pending", "pending"],
+  );
   assert.deepEqual(
     migrated.ledger
       .report(owner, { pending: true })
