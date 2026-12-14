@@ -177,6 +177,10 @@ export function register(d: Config, r: Resources) {
             typeof tool.plan === "function" &&
             typeof tool.perform === "function",
         );
+        check(
+          tool.operationKey === undefined ||
+            (tool.effect === "write" && tool.operationKey === "call"),
+        );
         check(["interactive", "policy"].includes(tool.approval));
         if (tool.effect === "external" || tool.service !== undefined)
           check(valid(tool.service));

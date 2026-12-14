@@ -1,0 +1,56 @@
+{
+  "projects": [
+    {
+      "id": "sample",
+      "root": "./sample",
+      "allow": [
+        "sum.mjs",
+        "package.json",
+        "build.mjs",
+        "test.mjs",
+        "lib/index.js",
+        "lib/package.json"
+      ],
+      "createUnder": ["."],
+      "persist": ["node_modules", "dist"],
+      "commands": {
+        "install": {
+          "exe": "/usr/local/bin/npm",
+          "args": [
+            "install",
+            "--offline",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund"
+          ],
+          "lockfile": true
+        },
+        "build": { "exe": "/usr/local/bin/npm", "args": ["run", "build"] },
+        "test": { "exe": "/usr/local/bin/npm", "args": ["test"] },
+        "node": { "exe": "/usr/local/bin/node", "args": [], "extra": true }
+      },
+      "models": [
+        {
+          "id": "demo",
+          "api": "demo",
+          "model": "exercise",
+          "inputPerK": 1000,
+          "outputPerK": 3000
+        },
+        {
+          "id": "demo-alt",
+          "api": "demo",
+          "model": "exercise-alt",
+          "inputPerK": 2000,
+          "outputPerK": 4000
+        }
+      ],
+      "monthlyTokens": 10000000,
+      "runTokens": 2000000,
+      "monthlyMicros": 10000000,
+      "runMicros": 1000000,
+      "runSeconds": 3600,
+      "seconds": 300
+    }
+  ]
+}

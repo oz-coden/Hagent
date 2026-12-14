@@ -121,6 +121,8 @@ export type Plan = Readonly<{
   tool: string;
   version: string;
   normalized: Obj;
+  /** Short non-sensitive operation label for manual reconciliation. */
+  label?: string;
   resource: string;
   family: string;
   effect: Effect;
@@ -138,7 +140,7 @@ export type Outcome =
       code:
         "denied" | "invalid" | "temporary" | "cancelled" | "limit" | "closed";
     }
-  | { kind: "failed"; code: string; noEffectProof: string }
+  | { kind: "failed"; code: string; noEffectProof: string; value?: Obj }
   | { kind: "unknown"; operation: string };
 export type External = {
   take(service: string, c: Context): Promise<string>;
@@ -184,16 +186,22 @@ export type EffectTool = CommonTool &
     | { readonly effect: "external"; readonly service: string }
     | { readonly effect: "write" | "execute"; readonly service?: string }
   ) & {
+    /** For digest-guarded edits, a distinct validated call is a new operation. */
+    readonly operationKey?: "call";
     readonly approval: "interactive" | "policy";
     plan(
       input: Obj,
       c: Context,
-    ): Promise<Pick<Plan, "normalized" | "resource" | "family">>;
-    perform(plan: Plan, io: EffectIO): Promise<ToolValue & { receipt: string }>;
+    ): Promise<Pick<Plan, "normalized" | "resource" | "family" | "label">>;
+    perform(
+      plan: Plan,
+      io: EffectIO,
+    ): Promise<ToolValue & { receipt: string; refusal?: string }>;
     invoke?: never;
   };
 export type Tool = LocalTool | EffectTool;
 export type Claim = {
+  label?: string;
   key: string;
   family: string;
   resource: string;

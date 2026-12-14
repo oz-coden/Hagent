@@ -81,6 +81,7 @@ export class Actions {
     entry: Entry,
     t: EffectTool,
     input: Obj,
+    callId: string,
     c: Context,
     timer: Clock,
   ) {
@@ -95,6 +96,7 @@ export class Actions {
       input,
     ];
     if (t.effect === "external") basis.push(randomUUID());
+    else if (t.operationKey === "call") basis.push(callId);
     const key = digest(basis);
     const name = digest([c.scope, c.principal, c.intent, t.name]);
     const old = this.shared.get(key);
@@ -139,12 +141,19 @@ export class Actions {
     };
     let p: Plan;
     try {
-      const { normalized, resource, family } = await timer.wait(() =>
+      const { normalized, resource, family, label } = await timer.wait(() =>
         t.plan(input, c),
       );
       obj(normalized);
       check(valid(resource) && valid(family));
+      check(
+        label === undefined ||
+          (valid(label) &&
+            label.length <= 512 &&
+            !/[\x00-\x1f\x7f]/.test(label)),
+      );
       p = freeze({
+        ...(label && { label }),
         tool: t.name,
         version: t.version,
         effect: t.effect,
@@ -213,6 +222,7 @@ export class Actions {
                 intent: c.intent,
                 fingerprint,
                 planDigest,
+                ...(p.label && { label: p.label }),
                 run: c.run,
               }),
             );
@@ -223,6 +233,8 @@ export class Actions {
             if (claim.kind === "cached") {
               const result = claim.result;
               if (result.kind === "unknown") return unknown(p.resource);
+              if (result.kind === "failed" && result.value)
+                success({ value: result.value }, entry);
               if (result.kind === "ok") {
                 success(result, entry);
                 check(valid(result.receipt));
@@ -349,7 +361,15 @@ export class Actions {
             const value = success(answer, entry);
             check(valid(answer.receipt));
             units = answer.units ?? null;
-            result = { kind: "ok", value, receipt: answer.receipt };
+            if (answer.refusal !== undefined) {
+              check(valid(answer.refusal));
+              result = {
+                kind: "failed",
+                code: answer.refusal,
+                noEffectProof: answer.receipt,
+                value,
+              };
+            } else result = { kind: "ok", value, receipt: answer.receipt };
           } catch {
             if (starting) result = recordFailure();
             else if (entered) result = unknown(p.resource);

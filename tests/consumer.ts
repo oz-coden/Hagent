@@ -67,9 +67,22 @@ try {
 }
 
 import { developmentAgent } from "@hargeness/service-runtime";
-import { openStore } from "@hargeness/storage-sqlite";
-import { workspace } from "@hargeness/tool-workspace";
+import { openStore, type ProjectStore } from "@hargeness/storage-sqlite";
+import {
+  project,
+  workspace,
+  type ProjectOptions,
+} from "@hargeness/tool-workspace";
 if (
-  [developmentAgent, openStore, workspace].some((f) => typeof f !== "function")
+  [developmentAgent, openStore, workspace, project].some(
+    (f) => typeof f !== "function",
+  )
 )
   throw Error("development exports");
+// Compile against public package exports, including on non-Linux consumers.
+const createProject: (
+  options: ProjectOptions,
+) => Promise<Parameters<typeof developmentAgent>[2]> = project;
+const openProjectStore: (
+  options: Parameters<typeof openStore>[0],
+) => ProjectStore = openStore;

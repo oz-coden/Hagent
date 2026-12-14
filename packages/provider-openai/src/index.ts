@@ -8,6 +8,8 @@ import { httpError, insist } from "./wire.js";
 type Options = {
   apiKey: string;
   api?: "responses" | "chat";
+  /** Local lifetime for an opaque continuation, up to one day. */
+  continuationMs?: number;
 };
 type State = {
   prefix: string;
@@ -24,7 +26,16 @@ function prefix(q: ModelInput, messages: unknown) {
 }
 const supported =
   /^(?:gpt-4\.1(?:-mini|-nano)?|gpt-4o(?:-mini)?|gpt-5(?:-mini|-nano)?|gpt-5\.[124])(?:-\d{4}-\d{2}-\d{2})?$/;
-export function openAI({ apiKey, api = "responses" }: Options): Provider {
+export function openAI({
+  apiKey,
+  api = "responses",
+  continuationMs = 600000,
+}: Options): Provider {
+  insist(
+    Number.isSafeInteger(continuationMs) &&
+      continuationMs > 0 &&
+      continuationMs <= 86400000,
+  );
   insist(apiKey?.trim() && ["chat", "responses"].includes(api));
   const chat = api === "chat";
   const states = new WeakMap<object, State>();
@@ -121,7 +132,7 @@ export function openAI({ apiKey, api = "responses" }: Options): Provider {
         const reply = out.reply;
         if (reply.kind === "turn" && reply.finish === "calls") {
           const handle = {},
-            expiresMs = Date.now() + 600000;
+            expiresMs = Date.now() + continuationMs;
           const assistant = {
             role: "assistant",
             content: reply.content,
