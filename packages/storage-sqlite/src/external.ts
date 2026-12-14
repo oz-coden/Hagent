@@ -3,6 +3,13 @@ import type { Identity, Context, External } from "hargeness";
 import { check, named, natural, type Queries } from "./database.js";
 
 import type { PendingService, ServiceLimit } from "@hargeness/service-runtime";
+// A known minimum is part of the tool contract. Variable usage may be zero.
+function reservation(x: ServiceLimit, minimumUnits = 0) {
+  const hold =
+    x.requestMicros + x.unitMicros * Math.max(minimumUnits, x.maxUnits);
+  check(natural(minimumUnits) && natural(hold));
+  return hold;
+}
 export function setupExternal({ db }: Queries, limits: ServiceLimit[]) {
   const ids = new Set<string>();
   for (const x of limits) {
@@ -20,9 +27,9 @@ export function setupExternal({ db }: Queries, limits: ServiceLimit[]) {
           x.requestMicros,
           x.unitMicros,
           x.maxUnits,
-          x.requestMicros + x.unitMicros * x.maxUnits,
         ].every(natural),
     );
+    reservation(x);
     ids.add(x.service);
   }
   db.exec(`CREATE TABLE IF NOT EXISTS service_calls(
@@ -61,7 +68,7 @@ export function services(
     };
   }
   const external: External = {
-    async take(service, c) {
+    async take(service, c, minimumUnits) {
       c.signal.throwIfAborted();
       const limit = limits.find((x) => x.service === service);
       check(
@@ -103,7 +110,7 @@ export function services(
             Number(r.t) < limit.taskDay,
         );
         const { spent, reserved } = usage(service, period);
-        const hold = limit.requestMicros + limit.unitMicros * limit.maxUnits;
+        const hold = reservation(limit, minimumUnits);
         check(hold <= limit.monthlyMicros - spent - reserved);
         const id = randomUUID();
         write(

@@ -80,6 +80,7 @@ export function webTools({
       version: "1",
       effect: "external",
       service: name,
+      minimumUnits: name === "web_search" ? 0 : 1,
       approval: "policy",
       timeoutMs: 15000,
       input: schema(props),

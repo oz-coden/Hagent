@@ -18,6 +18,15 @@ export type ChargeRecord = {
   input: number | null;
   output: number | null;
   tokenHold: number;
+  usageState: "pending" | "measured" | "released" | "linked";
+  moneyState:
+    | "pending"
+    | "reported"
+    | "estimated"
+    | "adjusted"
+    | "released"
+    | "linked"
+    | "unpriced";
   evidence: Evidence | null;
   provider: string | null;
   model: string | null;

@@ -344,11 +344,11 @@ export async function openProject(config, state, keys = {}) {
               state: x.state,
               input: x.input,
               output: x.output,
-              method: x.adjustments.length
-                ? "adjusted"
-                : x.evidence?.usage?.cost
-                  ? "reported"
-                  : x.pricing,
+              method: x.moneyState,
+              usageState: x.usageState,
+              linked: x.linked,
+              tokenHold: x.tokenHold,
+              conflict: !!x.evidence?.conflict,
             })),
         };
       requireThat(row.patchAvailable, 404);

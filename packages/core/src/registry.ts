@@ -184,6 +184,8 @@ export function register(d: Config, r: Resources) {
         check(["interactive", "policy"].includes(tool.approval));
         if (tool.effect === "external" || tool.service !== undefined)
           check(valid(tool.service));
+        if (tool.minimumUnits !== undefined)
+          check(tool.service && nat(tool.minimumUnits));
         const j = r.journal;
         if (
           !d.authorize ||

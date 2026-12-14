@@ -163,6 +163,12 @@ function article(row) {
               x.supplier,
               x.state,
               x.method,
+              x.linked && "重複・計上先 " + x.linked,
+              x.usageState === "pending" &&
+                (x.conflict ? "証拠不一致" : "使用量未確定") +
+                  "・予約 " +
+                  x.tokenHold +
+                  " tokens",
               (x.input ?? "?") + " / " + (x.output ?? "?") + " tokens",
               money(x.spent),
               "予約 " + money(x.reserved),

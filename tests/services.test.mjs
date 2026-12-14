@@ -334,7 +334,11 @@ test("Studio preserves selected reference only in the intended turn, checks revi
   const pending = cli("pending");
   assert.equal(pending.attempts.length, 2);
   cli("adjust", pending.attempts[0].id, "manual1", "confirmation", "12");
-  assert.equal(cli("pending").attempts.length, 1);
+  const open = cli("pending").attempts;
+  assert.equal(open.length, 2);
+  assert.equal(open[0].moneyState, "adjusted");
+  assert.equal(open[0].usageState, "pending");
+  assert.equal(open[0].spent, 12);
 });
 
 import { DatabaseSync } from "node:sqlite";
@@ -358,6 +362,10 @@ test("upgrade retains pre-ledger costs and outstanding submissions without repla
   await charge(db, "a", receipt("g", "0.000125"));
   await db.accounting.reserve(a("b", "a"));
   await db.accounting.submit("b");
+  await db.accounting.observe("b", {
+    charge: "possible",
+    generation: "legacy",
+  });
   await db.close();
   const old = new DatabaseSync(path);
   old.exec(
@@ -370,8 +378,15 @@ test("upgrade retains pre-ledger costs and outstanding submissions without repla
     assert.equal(db.spending(owner).reserved, 588);
     assert.equal(db.ledger.report(owner, { pending: true })[0].id, "b");
     assert.equal(db.ledger.report(owner).length, 2);
+    const row = db.ledger.report(owner, { pending: true })[0];
+    assert.equal(row.generation, "legacy");
+    assert.equal(row.service, null);
     if (!n) await db.close();
   }
+  db.ledger.reconcile(owner, "b", receipt("legacy", "0.000042"));
+  assert.equal(db.spending(owner).spent, 167);
+  assert.equal(db.spending(owner).reserved, 0);
+  assert.equal(db.ledger.report(owner, { pending: true }).length, 0);
 });
 
 test("non-billable usage counts tokens and inconsistent counters keep the remaining hold", async (t) => {
@@ -392,4 +407,261 @@ test("non-billable usage counts tokens and inconsistent counters keep the remain
   const r = db.ledger.report(owner, { pending: true })[0];
   assert.ok(r.tokenHold > 0);
   assert.equal(r.reserved, 588);
+});
+test("a reservation crossing UTC admission competes for the new money budget at submit", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-31T23:59:59.995Z"),
+  });
+  for (const order of [
+    ["a", "b"],
+    ["b", "a"],
+  ]) {
+    const { db } = await setup(t, {
+      prices: { monthlyMicros: 600, runMicros: 1000, rates: [rate] },
+    });
+    await db.accounting.reserve(a("a"));
+    t.mock.timers.tick(10);
+    assert.equal(db.spending(owner).remaining, 600);
+    for (const id of order) {
+      if (id === "a") {
+        if (order[0] === id) await db.accounting.submit(id);
+        else {
+          await assert.rejects(db.accounting.submit(id));
+          await db.accounting.finish(id, { charge: "possible" });
+          const row = db.ledger.report(owner, { run: id })[0];
+          assert.deepEqual(
+            [row.state, row.tokenHold, row.reserved],
+            ["released", 0, 0],
+          );
+        }
+      } else if (order[0] === id) {
+        await db.accounting.reserve(a(id));
+        await db.accounting.submit(id);
+      } else await assert.rejects(db.accounting.reserve(a(id)));
+    }
+    assert.equal(db.spending(owner).reserved, 588);
+    assert.equal((await db.report(owner)).held, order[0] === "a" ? 0 : 488);
+    if (order[0] === "a")
+      t.mock.timers.tick(Date.parse("2027-01-31T23:59:59.995Z") - Date.now());
+  }
+});
+
+test("confirmation supplements missing fields atomically without replacing observed counters, price, route or charge class", async (t) => {
+  const { db, restart } = await setup(t);
+  const before = { ...receipt("g", null), actualModel: "m", supplier: "s" };
+  before.usage.details = { audio: 3 };
+  await charge(db, "a", before);
+  const d = await restart(),
+    row = () => d.ledger.report(owner, { run: "a" })[0],
+    snapshot = row();
+  const e = receipt("g", "0.000042");
+  for (const wrong of [
+    { ...e, usage: "invalid" },
+    { ...e, supplier: "other" },
+    { ...e, actualModel: "other" },
+    ...["input", "output", "reasoning", "cached"].flatMap((k) =>
+      [0, 80].map((v) => ({ ...e, usage: { ...e.usage, [k]: v } })),
+    ),
+    { ...e, usage: { ...e.usage, details: { audio: 4 } } },
+    { ...e, charge: "none", proof: "void" },
+    { generation: "g", charge: "none", proof: "void" },
+  ]) {
+    assert.throws(() => d.ledger.reconcile(owner, "a", wrong));
+    assert.deepEqual(row(), snapshot);
+  }
+  const fill = {
+    ...e,
+    usage: {
+      input: null,
+      output: null,
+      cached: null,
+      reasoning: null,
+      cost: e.usage.cost,
+    },
+  };
+  d.ledger.reconcile(owner, "a", fill);
+  d.ledger.reconcile(owner, "a", {
+    charge: "reported",
+    usage: fill.usage,
+    generation: "g",
+  });
+  assert.deepEqual(row().evidence, {
+    ...before,
+    usage: { ...before.usage, cost: e.usage.cost },
+  });
+  assert.equal(row().spent, 42);
+});
+test("a confirmed price can precede usage and is compared before rounding", async (t) => {
+  const { db } = await setup(t);
+  const partial = receipt("g", "0.0000419");
+  partial.usage.input = null;
+  await charge(db, "a", partial);
+  assert.equal(db.spending(owner).spent, 42);
+  assert.throws(() =>
+    db.ledger.reconcile(owner, "a", receipt("g", "0.0000418")),
+  );
+  assert.throws(() =>
+    db.ledger.reconcile(owner, "a", {
+      ...receipt("g", "0.0000419"),
+      charge: "none",
+      proof: "void",
+    }),
+  );
+  db.ledger.reconcile(owner, "a", receipt("g", null));
+  assert.equal(
+    db.ledger.report(owner)[0].evidence.usage.cost.amount,
+    "0.0000419",
+  );
+  assert.equal(db.spending(owner).spent, 42);
+  await charge(db, "b", { charge: "possible", generation: "b" });
+  assert.throws(() =>
+    db.ledger.reconcile(owner, "b", {
+      ...receipt("b", "0.000001"),
+      charge: "none",
+      proof: "free",
+    }),
+  );
+  db.ledger.reconcile(owner, "b", {
+    generation: "b",
+    charge: "none",
+    proof: "free",
+  });
+  assert.equal(db.ledger.report(owner)[0].state, "released");
+});
+
+test("matching generation elects one charge in either finish order and after recovery", async (t) => {
+  for (const first of ["a", "b"])
+    for (const recover of [false, true]) {
+      const { db, restart } = await setup(t);
+      const e = {
+        ...receipt("shared", "0.000042"),
+        actualModel: "m",
+        supplier: "supplier",
+      };
+      for (const id of ["a", "b"]) {
+        await db.accounting.reserve(a(id));
+        await db.accounting.submit(id);
+        await db.accounting.observe(id, e);
+      }
+      const d = recover ? await restart() : db;
+      for (const id of [first, first === "a" ? "b" : "a"]) {
+        if (!recover) await d.accounting.finish(id, e);
+        d.ledger.reconcile(owner, id, e);
+        d.ledger.reconcile(owner, id, e);
+      }
+      const next = await restart(),
+        rows = next.ledger.report(owner),
+        usage = await next.report(owner);
+      assert.deepEqual(
+        [usage.input, usage.output, usage.held, usage.pending],
+        [55, 20, 0, 0],
+      );
+      assert.equal(next.spending(owner).spent, 42);
+      assert.equal(next.spending(owner).reserved, 0);
+      assert.equal(rows.find((r) => r.id !== first).linked, first);
+    }
+});
+
+test("an invoice and its settlement month survive late token reconciliation", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-31T23:59:59Z"),
+  });
+  const { db, restart } = await setup(t);
+  await charge(db, "a", { charge: "possible", generation: "g" });
+  db.ledger.adjust(owner, "a", "op", "invoice", 99);
+  const original = db.ledger.report(owner)[0];
+  t.mock.timers.tick(2000);
+  const d = await restart(),
+    pending = d.ledger.report(owner, { pending: true })[0];
+  assert.deepEqual(
+    [
+      pending.tokenHold,
+      pending.reserved,
+      pending.moneyState,
+      pending.usageState,
+    ],
+    [488, 0, "adjusted", "pending"],
+  );
+  assert.throws(() =>
+    d.ledger.reconcile(owner, "a", {
+      charge: "none",
+      proof: "void",
+      generation: "g",
+    }),
+  );
+  const e = receipt("g", "0.000042");
+  d.ledger.reconcile(owner, "a", e);
+  const next = await restart();
+  next.ledger.reconcile(owner, "a", e);
+  next.ledger.adjust(owner, "a", "op", "invoice", 99);
+  const row = next.ledger.report(owner)[0];
+  assert.deepEqual(
+    [
+      row.state,
+      row.usageState,
+      row.moneyState,
+      row.input,
+      row.output,
+      row.tokenHold,
+      row.spent,
+      row.settled,
+    ],
+    ["finished", "measured", "adjusted", 55, 20, 0, 99, "2026-12"],
+  );
+  assert.deepEqual(row.adjustments, original.adjustments);
+  assert.equal(next.ledger.report(owner, { pending: true }).length, 0);
+  assert.equal(next.spending(owner).spent, 0);
+});
+
+test("known minimum overrides zero estimate, while variable and free tickets permit zero", async (t) => {
+  const zero = { ...limits, maxUnits: 0, requestMicros: 0, monthlyMicros: 0 };
+  const names = ["web_fetch", "weather"];
+  const { db } = await setup(t, {
+    services: [
+      ...names.map((service) => ({ ...zero, service })),
+      { ...zero, service: "variable" },
+      { ...zero, service: "free", unitMicros: 0 },
+      { ...zero, service: "low", monthlyMicros: 3 },
+    ],
+  });
+  for (const service of names)
+    await assert.rejects(db.external.take(service, context(), 1));
+  await db.external.finish(
+    await db.external.take("variable", context()),
+    "ok",
+    0,
+  );
+  const id = await db.external.take("low", context(), 1);
+  assert.equal(db.services.report(owner).at(-1).reserved, 3);
+  await db.external.finish(id, "ok", 0);
+  assert.equal(db.services.report(owner).at(-1).spent, 0);
+  const next = await db.external.take("low", context(), 1);
+  await db.external.finish(next, "ok", 1);
+  assert.equal(db.services.report(owner).at(-1).spent, 3);
+  await db.external.finish(
+    await db.external.take("free", context(), 1),
+    "ok",
+    1,
+  );
+});
+test("ordinary external usage belongs to the start month and a late resolution also counts in its resolution month", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-31T23:59:59Z"),
+  });
+  const { db } = await setup(t);
+  const regular = await db.external.take("search", context()),
+    late = await db.external.take("search", context());
+  await db.external.finish(late, "interrupted", null);
+  t.mock.timers.tick(2000);
+  await db.external.finish(regular, "ok", 1);
+  const row = () => db.services.report(owner)[0];
+  assert.deepEqual(
+    [row().calls, row().units, row().spent, row().reserved],
+    [0, 0, 0, 8],
+  );
+  db.services.resolve(owner, late, 4, "invoice");
+  assert.deepEqual([row().spent, row().reserved], [4, 0]);
 });

@@ -289,7 +289,8 @@ export async function generationUsage(
       charge: "reported",
       generation: id,
       usage: u,
-      ...((d.model && { actualModel: field(d.model) }) as object),
+      ...(d.model != null && { actualModel: field(d.model) }),
+      ...(d.provider_name != null && { supplier: field(d.provider_name) }),
     };
   }
   throw Error("Generation unavailable");

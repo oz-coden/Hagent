@@ -1,10 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Identity, Evidence, Attempt, Accounting } from "hargeness";
 import { check, named, natural, month, type Queries } from "./database.js";
-import type {
-  Adjustment,
-  ChargeRecord,
-  Prices,
-} from "@hargeness/service-runtime";
+import type { ChargeRecord, Prices } from "@hargeness/service-runtime";
+import { mergeEvidence, micros, sameReceipt } from "./evidence.js";
 export function setupLedger({ db }: Queries, prices?: Prices) {
   if (prices) {
     check(
@@ -44,6 +42,15 @@ export function setupLedger({ db }: Queries, prices?: Prices) {
  CREATE TABLE IF NOT EXISTS confirmations(id TEXT PRIMARY KEY REFERENCES costs,actor TEXT,evidence TEXT,atMs INTEGER);
  INSERT OR IGNORE INTO billing(id,grp,pricing,estimate,fixed,settled)
  SELECT id,run,'estimate',c.spent+c.held,0,CASE WHEN state='finished' THEN period END FROM costs c JOIN attempts USING(id);
+ UPDATE billing SET generation=(
+   SELECT json_extract(a.evidence,'$.generation') FROM attempts a WHERE a.id=billing.id
+ ) WHERE generation IS NULL AND id IN (
+   SELECT id FROM attempts WHERE json_valid(evidence)
+   AND json_type(evidence,'$.generation')='text' AND length(trim(json_extract(evidence,'$.generation'))) BETWEEN 1 AND 512
+ );
+ CREATE INDEX IF NOT EXISTS adjustments_by_id ON adjustments(id);
+ UPDATE attempts SET state='pending' WHERE state='finished' AND held>0 AND EXISTS
+   (SELECT 1 FROM adjustments WHERE adjustments.id=attempts.id);
  `);
 }
 function quote(
@@ -57,20 +64,6 @@ function quote(
     Number(
       (BigInt(input) * BigInt(i) + BigInt(output) * BigInt(o) + 999n) / 1000n,
     ) + fixed;
-  check(natural(n));
-  return n;
-}
-function micros(cost: NonNullable<NonNullable<Evidence["usage"]>["cost"]>) {
-  check(
-    cost.currency === "USD" &&
-      typeof cost.amount === "string" &&
-      /^\d{1,12}(\.\d{1,120})?$/.test(cost.amount),
-  );
-  const [a, b = ""] = cost.amount.split(".");
-  const n =
-    Number(a) * 1000000 +
-    Number(b.padEnd(6, "0").slice(0, 6)) +
-    Number(/[1-9]/.test(b.slice(6)));
   check(natural(n));
   return n;
 }
@@ -129,7 +122,7 @@ export function ledger(
   }
   const owned = (id: string) =>
     one(
-      `SELECT a.*,c.spent,c.held moneyHeld,c.inputRate,c.outputRate,b.* FROM attempts a JOIN runs r USING(run) LEFT JOIN costs c USING(id) LEFT JOIN billing b USING(id) WHERE a.id=? AND r.owner=?`,
+      `SELECT a.*,c.spent,c.held moneyHeld,c.inputRate,c.outputRate,b.service,b.generation,b.linked,b.fixed,b.pricing,b.settled,b.model,EXISTS(SELECT 1 FROM adjustments WHERE id=a.id) adjusted FROM attempts a JOIN runs r USING(run) LEFT JOIN costs c USING(id) LEFT JOIN billing b USING(id) WHERE a.id=? AND r.owner=?`,
       id,
       ownerKey,
     );
@@ -214,183 +207,180 @@ export function ledger(
       );
     });
   }
-  function evidence(id: string, e: Evidence, final: boolean, confirm = false) {
+  type Row = NonNullable<ReturnType<typeof owned>>;
+  function receipt(r: Row): Evidence {
+    return r.evidence ? JSON.parse(String(r.evidence)) : { charge: "possible" };
+  }
+
+  // Only monetary settlements can be canonical. In-flight observations
+  // never veto the first settlement. BEGIN IMMEDIATE serializes the election.
+  function canonical(r: Row, e: Evidence) {
+    if (!r.service || !e.generation) return null;
+    return one(
+      `SELECT a.id,a.evidence,a.state,b.model,r.owner
+       FROM billing b JOIN attempts a USING(id) JOIN runs r USING(run)
+       WHERE b.service=? AND b.generation=? AND b.id<>? AND b.linked IS NULL
+       AND b.settled IS NOT NULL ORDER BY a.rowid LIMIT 1`,
+      r.service,
+      e.generation,
+      r.id!,
+    );
+  }
+
+  function recordUsage(
+    r: Row,
+    e: Evidence,
+    state: ChargeRecord["state"],
+    linked = false,
+  ) {
+    const input = e.usage?.input ?? null,
+      output = e.usage?.output ?? null;
+    const known = input !== null && output !== null && !e.conflict;
+    const held =
+      state === "released" || linked || known
+        ? 0
+        : Math.max(0, Number(r.reserved) - (input ?? 0) - (output ?? 0));
+    write(
+      "UPDATE attempts SET state=?,held=?,input=?,output=?,evidence=? WHERE id=?",
+      state,
+      held,
+      linked ? 0 : input,
+      linked ? 0 : output,
+      JSON.stringify(e),
+      r.id!,
+    );
+  }
+
+  function evidence(
+    id: string,
+    next: Evidence,
+    step: "observe" | "finish" | "confirm",
+  ) {
     const r = owned(id);
+    check(r);
+    const confirm = step === "confirm";
+    // Core also calls finish after a refused submit. Nothing was sent.
+    if (step === "finish" && r.state === "released" && r.evidence === null)
+      return;
     check(
-      r &&
-        (confirm
-          ? r.state === "pending"
-          : r.state === "submitted" || (final && r.state === "reserved")),
+      confirm
+        ? r.state === "pending"
+        : r.state === "submitted" ||
+            (step === "finish" && r.state === "reserved"),
     );
-    check(["possible", "reported", "none"].includes(e.charge));
-    const old: Evidence = r.evidence
-      ? JSON.parse(String(r.evidence))
-      : { charge: "possible" };
-    if (e.generation !== undefined) check(named(e.generation));
-    const generation = e.generation ?? old.generation ?? null;
-    const input = e.usage?.input ?? old.usage?.input ?? null,
-      output = e.usage?.output ?? old.usage?.output ?? null;
-    check(
-      (input === null || natural(input)) &&
-        (output === null || natural(output)),
-    );
-    const known = input !== null && output !== null;
-    const cost = e.usage?.cost ?? old.usage?.cost;
-    let conflict = e.conflict ?? (confirm ? undefined : old.conflict);
-    if (old.generation && generation !== old.generation)
-      conflict = "generation";
-    if (!confirm && old.generation) {
-      for (const k of ["input", "output", "cached", "reasoning"] as const) {
-        const before = old.usage?.[k],
-          after = e.usage?.[k];
-        if (before != null && after != null && before > after)
-          conflict = "decreased-" + k;
-      }
+    const e = mergeEvidence(receipt(r), next, confirm);
+    if (e.generation && r.spent != null)
+      write("UPDATE billing SET generation=? WHERE id=?", e.generation, id);
+    if (step === "observe") {
+      recordUsage(r, e, "submitted");
+      return;
     }
-    if (
-      !confirm &&
-      ((old.actualModel &&
-        e.actualModel &&
-        old.actualModel !== e.actualModel) ||
-        (old.supplier && e.supplier && old.supplier !== e.supplier))
-    )
-      conflict = "route";
-    if (
-      !confirm &&
-      old.usage?.cost &&
-      cost &&
-      (old.usage.cost.currency !== cost.currency ||
-        old.usage.cost.amount !== cost.amount)
-    )
-      conflict = "cost";
     const free =
       r.state === "reserved" ||
       (e.charge === "none" &&
         named(e.proof) &&
-        (!generation || confirm) &&
-        !conflict);
+        (!e.generation || confirm) &&
+        !e.conflict);
+    const input = e.usage?.input,
+      output = e.usage?.output;
+    const known = input != null && output != null;
+    const priced = r.spent != null;
+    const adjusted = !!r.adjusted;
     let linked: string | null = null;
     let paid: number | null = null;
-    if (r.spent != null) {
-      if (generation)
-        write("UPDATE billing SET generation=? WHERE id=?", generation, id);
-      if (final && !free) {
-        if (cost && cost.currency === "USD") {
-          if (r.pricing === "reported" && !generation)
-            conflict = "missing-generation";
-          paid = micros(cost);
-        } else if (cost) conflict = "currency";
-        else if (known && r.pricing === "estimate")
-          paid = quote(
-            input,
-            output,
-            Number(r.inputRate),
-            Number(r.outputRate),
-            Number(r.fixed),
-          );
-        if (generation) {
-          const other = one(
-            `SELECT a.id,a.input,a.output,c.spent,b.model,a.state,a.evidence,r.owner FROM billing b JOIN costs c USING(id) JOIN attempts a USING(id) JOIN runs r USING(run)
- WHERE b.service=? AND b.generation=? AND b.id<>? AND b.linked IS NULL AND a.state<>'released' ORDER BY a.rowid LIMIT 1`,
-            r.service!,
-            generation,
-            id,
-          );
-          if (other) {
-            const prior: Evidence = JSON.parse(String(other.evidence ?? "{}"));
-            if (
-              other.owner === ownerKey &&
-              other.state === "finished" &&
-              known &&
-              other.input === input &&
-              other.output === output &&
-              other.model === r.model &&
-              prior.usage?.cached === e.usage?.cached &&
-              prior.usage?.reasoning === e.usage?.reasoning &&
-              prior.actualModel === e.actualModel &&
-              prior.supplier === e.supplier &&
-              paid === other.spent &&
-              cost &&
-              cost.amount === prior.usage?.cost?.amount &&
-              cost.currency === prior.usage.cost.currency &&
-              !conflict
-            )
-              linked = String(other.id);
-            else conflict = "duplicate-generation";
-          }
-        }
-      }
-      if (final)
-        write(
-          "UPDATE costs SET held=?,spent=? WHERE id=?",
-          free || (!conflict && paid !== null) ? 0 : r.moneyHeld!,
-          free || linked || conflict ? 0 : (paid ?? 0),
-          id,
+    if (priced && !free && !e.conflict) {
+      if (r.pricing === "reported" && e.usage?.cost && !e.generation)
+        e.conflict = "missing-generation";
+      else if (e.usage?.cost) paid = micros(e.usage.cost);
+      else if (known && r.pricing === "estimate")
+        paid = quote(
+          input,
+          output,
+          Number(r.inputRate),
+          Number(r.outputRate),
+          Number(r.fixed),
         );
+      const other = canonical(r, e);
+      if (other) {
+        if (
+          !adjusted &&
+          other.owner === ownerKey &&
+          other.state === "finished" &&
+          other.model === r.model &&
+          sameReceipt(receipt(other), e)
+        ) {
+          linked = String(other.id);
+        } else e.conflict = "duplicate-generation";
+      }
     }
-    const settled = !conflict && (r.spent == null || paid !== null) && known;
-    if (confirm) check(!conflict && (free || settled));
-    if (final && r.spent != null)
+    const usageFinal = known && !e.conflict;
+    const moneyFinal = !priced || adjusted || (paid !== null && !e.conflict);
+    if (confirm)
+      check(
+        !e.conflict &&
+          (free
+            ? !adjusted || (r.spent === 0 && usageFinal)
+            : usageFinal && moneyFinal),
+      );
+    if (priced && !adjusted) {
+      write(
+        "UPDATE costs SET held=?,spent=? WHERE id=?",
+        free || moneyFinal ? 0 : r.moneyHeld!,
+        free || linked || !moneyFinal ? 0 : paid!,
+        id,
+      );
       write(
         "UPDATE billing SET settled=?,linked=? WHERE id=?",
-        !free && !conflict && paid !== null ? month() : null,
+        !free && moneyFinal && !linked ? (r.settled ?? month()) : null,
         linked,
         id,
       );
-    const held =
-      free || linked || (known && !conflict)
-        ? 0
-        : Math.max(0, Number(r.reserved) - (input ?? 0) - (output ?? 0));
-    const next = final
-      ? free
+    }
+    // An invoice is final independently of token usage. Confirmation of
+    // usage must not rewrite its value or move it to another month.
+    const state =
+      free && !adjusted
         ? "released"
-        : settled
+        : (usageFinal || free) && moneyFinal
           ? "finished"
-          : "pending"
-      : "submitted";
-    const merged = {
-      ...old,
-      ...e,
-      ...(generation && { generation }),
-      conflict,
-      usage: {
-        cached: null,
-        reasoning: null,
-        ...old.usage,
-        ...e.usage,
-        input,
-        output,
-        cost: cost ?? null,
-      },
-    };
-    write(
-      "UPDATE attempts SET state=?,held=?,input=?,output=?,evidence=? WHERE id=?",
-      next,
-      held,
-      linked ? 0 : input,
-      linked ? 0 : output,
-      JSON.stringify(merged),
-      id,
-    );
+          : "pending";
+    recordUsage(r, e, state, !!linked);
   }
   const accounting: Accounting = {
     async reserve(a) {
       reserve(a);
     },
     async submit(id) {
-      check(owned(id));
-      write(
-        "UPDATE attempts SET state='submitted' WHERE id=? AND state='reserved'",
-        id,
-      );
+      const accepted = atomic(() => {
+        const r = owned(id);
+        check(r && r.state === "reserved");
+        if (r.moneyHeld != null) {
+          const period = month();
+          if (
+            period !== r.period &&
+            Number(r.moneyHeld) > spending(undefined, period).remaining
+          ) {
+            write("UPDATE costs SET held=0 WHERE id=?", id);
+            write("UPDATE attempts SET held=0,state='released' WHERE id=?", id);
+            return false;
+          }
+        }
+        write(
+          "UPDATE attempts SET state='submitted' WHERE id=? AND state='reserved'",
+          id,
+        );
+        return true;
+      });
+      check(accepted);
     },
     async observe(id, e) {
-      atomic(() => evidence(id, e, false));
+      atomic(() => evidence(id, e, "observe"));
     },
     async finish(id, e) {
-      atomic(() => evidence(id, e, true));
+      atomic(() => evidence(id, e, "finish"));
     },
   };
+
   return {
     totals,
     spending,
@@ -423,16 +413,34 @@ export function ledger(
           pending ? 1 : 0,
           before,
           limit,
-        ).map((r) => ({
-          ...r,
-          evidence: r.evidence
-            ? (JSON.parse(String(r.evidence)) as Evidence)
-            : null,
-          adjustments: all(
+        ).map((r) => {
+          const adjustments = all(
             "SELECT * FROM adjustments WHERE id=? ORDER BY rowid",
             r.id!,
-          ),
-        })) as ChargeRecord[];
+          );
+          const e = r.evidence ? receipt(r) : null;
+          const usageState = r.linked
+            ? "linked"
+            : r.state === "released" && (r.input == null || r.output == null)
+              ? "released"
+              : r.input != null && r.output != null && !e?.conflict
+                ? "measured"
+                : "pending";
+          const moneyState = adjustments.length
+            ? "adjusted"
+            : r.spent == null
+              ? "unpriced"
+              : r.linked
+                ? "linked"
+                : r.state === "released"
+                  ? "released"
+                  : !r.settled
+                    ? "pending"
+                    : e?.usage?.cost
+                      ? "reported"
+                      : "estimated";
+          return { ...r, evidence: e, adjustments, usageState, moneyState };
+        }) as ChargeRecord[];
       },
       reconcile(w: Identity, id: string, e: Evidence) {
         access(w);
@@ -442,7 +450,10 @@ export function ledger(
             id,
           );
           if (prior) {
-            check(owned(id) && prior.evidence === JSON.stringify(e));
+            check(
+              owned(id) &&
+                isDeepStrictEqual(JSON.parse(String(prior.evidence)), e),
+            );
             return;
           }
           const r = owned(id);
@@ -454,13 +465,17 @@ export function ledger(
               !e.conflict,
           );
           check(
-            (e.charge === "reported" &&
-              e.usage?.cost &&
-              e.usage.input != null &&
-              e.usage.output != null) ||
+            (e.charge === "reported" && e.usage != null) ||
               (e.charge === "none" && named(e.proof)),
           );
-          evidence(id, e, true, true);
+          if (r.state === "finished") {
+            check(
+              e.charge === "reported" &&
+                sameReceipt(receipt(r), mergeEvidence(receipt(r), e, true)),
+            );
+            return;
+          }
+          evidence(id, e, "confirm");
           write(
             "INSERT INTO confirmations VALUES(?,?,?,?)",
             id,
@@ -506,7 +521,15 @@ export function ledger(
           );
           write("UPDATE costs SET spent=?,held=0 WHERE id=?", actualMicros, id);
           write("UPDATE billing SET settled=? WHERE id=?", month(), id);
-          write("UPDATE attempts SET state='finished' WHERE id=?", id);
+          if (r.state === "released") return;
+          const outstanding =
+            r.state === "pending" &&
+            (r.input == null || r.output == null || receipt(r).conflict);
+          write(
+            "UPDATE attempts SET state=? WHERE id=?",
+            outstanding ? "pending" : "finished",
+            id,
+          );
         });
       },
     },

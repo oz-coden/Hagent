@@ -143,7 +143,7 @@ export type Outcome =
   | { kind: "failed"; code: string; noEffectProof: string; value?: Obj }
   | { kind: "unknown"; operation: string };
 export type External = {
-  take(service: string, c: Context): Promise<string>;
+  take(service: string, c: Context, minimumUnits?: number): Promise<string>;
   finish(
     ticket: string,
     status: "ok" | "failed" | "interrupted",
@@ -186,6 +186,8 @@ export type EffectTool = CommonTool &
     | { readonly effect: "external"; readonly service: string }
     | { readonly effect: "write" | "execute"; readonly service?: string }
   ) & {
+    /** Lower bound for the service reservation, independent of final usage. */
+    readonly minimumUnits?: number;
     /** For digest-guarded edits, a distinct validated call is a new operation. */
     readonly operationKey?: "call";
     readonly approval: "interactive" | "policy";

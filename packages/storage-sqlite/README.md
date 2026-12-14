@@ -18,4 +18,8 @@ If a fallback cannot be persisted, the open store keeps a local guard for the ru
 
 The same store exposes ledger.report, ledger.reconcile and ledger.adjust. Set prices.rates[].settlement to "reported" for routes that need a generation ID and reported USD charge. A submitted attempt with missing evidence stays pending. Configure services for external.take and external.finish. Inspect service reservations with services.report and services.pending. Resolve a pending ticket only from independent evidence.
 
+When submission crosses a UTC month, the writer rechecks the new monetary budget before marking the attempt submitted. Token usage stays in the reservation month. Inspect `usageState` and `moneyState` separately. Reconciliation fills gaps for a recorded generation and rejects conflicts. A monetary adjustment preserves outstanding token holds and remains authoritative after late usage arrives. Matching receipts link to one settled attempt per service and generation.
+
+Pass the tool's minimum billable units to `external.take(service, context, minimumUnits)`. The store reserves the greater of this floor and the configured unit estimate. Report actual units, including zero, or null for missing usage.
+
 Use memory.add, search, update and remove with authenticated identities. Only grant sharedWriter and publicOrigin through trusted host callbacks. Treat notes and backups as sensitive. See the [service guide](https://github.com/oz-coden/Hargeness/blob/main/docs/services.md) for disclosure, deletion and recovery rules.

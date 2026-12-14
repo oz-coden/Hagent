@@ -106,6 +106,8 @@ export async function decode(res: Response, stream: boolean, io: ModelIO) {
     model: string | undefined,
     supplier: string | undefined,
     finish: unknown,
+    nativeFinish: unknown,
+    accounted = false,
     text = "",
     done = false;
   for await (const chunk of frames(res, stream)) {
@@ -129,17 +131,43 @@ export async function decode(res: Response, stream: boolean, io: ModelIO) {
       requireValue(supplier === chunk.provider);
       e.supplier = supplier;
     }
+    // OpenRouter repeats the terminal choice in its accounting frame.
+    // Never append that delta or treat a second call as accounting.
+    if (finish !== undefined) {
+      requireValue(
+        stream &&
+          !accounted &&
+          chunk.usage &&
+          !chunk.error &&
+          Array.isArray(chunk.choices),
+      );
+      if (chunk.choices.length) {
+        const last = row(chunk.choices[0]);
+        const delta = row(last.delta);
+        requireValue(
+          chunk.choices.length === 1 &&
+            last.index === 0 &&
+            !last.error &&
+            last.message == null &&
+            last.finish_reason === finish &&
+            (last.native_finish_reason ?? null) === nativeFinish &&
+            (delta.role == null || delta.role === "assistant") &&
+            (delta.content == null || delta.content === "") &&
+            Object.entries(delta).every(
+              ([k, v]) => k === "role" || k === "content" || v == null,
+            ),
+        );
+      }
+      accounted = true;
+    }
     if (chunk.usage != null) {
       e.usage = usage(row(chunk.usage));
       e.charge = "reported";
     }
     await io.observe(e);
     requireValue(!chunk.error && Array.isArray(chunk.choices));
-    if (!chunk.choices.length) {
-      requireValue(stream && finish && chunk.usage);
-      continue;
-    }
-    requireValue(chunk.choices.length === 1 && !finish);
+    if (accounted) continue;
+    requireValue(chunk.choices.length === 1);
     const c = row(chunk.choices[0]);
     requireValue(c.index === 0 && !c.error);
     const m = row(stream ? c.delta : c.message);
@@ -211,6 +239,10 @@ export async function decode(res: Response, stream: boolean, io: ModelIO) {
       }
     }
     finish = c.finish_reason ?? undefined;
+    if (finish !== undefined) {
+      nativeFinish = c.native_finish_reason ?? null;
+      accounted = chunk.usage != null;
+    }
   }
   requireValue((!stream || done) && generation && model);
   for (const c of calls)

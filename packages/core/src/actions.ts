@@ -314,7 +314,11 @@ export class Actions {
             await recheck();
             checkStart();
             if (t.service) {
-              const ticketPromise = this.r.external!.take(t.service!, c);
+              const ticketPromise = this.r.external!.take(
+                t.service,
+                c,
+                t.minimumUnits,
+              );
               try {
                 external = await timer.wait(() => ticketPromise);
                 check(valid(external));

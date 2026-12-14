@@ -59,11 +59,18 @@ OpenRouterはテキスト、引用、関数Toolに対応します。`only` と `
 
 - `domains` は完全一致です。省略・空配列はドメインの追加制限を設けません。検索先の絞り込みは受信時に適用します。生の全結果のうち1件でも不許可・不正なら一括拒否します。空配列は0件の成功です。取得対象は同じ依頼で返した先頭5件のURLまたは `direct` で、いずれもドメイン制限を適用します。
 - 標準通信は公開HTTPS、DNS全件検査、接続IP固定、証明書検証を要求します。転送、圧縮、1 MiB超、UTF-8以外の不正なバイト列を拒否します。ページはHTMLから簡易抽出したテキストまたはプレーンテキストを最大14,000 UTF-16単位で渡します。外部の文面は非信頼データです。機密情報を扱うプロジェクトでは送信範囲とネットワーク隔離を別途管理してください。
-- サービスごとに直近60秒（左端を含む）、UTC日全体・主体・scope・task、UTC月を一括判定します。task未指定は共通枠です。回数枠0は停止です。失敗も回数に含みます。金額予約は `requestMicros + unitMicros × maxUnits`。実績は検索の報告クレジット、取得・天気は1単位です。従量単価があるときの欠測や中断は保留します。DBを分けたプロジェクト間では枠を共有しません。
+- サービスごとに直近60秒（左端を含む）、UTC日全体・主体・scope・task、UTC月を一括判定します。task未指定は共通枠です。回数枠0は停止です。失敗も回数に含みます。金額予約は `requestMicros + unitMicros × max(maxUnits, minimumUnits)` です。ページ取得・天気は最低1単位を予約し、成功時に1単位を精算します。両単価が0なら月額0でも回数枠の範囲で使えます。検索の実績は報告クレジットです。変動するサービスの `maxUnits` は予約見積なので、契約に応じた上限を設定してください。0は停止指定になりません。従量単価があるときの欠測や中断は保留します。DBを分けたプロジェクト間では枠を共有しません。
+- 例として、12月末UTCに取得を始め、1月に通常完了した場合、回数・単位・原価は12月分です。未確定の金額予約は1月も残ります。1月に手動精算すると、作成月と解決月の予算で同じ金額を考慮します。月別の予算消費を合算して請求総額にしないでください。
+
+独自Toolでは成功時に必ず消費する既知の最小単位を `EffectTool.minimumUnits` に指定します。省略時は0です。独自の会計実装も `External.take(service, context, minimumUnits)` の第3引数を予約に反映してください。実績0と欠測の `null` は別に扱います。
 
 ## 保留と請求調整
 
 金額は整数マイクロ米ドルで、1米ドルは1,000,000です。モデル経路ごとに実額報告を必須にするか、実測トークンによる見積を許すかを選びます。StudioのOpenRouterは実額必須です。超過額も記録します。ローカル予算は送信前の見積制御です。請求額の保証はありません。
+
+モデルのトークンは予約時のUTC月に帰属します。送信許可時に月が変わっていれば、その月の金額残枠を再確認します。足りない場合は送信せず、両予約を解放します。送信後の金額保留は翌月も残り、精算済みの金額は作成月と精算月に各1回まで算入します。
+
+実行記録と管理CLIでは、試行の `state` に加え、使用量の `usageState` と金額の `moneyState` を確認します。一方だけが未確定でも試行は `pending` に残ります。実測欠落・証拠不一致では `tokenHold` と証拠を確認し、重複を示す `linked` があれば参照先の試行で請求を確認します。照合はRunやToolの成否を変更しません。
 
 Studio停止中に同じ `HARGENESS_STATE` で管理者が実行します。`sample` はプロジェクトIDです。結果には利用明細が含まれるため公開しないでください。
 
@@ -83,7 +90,9 @@ node apps/studio/billing.mjs sample resolve-service TICKET 125 INVOICE_REFERENCE
 ```
 
 - `confirm` は同じ世代の確認済みEvidenceを受け取ります。例は `{"generation":"gen-example","charge":"reported","usage":{"input":100,"output":20,"cached":null,"reasoning":null,"cost":{"currency":"USD","amount":"0.000125"}}}` です。非課金の確認には同じ世代、`charge` が `none`、根拠の `proof` が必要です。`lookup-openrouter` だけが外部に照会します。自動でモデルを再実行しません。
-- `adjust` の末尾は訂正後の総額です。世代が不明なときも独立した根拠を確認し、操作ID、理由、旧額、新額、実行者を記録します。同じ操作IDは同じ内容でのみ再実行できます。金額訂正だけでは欠測トークンの予約は解除しません。
+- 照合は欠測を補います。既知の実モデル・供給元・使用量と内訳・通貨・金額・課金区分は上書きできません。非課金証明と正の原価が混在する明細も拒否します。欠測項目は `null` で表し、ゼロで埋めないでください。成功した照合は同じ入力で再実行できます。矛盾があれば元の証拠と保留を維持して調査してください。
+- `adjust` の末尾は訂正後の総額です。世代が不明なときも独立した根拠を確認し、操作ID、理由、旧額、新額、実行者を記録します。同じ操作IDは同じ内容でのみ再実行できます。金額訂正だけでは欠測トークンの予約は解除しません。後で同一世代の使用量を `confirm` すると、調整額・調整月・履歴を維持して使用量を確定します。過去のトークン実測を訂正する機能はありません。
+- 旧DBの証拠から世代IDだけを復元できる場合は、元の請求先を確認して `confirm` を使います。不明な経路は自動照会・重複統合の対象外です。世代ID自体がなければ `adjust` で金額だけを訂正でき、未確認の使用量は保留のままです。
 - `resolve-service` は外部サービスの保留金額を確定します。開始後の応答不明や応答検査失敗で操作自体が未確定なら、[操作の照合](studio.md)も別途必要です。時間経過を根拠に解放しないでください。
 
 ## 長期記憶と外部アプリ
@@ -100,4 +109,4 @@ Studioの記憶はプロジェクト内の本人専用です。既定で500件�
 
 ## 通信仕様
 
-[OpenRouterの経路指定](https://openrouter.ai/docs/guides/routing/provider-selection) ｜ [使用量](https://openrouter.ai/docs/cookbook/administration/usage-accounting) ｜ [世代照会](https://openrouter.ai/docs/api/api-reference/generations/get-generation) ｜ [Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search) ｜ [OpenWeather](https://openweathermap.org/current)
+[OpenRouterの経路指定](https://openrouter.ai/docs/guides/routing/provider-selection) ｜ [ストリーム終端](https://openrouter.ai/docs/api_reference/streaming#the-final-usage-chunk-chat-completions) ｜ [使用量](https://openrouter.ai/docs/cookbook/administration/usage-accounting) ｜ [世代照会](https://openrouter.ai/docs/api/api-reference/generations/get-generation) ｜ [Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search) ｜ [OpenWeather](https://openweathermap.org/current)

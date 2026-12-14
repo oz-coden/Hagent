@@ -61,7 +61,11 @@ const sse = (...events) =>
         .join(""),
   );
 const reply = (id, delta, finish) =>
-  sse(chunk(id, delta, finish), { id, model, usage: u, choices: [] }, "[DONE]");
+  sse(
+    chunk(id, delta, finish),
+    { ...chunk(id, {}, finish), usage: u },
+    "[DONE]",
+  );
 const fn = (id, name, args) => ({
   index: 0,
   id,
@@ -163,7 +167,7 @@ test("Studio router -> validated search -> pinned page -> answer with private co
           { tool_calls: [{ index: 0, function: { arguments: '"hello"}' } }] },
           "tool_calls",
         ),
-        { id: "gen-1", model, usage: u, choices: [] },
+        { ...chunk("gen-1", { content: null }, "tool_calls"), usage: u },
         "[DONE]",
       );
     if (stream.length === 2) {
@@ -305,6 +309,8 @@ test("router rejects missing permissions, stale continuation, partial calls and 
         JSON.stringify({
           data: {
             id: "g",
+            model,
+            provider_name: "Example",
             total_cost: 0,
             native_tokens_prompt: 3,
             native_tokens_completion: 2,
@@ -313,11 +319,10 @@ test("router rejects missing permissions, stale continuation, partial calls and 
       ),
   );
   await assert.rejects(generationUsage("synthetic", "wrong", callbacks.signal));
-  assert.equal(
-    (await generationUsage("synthetic", "g", callbacks.signal)).usage.cost
-      .amount,
-    "0",
-  );
+  const lookup = await generationUsage("synthetic", "g", callbacks.signal);
+  assert.equal(lookup.usage.cost.amount, "0");
+  assert.equal(lookup.supplier, "Example");
+  assert.equal(lookup.actualModel, model);
 });
 function webHarness() {
   const c = {
@@ -476,4 +481,140 @@ test("an opaque router continuation is restricted to its original run and prefix
   p.dispose(turn.next);
   assert.equal((await p.request(next, io())).code, "unsupported");
   assert.equal(calls.mock.callCount(), 1);
+});
+test("OpenRouter terminal usage is accounting only and must match the completed choice", async (t) => {
+  const end = chunk("g", { content: "answer" }, "stop");
+  end.choices[0].native_finish_reason = "end_turn";
+  const choice = { ...end.choices[0], delta: {} };
+  const tail = (overrides = {}) => ({
+    ...end,
+    choices: [{ ...choice, ...overrides }],
+    usage: u,
+  });
+  let frames;
+  t.mock.method(globalThis, "fetch", async () => sse(end, ...frames));
+  const read = async (...xs) => {
+    frames = xs;
+    const seen = [],
+      shown = [];
+    const result = await router().request(
+      { ...input, stream: true },
+      {
+        ...io(),
+        delta(s) {
+          shown.push(s);
+        },
+        async observe(e) {
+          if (e.usage) seen.push(e.usage);
+        },
+      },
+    );
+    assert.deepEqual(shown, ["answer"]);
+    return { result, seen };
+  };
+  for (const last of [
+    tail(),
+    tail({ delta: { content: "", role: "assistant" } }),
+    { ...tail(), choices: [] },
+  ]) {
+    const { result, seen } = await read(last, "[DONE]");
+    assert.equal(result.finish, "stop");
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].cost.amount, "0.000023");
+  }
+  for (const bad of [
+    tail({ index: 1 }),
+    tail({ finish_reason: "tool_calls" }),
+    tail({ native_finish_reason: "other" }),
+    tail({ delta: { content: "again" } }),
+    tail({ delta: { reasoning: "again" } }),
+    tail({ delta: { tool_calls: [fn("two", "read", {})] } }),
+    { ...tail(), id: "other" },
+    { ...tail(), provider: "Other" },
+    { ...tail(), choices: [choice, choice] },
+  ])
+    assert.equal((await read(bad, "[DONE]")).result.code, "invalid");
+  for (const xs of [[tail()], [tail(), tail(), "[DONE]"], ["[DONE]", tail()]])
+    assert.equal((await read(...xs)).result.code, "invalid");
+});
+test("Studio reserves the fixed page and weather unit before sending even with maxUnits zero", async (t) => {
+  for (const name of ["web_fetch", "weather"])
+    for (const unitMicros of [10, 0]) {
+      const f = setup(t),
+        page = name === "web_fetch";
+      f.p.exportToWeb = true;
+      f.p.web = { pages: page, weather: !page, direct: [url] };
+      f.p.services = [
+        {
+          ...service(name),
+          monthlyMicros: 0,
+          unitMicros,
+          requestMicros: 0,
+          maxUnits: 0,
+        },
+      ];
+      let sends = 0,
+        calls = 0;
+      const mock = t.mock.method(globalThis, "fetch", async () =>
+        ++calls === 1
+          ? reply(
+              "first",
+              {
+                tool_calls: [
+                  fn(
+                    "one",
+                    name,
+                    page ? { url } : { latitude: 35, longitude: 139 },
+                  ),
+                ],
+              },
+              "tool_calls",
+            )
+          : reply("second", { content: "ok" }, "stop"),
+      );
+      const v = await run(
+        await f.open({
+          weatherKey: "synthetic",
+          webTransport: {
+            async resolve() {
+              return [address];
+            },
+            async exchange() {
+              sends++;
+              return page
+                ? {
+                    status: 200,
+                    mime: "text/plain",
+                    bytes: bytes("page"),
+                    peer: address,
+                  }
+                : result({
+                    cod: 200,
+                    weather: [{ description: "sun" }],
+                    main: { temp: 16 },
+                  });
+            },
+          },
+        }),
+      );
+      mock.mock.restore();
+      assert.equal(calls, 2);
+      assert.equal(sends, unitMicros ? 0 : 1);
+      assert.equal(v.services[0].calls, sends);
+      assert.equal(v.detail.completedOps, sends);
+      assert.equal(v.services[0].spent, 0);
+    }
+});
+test("an interrupted stream retains the price reported before the missing terminator", async (t) => {
+  const f = setup(t);
+  t.mock.method(globalThis, "fetch", async () =>
+    sse(chunk("g", { content: "answer" }, "stop"), {
+      ...chunk("g", {}, "stop"),
+      usage: u,
+    }),
+  );
+  const v = await run(await f.open());
+  assert.equal(v.detail.status, "failed");
+  assert.equal(v.money.spent, 23);
+  assert.equal(v.detail.charges[0].usageState, "measured");
 });
