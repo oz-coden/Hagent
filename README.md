@@ -121,7 +121,7 @@ Responses は `store: false` で動作します。ホストは同じモデルと
 `parameters` には同期 JSON Schema draft-07 のオブジェクトを指定します。Core は Ajv 8 と [ajv-formats](https://ajv.js.org/guide/formats.html) の full モードを使用します。
 
 - `date`、`date-time`、`email`、`uri` などの既知の `format` は値を検証します。`properties` と `patternProperties` が同じキーに一致した場合は両方の制約を適用します。
-- 未知の `format` や未知のキーワード、非同期スキーマ、解決できない参照は登録時に失敗します。外部スキーマの自動取得は行いません。ホストは信頼できる Tool 定義を渡してください。
+- 非同期スキーマは登録できません。Ajv がコンパイルする範囲に未知の `format` やキーワード、解決できない参照がある場合も登録に失敗します。`definitions` 内の未参照の定義は検査されないことがあります。外部スキーマの自動取得は行いません。ホストは信頼できる Tool 定義を渡してください。
 - 各社の API が受理するスキーマの範囲はモデルや API によって異なります。Provider は定義を各社の形式に包んで送信します。
 
 ## 検証
