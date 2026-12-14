@@ -36,7 +36,12 @@ try {
         : { kind: "failed", code: "verified", noEffectProof: proof },
     );
   }
-  console.log(JSON.stringify({ unresolved: db.unresolved(owner) }));
+  console.log(
+    JSON.stringify({
+      unresolved: db.unresolved(owner),
+      details: db.operationDetails(owner),
+    }),
+  );
 } finally {
   await db.close();
 }

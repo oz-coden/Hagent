@@ -44,7 +44,7 @@ export async function select(
 }
 function body(x: Outcome, name: string, left: number) {
   const full = JSON.stringify(
-    x.kind === "ok"
+    x.kind === "ok" || (x.kind === "failed" && x.value)
       ? x.value
       : x.kind === "unstarted"
         ? { error: x.code }
@@ -130,12 +130,19 @@ export class Batch {
           return { kind: "failed", code: "local", noEffectProof: "local" };
         }
       } else {
-        const action = await this.actions.execute(entry, t, input, c, timer);
+        const action = await this.actions.execute(
+          entry,
+          t,
+          input,
+          call.id,
+          c,
+          timer,
+        );
         result = action.result;
         p = action.plan;
       }
       if (
-        result.kind === "ok" &&
+        (result.kind === "ok" || (result.kind === "failed" && result.value)) &&
         (!p || (await permission(this.d, p, c, "reveal", timer)) !== "allow")
       )
         return "withheld";

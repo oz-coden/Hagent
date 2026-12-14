@@ -63,7 +63,11 @@ function routes(config, credentials, synthetic) {
       requireThat(config.exportToOpenAI === true && credentials?.trim());
     const provider = local
       ? synthetic
-      : openAI({ apiKey: credentials, api: m.api });
+      : openAI({
+          apiKey: credentials,
+          api: m.api,
+          continuationMs: config.runSeconds * 1000,
+        });
     const features = provider.features(m.model);
     requireThat(
       features.inputs.includes("text") && features.tools && features.stream,
@@ -83,7 +87,6 @@ export async function openProject(
   { credentials, synthetic = exercise } = {},
 ) {
   const owner = { scope: config.id, principal: "owner", audience: "self" };
-  const models = routes(config, credentials, synthetic);
   const { runSeconds, seconds } = config;
   requireThat(
     id(config.id) &&
@@ -94,6 +97,7 @@ export async function openProject(
       seconds >= 1 &&
       seconds <= 7200,
   );
+  const models = routes(config, credentials, synthetic);
   const dir = join(state, config.id);
   requireThat(
     relative(config.root, state).startsWith("../") &&
@@ -280,12 +284,10 @@ export async function openProject(
       );
       const usage = await db.report(owner);
       const turns = thread
-        ? db
-            .turns(owner, thread, before)
-            .map((row) => ({
-              ...published(row),
-              money: db.spending(owner, row.run),
-            }))
+        ? db.turns(owner, thread, before).map((row) => ({
+            ...published(row),
+            money: db.spending(owner, row.run),
+          }))
         : [];
       return {
         threads: db.threads(owner),
@@ -307,7 +309,11 @@ export async function openProject(
         404,
       );
       const row = published(await db.lookup(owner, intent));
-      if (!patch) return row;
+      if (!patch)
+        return {
+          ...row,
+          operationDetails: db.operationDetails(owner, row.run),
+        };
       requireThat(row.patchAvailable, 404);
       return { patch: await db.patch(owner, row.run) };
     },

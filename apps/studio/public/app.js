@@ -132,7 +132,18 @@ function article(row) {
         [
           "Run " + item.run,
           "履歴指定 " + row.contextTurns + " 往復",
-          ...item.operations.map((x) => "未確定 " + x),
+          ...item.operationDetails.map((x) =>
+            [
+              x.state === "started" && item.status === "running"
+                ? "実行中"
+                : "未確定",
+              x.label ?? "操作名なし",
+              x.startedMs == null
+                ? "開始時刻不明"
+                : new Date(x.startedMs).toLocaleString(),
+              x.id,
+            ].join("　"),
+          ),
           ...item.commands.map(
             (x) => x.command + "　exit " + x.exit + "\n" + x.output,
           ),
@@ -179,10 +190,7 @@ function render() {
       return b;
     }),
   );
-  const rows = [
-    ...turns,
-    ...older.filter((x) => x.cursor < (turns.at(-1)?.cursor ?? Infinity)),
-  ];
+  const rows = [...turns, ...older];
   const hash = JSON.stringify(rows);
   if (last === hash) return;
   const chat = el("chat"),
@@ -219,6 +227,22 @@ async function refresh() {
   try {
     const snapshot = await api("snapshot");
     if (v !== version) return;
+    if (older.length && data) {
+      // Keep the previously expanded window. Other tabs can advance by more
+      // than one page between polls, and rowids are shared across threads.
+      const previous = [...data.turns, ...older];
+      const boundary = previous[0].cursor;
+      const bridge = [];
+      let cursor = snapshot.turns.at(-1)?.cursor;
+      while (cursor > boundary) {
+        const page = await api("snapshot", { before: cursor });
+        if (v !== version) return;
+        if (!page.turns.length) break;
+        bridge.push(...page.turns);
+        cursor = page.turns.at(-1).cursor;
+      }
+      older = [...bridge, ...previous.filter((x) => x.cursor < cursor)];
+    }
     data = snapshot;
     render();
   } catch (e) {
@@ -241,6 +265,7 @@ function select(id) {
   el("stop").hidden = true;
   el("send").disabled = true;
   el("resume").hidden = true;
+  el("more").hidden = true;
   el("messages").replaceChildren();
   el("threads").replaceChildren();
   warn();
@@ -261,7 +286,12 @@ el("project").onchange = switchProject;
 el("new").onclick = () => select(crypto.randomUUID());
 el("resume").onclick = () => select(data.active.thread);
 el("more").onclick = async () => {
-  const v = version;
+  if (!data || el("more").disabled) return;
+  // A poll must not replace the newest page between choosing the cursor
+  // and appending its predecessor.
+  clearTimeout(timer);
+  const v = ++version;
+  el("more").disabled = true;
   try {
     const before = (older.at(-1) ?? data.turns.at(-1)).cursor;
     const page = await api("snapshot", { before });
@@ -270,7 +300,10 @@ el("more").onclick = async () => {
     render();
     el("chat").scrollTop = 0;
   } catch (e) {
-    warn(e);
+    if (v === version) warn(e);
+  } finally {
+    el("more").disabled = false;
+    if (v === version) timer = setTimeout(refresh, data?.active ? 900 : 4000);
   }
 };
 el("login").onsubmit = async (e) => {

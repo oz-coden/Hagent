@@ -35,6 +35,7 @@ jobs:
           node tests/development.mjs --docker
           node tests/container-stop.mjs
           node tests/studio-browser.mjs --docker
+          node tests/studio-container.mjs
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: candidate

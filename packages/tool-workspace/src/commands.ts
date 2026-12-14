@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readdirSync } from "node:fs";
 import { check, hash, load, remove, pathAllowed, type Files } from "./files.js";
 import { dockerRunner, preflight } from "./docker.js";
 
@@ -72,6 +72,12 @@ export async function projectRunner(state: string, config: RunnerOptions) {
   };
   // The database lease is acquired before recovering an orphaned command.
   clean();
+  // A killed host can leave the disposable source behind. Remove it only
+  // after the project container is gone. Persistent cache is never scanned.
+  for (const item of readdirSync(state, { withFileTypes: true })) {
+    if (item.isDirectory() && /^stage-[A-Za-z0-9]{6}$/.test(item.name))
+      remove(join(state, item.name));
+  }
   await preflight(
     dockerRunner(image),
     Object.values(commands).map((p) => ({ ...p, cwd: "." })),

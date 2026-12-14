@@ -1,5 +1,7 @@
 import { chromium } from "playwright";
-import { fixture } from "./studio-fixture.mjs";
+import { openProject } from "../apps/studio/service.mjs";
+import { setTimeout as wait } from "node:timers/promises";
+import { fixture, submission } from "./studio-fixture.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +35,62 @@ async function done(text) {
     .filter({ hasText: text })
     .last()
     .waitFor();
+}
+async function historyTest(f) {
+  const host = await openProject(f.p, f.state);
+  const thread = submission("fixture").thread;
+  const text = (i) => "history-" + i;
+  try {
+    for (let i = 1; i <= 33; i++) {
+      const req = submission(text(i), thread);
+      await host.submit(req);
+      while ((await host.snapshot(req)).active) await wait(10);
+    }
+  } finally {
+    await host.close();
+  }
+  const server = await f.start();
+  await login(server);
+  await page.click("#threads button");
+  await page.click("#more");
+  await done(text(1));
+  const first = page;
+  async function verify(count) {
+    await first.getByText(text(count), { exact: true }).waitFor();
+    assert.deepEqual(
+      await first.locator(".question").allTextContents(),
+      Array.from({ length: count }, (_, i) => text(i + 1)),
+    );
+    assert.equal(await first.isVisible("#more"), false);
+  }
+  await verify(33);
+  await send(text(34));
+  await done(text(34));
+  await verify(34);
+  // Stop polling while another tab pushes a whole page out of view.
+  await first.clock.install();
+  await first.clock.pauseAt(new Date(Date.now() + 1000));
+  await login(server);
+  await page.click("#threads button");
+  await done(text(34));
+  for (let i = 35; i <= 67; i++) {
+    await send(text(i));
+    await done(text(i));
+  }
+  await first.clock.resume();
+  await verify(67);
+  await page.click("#more");
+  await page.getByText(text(4), { exact: true }).waitFor();
+  await page.click("#more");
+  await page.getByText(text(1), { exact: true }).waitFor();
+  assert.deepEqual(
+    await page.locator(".question").allTextContents(),
+    await first.locator(".question").allTextContents(),
+  );
+  await page.close();
+  await first.close();
+  await f.stop();
+  console.log("Studio history OK: 33, 34 and 67 rows across tabs");
 }
 try {
   let server = await f.start();
@@ -95,6 +153,17 @@ try {
     ),
     true,
   );
+  if (!full) {
+    await page.close();
+    await f.stop();
+    const historyFixture = fixture();
+    // The history case uses a fresh project with no other threads.
+    try {
+      await historyTest(historyFixture);
+    } finally {
+      await historyFixture.clean();
+    }
+  }
   assert.deepEqual(errors, []);
   console.log(
     "Studio OK:",

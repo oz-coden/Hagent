@@ -68,6 +68,12 @@ function merge(old: Evidence, e: Evidence) {
     for (const k of ["input", "output", "cached", "reasoning"] as const) {
       if (u[k] !== null) {
         check(nat(u[k]));
+        // Counters for one generation are cumulative. A lower value cannot
+        // silently release a reservation already supported by higher usage.
+        if (old.generation && usage[k] !== null && u[k] < usage[k]) {
+          old.conflict = "decreased-" + k;
+          throw new Stop("conflict", "pending");
+        }
         usage[k] = u[k];
       }
     }

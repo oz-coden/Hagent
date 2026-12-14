@@ -46,6 +46,16 @@ export type ProjectStore = Store & {
     run?: string,
   ): { spent: number; reserved: number; remaining: number; limit: number };
   unresolved(who: Identity): string[];
+  operationDetails(
+    who: Identity,
+    run?: string,
+  ): {
+    id: string;
+    run: string;
+    label: string | null;
+    startedMs: number | null;
+    state: string;
+  }[];
 };
 export type Options = {
   prices?: Prices;
@@ -163,6 +173,11 @@ export function openStore({
       db.exec("ALTER TABLE runs ADD COLUMN acceptedMs INTEGER");
     if (!columns.includes("code"))
       db.exec("ALTER TABLE runs ADD COLUMN code TEXT");
+    const opColumns = all("PRAGMA table_info(ops)").map((c) => c.name);
+    if (!opColumns.includes("label"))
+      db.exec("ALTER TABLE ops ADD COLUMN label TEXT");
+    if (!opColumns.includes("startedMs"))
+      db.exec("ALTER TABLE ops ADD COLUMN startedMs INTEGER");
     recover();
   } catch (e) {
     db.close();
@@ -198,26 +213,26 @@ export function openStore({
       ...summary(row),
       text: uncertain.has(run) ? "" : String(row.answer ?? ""),
       commands: all(
-        "SELECT result FROM ops WHERE run=? AND state='ok' ORDER BY rowid",
+        "SELECT result FROM ops WHERE run=? AND state IN ('ok','failed') ORDER BY rowid",
         run,
       ).flatMap((x) => {
         const value = JSON.parse(String(x.result)).value;
-        return typeof value.command === "string" &&
+        return typeof value?.command === "string" &&
           Number.isInteger(value.exit) &&
           typeof value.output === "string"
           ? [{ command: value.command, exit: value.exit, output: value.output }]
           : [];
       }),
       operations: all(
-        "SELECT id FROM ops WHERE run=? AND state='unknown'",
+        "SELECT id FROM ops WHERE run=? AND state IN ('started','unknown')",
         run,
       ).map((x) => String(x.id)),
     };
   }
-  function totals(run?: string) {
+  function totals(run?: string, period?: string) {
     const row = one(
       `SELECT COUNT(*) n,COALESCE(SUM(input),0) i,COALESCE(SUM(output),0) o,COALESCE(SUM(held),0) held,COALESCE(SUM(state='pending'),0) pending FROM attempts WHERE ${run ? "run=?" : "period=?"}`,
-      run ?? month(),
+      run ?? period ?? month(),
     )!;
     const limit = run ? runTokens : monthlyTokens;
     const input = Number(row.i),
@@ -233,11 +248,11 @@ export function openStore({
       limit,
     };
   }
-  function spending(run?: string) {
+  function spending(run?: string, period?: string) {
     check(prices);
     const row = one(
       `SELECT COALESCE(SUM(c.spent),0) spent,COALESCE(SUM(c.held),0) held FROM costs c JOIN attempts a USING(id) WHERE ${run ? "a.run=?" : "a.period=?"}`,
-      run ?? month(),
+      run ?? period ?? month(),
     )!;
     const limit = run ? prices.runMicros : prices.monthlyMicros,
       spent = Number(row.spent),
@@ -478,9 +493,25 @@ export function openStore({
     },
     unresolved(w) {
       access(w);
-      return all("SELECT id FROM ops WHERE state IN ('unknown','started')").map(
-        (r) => String(r.id),
-      );
+      return all(
+        "SELECT id FROM ops JOIN runs USING(run) WHERE owner=? AND state IN ('unknown','started')",
+        ownerKey,
+      ).map((r) => String(r.id));
+    },
+    operationDetails(w, run) {
+      access(w);
+      return all(
+        "SELECT id,run,label,startedMs,state FROM ops JOIN runs USING(run) WHERE owner=? AND state IN ('unknown','started') AND (? IS NULL OR run=?) ORDER BY ops.rowid",
+        ownerKey,
+        run ?? null,
+        run ?? null,
+      ).map((r) => ({
+        id: String(r.id),
+        run: String(r.run),
+        label: r.label == null ? null : String(r.label),
+        startedMs: r.startedMs == null ? null : Number(r.startedMs),
+        state: String(r.state),
+      }));
     },
     records: {
       // A plain Core host may use the same store without a workspace.
@@ -551,7 +582,7 @@ export function openStore({
             return { kind: "blocked" } as const;
           const fence = randomUUID();
           write(
-            "INSERT OR REPLACE INTO ops VALUES(?,?,?,?,?,?,?,?,'claimed',NULL,NULL)",
+            "INSERT OR REPLACE INTO ops(id,run,intent,family,resource,fingerprint,plan,fence,state,label) VALUES(?,?,?,?,?,?,?,?,'claimed',?)",
             c.key,
             c.run,
             c.intent,
@@ -560,6 +591,7 @@ export function openStore({
             c.fingerprint,
             c.planDigest,
             fence,
+            c.label ?? null,
           );
           return { kind: "owner", ticket: { key: c.key, fence } } as const;
         });
@@ -567,11 +599,11 @@ export function openStore({
       async start(t) {
         const r = db
           .prepare(
-            `UPDATE ops SET state='started' WHERE id=? AND fence=? AND state='claimed'
+            `UPDATE ops SET state='started', startedMs=? WHERE id=? AND fence=? AND state='claimed'
  AND EXISTS(SELECT 1 FROM runs WHERE run=ops.run AND status='running')
  AND NOT EXISTS(SELECT 1 FROM sealed WHERE family=ops.family AND intent=ops.intent)`,
           )
-          .run(t.key, t.fence);
+          .run(Date.now(), t.key, t.fence);
         if (!r.changes) return "rejected";
       },
       async finish(t, result, closed) {
@@ -601,11 +633,12 @@ export function openStore({
             (outcome.kind === "ok" ? outcome.receipt : outcome.noEffectProof),
         );
         write(
-          "UPDATE ops SET state=?,result=?,proof=? WHERE id=? AND state='unknown'",
+          "UPDATE ops SET state=?,result=?,proof=? WHERE id=? AND state='unknown' AND run IN (SELECT run FROM runs WHERE owner=?)",
           outcome.kind,
           JSON.stringify(outcome),
           JSON.stringify({ actor, proof }),
           id,
+          ownerKey,
         );
       },
       async recover() {
@@ -616,11 +649,12 @@ export function openStore({
       async reserve(a) {
         access(a.identity);
         atomic(() => {
+          const period = month();
           const units = a.inputBytes + a.maxOutput + 256 + 32 * a.messageCount;
           check(
             Number.isSafeInteger(units) &&
               units > 0 &&
-              units <= totals().remaining &&
+              units <= totals(undefined, period).remaining &&
               units <= totals(a.run).remaining,
           );
           check(
@@ -634,7 +668,7 @@ export function openStore({
             "INSERT INTO attempts VALUES(?,?,?,?,?,'reserved',NULL,NULL,NULL)",
             a.id,
             a.run,
-            month(),
+            period,
             units,
             units,
           );
@@ -655,7 +689,8 @@ export function openStore({
               rate.outputPerK,
             );
             check(
-              hold <= spending().remaining && hold <= spending(a.run).remaining,
+              hold <= spending(undefined, period).remaining &&
+                hold <= spending(a.run).remaining,
             );
             write(
               "INSERT INTO costs(id,inputRate,outputRate,held) VALUES(?,?,?,?)",

@@ -4,6 +4,8 @@ import {
   renameSync,
   writeFileSync,
   unlinkSync,
+  readdirSync,
+  rmdirSync,
   realpathSync,
   lstatSync,
   openSync,
@@ -108,6 +110,17 @@ export async function project(options: ProjectOptions) {
     for (const other of files.keys())
       check(!other.startsWith(file + "/") && !file.startsWith(other + "/"));
   }
+  // Old checkouts can contain empty directory trees after moves or deletes.
+  // Only rmdir empty directories, never remove a file or follow a link.
+  function clearEmptyTree(path: string) {
+    const st = lstatSync(path, { throwIfNoEntry: false });
+    if (!st?.isDirectory()) return;
+    for (const child of readdirSync(path, { withFileTypes: true })) {
+      check(child.isDirectory());
+      clearEmptyTree(join(path, child.name));
+    }
+    rmdirSync(path);
+  }
   function put(file: string, text: string, executable = false) {
     const dest = join(repo.root, file);
     mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
@@ -117,6 +130,7 @@ export async function project(options: ProjectOptions) {
       mode: executable ? 0o700 : 0o600,
       flush: true,
     });
+    clearEmptyTree(dest);
     renameSync(tmp, dest);
     sync(dirname(dest));
   }
@@ -137,6 +151,7 @@ export async function project(options: ProjectOptions) {
       if (apply) {
         const dest = join(repo.root, target);
         mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+        clearEmptyTree(dest);
         renameSync(src, dest);
         sync(dirname(dest));
         sync(dirname(src));
@@ -181,11 +196,15 @@ export async function project(options: ProjectOptions) {
     description: string,
     props: Obj,
     validate: (x: Obj) => void,
-    perform: (x: Obj, c: EffectIO) => Promise<ReturnType<typeof response>>,
+    perform: (
+      x: Obj,
+      c: EffectIO,
+    ) => Promise<ReturnType<typeof response> & { refusal?: string }>,
   ) {
     tools.push({
       name,
-      version: "1",
+      version: name === "edit" ? "2" : "1",
+      ...(name === "edit" && { operationKey: "call" as const }),
       description,
       input: schema(props),
       output,
@@ -195,12 +214,29 @@ export async function project(options: ProjectOptions) {
         access(c);
         check(!busy);
         validate(x);
+        const current = repo.summary();
         return {
           normalized: {
             ...x,
             revision: revision(snapshot()),
-            head: repo.summary().head,
+            head: current.head,
           },
+          // Only reviewed relative paths, profile IDs and branch names. Never
+          // store file contents, command arguments or commit messages here.
+          label:
+            name === "edit"
+              ? "edit " +
+                x.action +
+                " " +
+                x.path +
+                (x.action === "move" ? " -> " + x.text : "")
+              : name === "command"
+                ? "command " + x.profile
+                : "git " +
+                  x.action +
+                  (x.action === "branch" || x.action === "switch"
+                    ? " " + x.value
+                    : " " + current.branch),
           resource: "project:" + owner.scope,
           family: name,
         };
@@ -386,11 +422,13 @@ export async function project(options: ProjectOptions) {
         branch(repo.summary().branch);
       }
     },
-    async (x, c) =>
-      response(
-        "git " + x.action,
-        await repo.change(String(x.action), String(x.value), c.signal),
-      ),
+    async (x, c) => {
+      const r = await repo.change(String(x.action), String(x.value), c.signal);
+      return {
+        ...response("git " + x.action, r.output, r.refusal ? 1 : 0),
+        ...(r.refusal && { refusal: r.refusal }),
+      };
+    },
   );
   snapshot();
   return {

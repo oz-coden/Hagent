@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -174,7 +175,21 @@ export async function repository(
       .split("\0")
       .filter((x) => x && !x.startsWith("S "))
       .map((x) => x.slice(2))
-      .filter((f) => existsSync(join(root, f)))
+      // The index can still name a deleted file now occupied by a directory.
+      // A missing child of a directory replaced by a file is also a deletion.
+      .filter((f) => {
+        const path = join(root, f);
+        try {
+          const st = lstatSync(path);
+          if (st.isDirectory()) return false;
+          check(st.isFile());
+          return true;
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code === "ENOENT" || code === "ENOTDIR") return false;
+          throw e;
+        }
+      })
       .sort();
   const permitted = (file: string) =>
     !hidden.some(
@@ -212,7 +227,7 @@ export async function repository(
   async function change(action: string, value: string, signal: AbortSignal) {
     if (action === "commit") {
       git("add", "-A", "-f");
-      if (!git("status", "--porcelain")) return "No changes";
+      if (!git("status", "--porcelain")) return { output: "No changes" };
       git("commit", "-m", value);
     } else if (action === "branch" || action === "switch") {
       branch(value);
@@ -220,7 +235,13 @@ export async function repository(
         git("switch", "--no-guess", "-c", value);
       } else {
         if (git("status", "--porcelain"))
-          return "Commit changes before switching";
+          return {
+            refusal: "dirty-tree",
+            output: JSON.stringify({
+              ...summary(),
+              error: "Commit changes before switching",
+            }),
+          };
         git("switch", "--no-guess", value);
       }
     } else {
@@ -251,7 +272,7 @@ export async function repository(
         );
       }
     }
-    return JSON.stringify(summary());
+    return { output: JSON.stringify(summary()) };
   }
   return {
     root,
