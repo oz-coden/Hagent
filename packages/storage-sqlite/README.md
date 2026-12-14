@@ -15,3 +15,7 @@ If a fallback cannot be persisted, the open store keeps a local guard for the ru
 ## Project sessions
 
 `openStore` also returns a `ProjectStore`. Use `forTurn` as the admission hook to insert the prompt and Run atomically. Read threads, turns and unresolved operations under the same owner. Optional `prices` sets monthly and per-run limits in integer micro-USD and per-route rates per thousand tokens. `spending` reports estimated usage and holds. Unknown charges keep their reservation. These are local estimates and do not enforce a supplier-side billing cap.
+
+The same store exposes ledger.report, ledger.reconcile and ledger.adjust. Set prices.rates[].settlement to "reported" for routes that need a generation ID and reported USD charge. A submitted attempt with missing evidence stays pending. Configure services for external.take and external.finish. Inspect service reservations with services.report and services.pending. Resolve a pending ticket only from independent evidence.
+
+Use memory.add, search, update and remove with authenticated identities. Only grant sharedWriter and publicOrigin through trusted host callbacks. Treat notes and backups as sensitive. See the [service guide](https://github.com/oz-coden/Hargeness/blob/main/docs/services.md) for disclosure, deletion and recovery rules.

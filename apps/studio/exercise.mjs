@@ -4,7 +4,7 @@ import { demo } from "../development/demo.mjs";
 // Deterministic, offline exercise. Each step consumes actual Tool results.
 export const exercise = {
   id: "exercise",
-  features: demo.features,
+  features: () => ({ ...demo.features(), inputs: ["text", "reference"] }),
   async request(q, io) {
     const last = q.messages.findLastIndex((x) => x.role === "user");
     const prompt = q.messages[last].content[0].text.trim();

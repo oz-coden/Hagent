@@ -14,12 +14,16 @@ export async function studio({
   token,
   origin,
   credentials,
+  routerKey,
+  searchKey,
+  weatherKey,
+  webTransport,
   synthetic,
 }) {
   requireThat(
     typeof token === "string" &&
       /^[\w-]{32,128}$/.test(token) &&
-      token !== credentials,
+      ![credentials, routerKey, searchKey, weatherKey].includes(token),
   );
   const url = new URL(origin);
   requireThat(
@@ -93,7 +97,8 @@ export async function studio({
     if (action === "projects") data = [...hosts.values()].map((h) => h.info);
     else {
       requireThat(host, 404);
-      if (action === "snapshot") data = await host.snapshot(body);
+      if (action === "memory") data = host.memory(body);
+      else if (action === "snapshot") data = await host.snapshot(body);
       else if (action === "submit") data = await host.submit(body);
       else if (action === "cancel") data = host.cancel(body);
       else if (action === "detail" || action === "patch")
@@ -133,7 +138,17 @@ export async function studio({
     requireThat(Array.isArray(projects) && projects.length);
     for (const p of projects) {
       requireThat(!hosts.has(p.id));
-      hosts.set(p.id, await openProject(p, state, { credentials, synthetic }));
+      hosts.set(
+        p.id,
+        await openProject(p, state, {
+          credentials,
+          routerKey,
+          searchKey,
+          weatherKey,
+          webTransport,
+          synthetic,
+        }),
+      );
     }
     await new Promise((resolve, reject) => {
       server.once("error", reject);

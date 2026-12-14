@@ -86,3 +86,46 @@ const createProject: (
 const openProjectStore: (
   options: Parameters<typeof openStore>[0],
 ) => ProjectStore = openStore;
+
+import {
+  openRouter,
+  generationUsage,
+  type RouterOptions,
+} from "@hargeness/provider-openrouter";
+import { webTools, type WebOptions } from "@hargeness/tool-web";
+import type {
+  Prices,
+  ServiceLimit,
+  MemoryPolicy,
+} from "@hargeness/storage-sqlite";
+import type { Accounting, External, EffectTool } from "hargeness";
+
+const router: (options: RouterOptions) => Provider = openRouter;
+const web: (options: WebOptions) => EffectTool[] = webTools;
+const services = (
+  s: ProjectStore,
+  p: Prices,
+  l: ServiceLimit,
+  m: MemoryPolicy,
+) => {
+  const accounting: Accounting = s.accounting,
+    external: External = s.external;
+  const id: string | undefined = s.ledger.report({
+    principal: "x",
+    scope: "y",
+    audience: "self",
+  })[0]?.id;
+  return {
+    id,
+    accounting,
+    external,
+    ledger: s.ledger,
+    memory: s.memory,
+    services: s.services,
+  };
+};
+if (
+  typeof generationUsage !== "function" ||
+  web({ allowed: async () => false })[0]?.name !== "web_fetch"
+)
+  throw Error("Service exports");

@@ -1,4 +1,4 @@
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { isAbsolute, dirname } from "node:path";
 import {
@@ -8,31 +8,48 @@ import {
   realpathSync,
   constants,
 } from "node:fs";
-import type { Identity, Outcome, Evidence, Event } from "hargeness";
+import type { Identity, Outcome, Event } from "hargeness";
 import type { Store, StoredRun, RunSummary } from "@hargeness/service-runtime";
 
-function check(x: unknown): asserts x {
-  if (!x) throw Error("Store constraint");
-}
-const key = (w: Identity) => JSON.stringify([w.scope, w.principal, w.audience]);
-const month = () => new Date().toISOString().slice(0, 7);
+import { setupMemory, memory } from "./memory.js";
+import { services, setupExternal } from "./external.js";
+import { queries, check, key } from "./database.js";
+import { ledger, setupLedger } from "./ledger.js";
+import type { Context, External } from "hargeness";
+import type {
+  Memory,
+  Ledger,
+  ServiceLedger,
+  Prices,
+  MemoryPolicy,
+  ServiceLimit,
+} from "@hargeness/service-runtime";
+export type {
+  Memory,
+  Ledger,
+  ServiceLedger,
+  ServiceUsage,
+  Adjustment,
+  ChargeRecord,
+  Prices,
+  PendingService,
+  ServiceLimit,
+  MemoryPolicy,
+  MemorySource,
+  MemoryNote,
+} from "@hargeness/service-runtime";
 export type Turn = {
+  memoryRef?: string;
   thread: string;
   prompt: string;
   route: string;
   contextTurns: number;
 };
-export type Prices = {
-  monthlyMicros: number;
-  runMicros: number;
-  rates: readonly {
-    provider: string;
-    model: string;
-    inputPerK: number;
-    outputPerK: number;
-  }[];
-};
 export type ProjectStore = Store & {
+  external: External;
+  services: ServiceLedger;
+  memory: Memory;
+  ledger: Ledger;
   forTurn(who: Identity, turn: Turn): Store["admission"];
   threads(who: Identity): { id: string; title: string; count: number }[];
   turn(who: Identity, intent: string): (Turn & { run: string }) | null;
@@ -58,6 +75,9 @@ export type ProjectStore = Store & {
   }[];
 };
 export type Options = {
+  services?: readonly ServiceLimit[];
+  authorizeService?: (service: string, c: Context) => boolean;
+  memory?: MemoryPolicy;
   prices?: Prices;
   path: string;
   namespace?: string;
@@ -72,21 +92,15 @@ export function openStore({
   namespace = "",
   monthlyTokens,
   runTokens,
+  services: serviceConfig = [],
+  authorizeService,
+  memory: memoryPolicy = {},
   prices: settings,
 }: Options): ProjectStore {
+  const limits = structuredClone([...serviceConfig]);
+  owner = structuredClone(owner);
+  memoryPolicy = { ...memoryPolicy };
   const prices = structuredClone(settings);
-  if (prices) {
-    for (const n of [
-      prices.monthlyMicros,
-      prices.runMicros,
-      ...prices.rates.flatMap((r) => [r.inputPerK, r.outputPerK]),
-    ])
-      check(Number.isSafeInteger(n) && n > 0);
-    check(
-      new Set(prices.rates.map((r) => JSON.stringify([r.provider, r.model])))
-        .size === prices.rates.length,
-    );
-  }
   const identity = key(owner);
   const ownerKey = JSON.stringify([identity, namespace]);
   const access = (w: Identity) => check(key(w) === identity);
@@ -119,26 +133,14 @@ export function openStore({
       (file.mode & 0o077) === 0,
   );
   const db = new DatabaseSync(path);
-  const one = (sql: string, ...x: SQLInputValue[]) => db.prepare(sql).get(...x);
-  const all = (sql: string, ...x: SQLInputValue[]) => db.prepare(sql).all(...x);
-  const write = (sql: string, ...x: SQLInputValue[]) =>
-    check(db.prepare(sql).run(...x).changes === 1);
-  function atomic<T>(fn: () => T): T {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const x = fn();
-      db.exec("COMMIT");
-      return x;
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
-  }
+  const q = queries(db),
+    { one, all, write, atomic } = q;
   // One local writer per database. Reopening owns recovery only after the
   // previous connection has released the exclusive SQLite lock.
   function recover() {
     atomic(() => {
       db.exec(`
+ UPDATE service_calls SET state='pending' WHERE state='active';
  UPDATE costs SET held=0 WHERE id IN (SELECT id FROM attempts WHERE state='reserved');
  UPDATE runs SET status='pending',code='archive'
  WHERE status='settling' OR (status IN ('done','limited') AND answer IS NULL)
@@ -173,11 +175,16 @@ export function openStore({
       db.exec("ALTER TABLE runs ADD COLUMN acceptedMs INTEGER");
     if (!columns.includes("code"))
       db.exec("ALTER TABLE runs ADD COLUMN code TEXT");
+    if (!all("PRAGMA table_info(turns)").some((c) => c.name === "memoryRef"))
+      db.exec("ALTER TABLE turns ADD COLUMN memoryRef TEXT");
     const opColumns = all("PRAGMA table_info(ops)").map((c) => c.name);
     if (!opColumns.includes("label"))
       db.exec("ALTER TABLE ops ADD COLUMN label TEXT");
     if (!opColumns.includes("startedMs"))
       db.exec("ALTER TABLE ops ADD COLUMN startedMs INTEGER");
+    setupLedger(q, prices);
+    setupMemory(q, memoryPolicy.limit ?? 500);
+    setupExternal(q, limits);
     recover();
   } catch (e) {
     db.close();
@@ -229,95 +236,12 @@ export function openStore({
       ).map((x) => String(x.id)),
     };
   }
-  function totals(run?: string, period?: string) {
-    const row = one(
-      `SELECT COUNT(*) n,COALESCE(SUM(input),0) i,COALESCE(SUM(output),0) o,COALESCE(SUM(held),0) held,COALESCE(SUM(state='pending'),0) pending FROM attempts WHERE ${run ? "run=?" : "period=?"}`,
-      run ?? period ?? month(),
-    )!;
-    const limit = run ? runTokens : monthlyTokens;
-    const input = Number(row.i),
-      output = Number(row.o),
-      held = Number(row.held);
-    return {
-      attempts: Number(row.n),
-      input,
-      output,
-      held,
-      pending: Number(row.pending),
-      remaining: Math.max(0, limit - input - output - held),
-      limit,
-    };
-  }
-  function spending(run?: string, period?: string) {
-    check(prices);
-    const row = one(
-      `SELECT COALESCE(SUM(c.spent),0) spent,COALESCE(SUM(c.held),0) held FROM costs c JOIN attempts a USING(id) WHERE ${run ? "a.run=?" : "a.period=?"}`,
-      run ?? period ?? month(),
-    )!;
-    const limit = run ? prices.runMicros : prices.monthlyMicros,
-      spent = Number(row.spent),
-      reserved = Number(row.held);
-    check(Number.isSafeInteger(spent + reserved));
-    return {
-      spent,
-      reserved,
-      remaining: Math.max(0, limit - spent - reserved),
-      limit,
-    };
-  }
-  // Integer micro-USD, rounded up once per attempt. Rates are frozen at reservation.
-  function quote(input: number, output: number, i: number, o: number) {
-    const n = Number(
-      (BigInt(input) * BigInt(i) + BigInt(output) * BigInt(o) + 999n) / 1000n,
-    );
-    check(Number.isSafeInteger(n) && n >= 0);
-    return n;
-  }
-  function evidence(id: string, e: Evidence, final: boolean) {
-    const r = one("SELECT * FROM attempts WHERE id=?", id);
-    check(r && (r.state === "submitted" || (final && r.state === "reserved")));
-    const input = e.usage?.input ?? null,
-      output = e.usage?.output ?? null;
-    const free =
-      r.state === "reserved" ||
-      (e.charge === "none" && !!e.proof && !e.conflict);
-    for (const n of [input, output])
-      check(n === null || (Number.isSafeInteger(n) && n >= 0));
-    const known = !e.conflict && input !== null && output !== null;
-    if (prices && final) {
-      const cost = one("SELECT * FROM costs WHERE id=?", id);
-      check(cost);
-      const settled = known || free;
-      const spent =
-        known && !free
-          ? quote(
-              input,
-              output,
-              Number(cost.inputRate),
-              Number(cost.outputRate),
-            )
-          : 0;
-      write(
-        "UPDATE costs SET held=?,spent=? WHERE id=?",
-        settled ? 0 : Number(cost.held),
-        spent,
-        id,
-      );
-    }
-    const held =
-      free || known
-        ? 0
-        : Math.max(0, Number(r.reserved) - (input ?? 0) - (output ?? 0));
-    write(
-      "UPDATE attempts SET state=?,held=?,input=?,output=?,evidence=? WHERE id=?",
-      final ? (known || free ? "finished" : "pending") : "submitted",
-      held,
-      input,
-      output,
-      JSON.stringify(e),
-      id,
-    );
-  }
+  const {
+    accounting,
+    ledger: billing,
+    totals,
+    spending,
+  } = ledger(q, ownerKey, access, monthlyTokens, runTokens, prices);
   const archive: Store["archive"] = async (w, r, patch, event, signal) => {
     access(w);
     signal.throwIfAborted();
@@ -418,12 +342,13 @@ export function openStore({
           );
           if (turn)
             write(
-              "INSERT INTO turns VALUES(?,?,?,?,?)",
+              "INSERT INTO turns(run,thread,prompt,route,contextTurns,memoryRef) VALUES(?,?,?,?,?,?)",
               run,
               turn.thread,
               turn.prompt,
               turn.route,
               turn.contextTurns,
+              turn.memoryRef ?? null,
             );
         });
       },
@@ -464,6 +389,9 @@ export function openStore({
             route: String(row.route),
             prompt: String(row.prompt),
             contextTurns: Number(row.contextTurns),
+            ...((row.memoryRef && {
+              memoryRef: String(row.memoryRef),
+            }) as object),
           }
         : null;
     },
@@ -483,6 +411,7 @@ export function openStore({
         prompt: String(row.prompt),
         route: String(row.route),
         contextTurns: Number(row.contextTurns),
+        ...((row.memoryRef && { memoryRef: String(row.memoryRef) }) as object),
       }));
     },
     spending(w, run) {
@@ -645,76 +574,10 @@ export function openStore({
         recover();
       },
     },
-    accounting: {
-      async reserve(a) {
-        access(a.identity);
-        atomic(() => {
-          const period = month();
-          const units = a.inputBytes + a.maxOutput + 256 + 32 * a.messageCount;
-          check(
-            Number.isSafeInteger(units) &&
-              units > 0 &&
-              units <= totals(undefined, period).remaining &&
-              units <= totals(a.run).remaining,
-          );
-          check(
-            one(
-              "SELECT 1 FROM runs WHERE owner=? AND run=? AND status='running'",
-              ownerKey,
-              a.run,
-            ),
-          );
-          write(
-            "INSERT INTO attempts VALUES(?,?,?,?,?,'reserved',NULL,NULL,NULL)",
-            a.id,
-            a.run,
-            period,
-            units,
-            units,
-          );
-          if (prices) {
-            const rate = prices.rates.find(
-              (r) => r.provider === a.provider && r.model === a.model,
-            );
-            check(
-              rate &&
-                Number.isSafeInteger(a.maxOutput) &&
-                a.maxOutput > 0 &&
-                units >= a.maxOutput,
-            );
-            const hold = quote(
-              units - a.maxOutput,
-              a.maxOutput,
-              rate.inputPerK,
-              rate.outputPerK,
-            );
-            check(
-              hold <= spending(undefined, period).remaining &&
-                hold <= spending(a.run).remaining,
-            );
-            write(
-              "INSERT INTO costs(id,inputRate,outputRate,held) VALUES(?,?,?,?)",
-              a.id,
-              rate.inputPerK,
-              rate.outputPerK,
-              hold,
-            );
-          }
-        });
-      },
-      async submit(id) {
-        write(
-          "UPDATE attempts SET state='submitted' WHERE id=? AND state='reserved'",
-          id,
-        );
-      },
-      async observe(id, e) {
-        evidence(id, e, false);
-      },
-      async finish(id, e) {
-        atomic(() => evidence(id, e, true));
-      },
-    },
+    accounting,
+    ledger: billing,
+    memory: memory(q, owner, namespace, memoryPolicy, access),
+    ...services(q, ownerKey, access, limits, authorizeService),
     async report(w) {
       access(w);
       return totals();

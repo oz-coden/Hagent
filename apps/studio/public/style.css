@@ -356,3 +356,42 @@ dialog::backdrop {
     max-width: 39%;
   }
 }
+#notebook p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.6rem 0;
+}
+#noteText,
+#noteFilter {
+  width: 100%;
+  margin-bottom: 0.6rem;
+}
+#noteList section {
+  border-top: 1px solid var(--rule);
+  margin-top: 1rem;
+  padding: 0.4rem 0;
+}
+#noteList button {
+  margin: 0.2rem 0.4rem 0.2rem 0;
+}
+#noteError {
+  color: #893114;
+}
+#attachment {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 0.4rem;
+}
+@media (max-width: 720px) {
+  #branch {
+    max-width: 24%;
+  }
+  header button {
+    padding: 0.35rem;
+    font-size: 0.78rem;
+  }
+  #connection {
+    font-size: 0.75rem;
+  }
+}

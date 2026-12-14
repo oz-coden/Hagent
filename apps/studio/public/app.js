@@ -51,7 +51,7 @@ el("usage").onclick = () => {
   show(
     "プロジェクトの利用状況",
     [
-      "今月の設定単価による見積もり（UTC）",
+      "モデル利用額（UTC・見積と報告額の合計）",
       "使用 " + money(m.spent) + "　予約 " + money(m.reserved),
       "残り " + money(m.remaining) + " / " + money(m.limit),
       "1依頼の上限 " + money(project.runMicros),
@@ -67,6 +67,24 @@ el("usage").onclick = () => {
           " / 出力 " +
           money(x.outputPerK) +
           "（千トークンあたり）",
+      ),
+      ...data.services.map(
+        (s) =>
+          s.service +
+          "　" +
+          s.calls +
+          " / " +
+          s.month +
+          " 件　実測 " +
+          s.units +
+          " 単位　" +
+          money(s.spent) +
+          " ＋ 予約 " +
+          money(s.reserved) +
+          " / " +
+          money(s.limit) +
+          "　要照合 " +
+          s.pending,
       ),
       "デモの金額は仮想値です。外部サービスの請求額は別途確認してください。",
       "",
@@ -91,7 +109,12 @@ function policy() {
   el("policy").textContent =
     (m.api === "demo"
       ? "合成デモ · 仮想料金"
-      : "従量課金 · 履歴・ソース・実行出力を OpenAI に送信") +
+      : "従量課金 · 履歴・ソース・実行出力の送信先 " +
+        [m, ...m.fallback.map((id) => project.models.find((x) => x.id === id))]
+          .map((x) => (x.api === "openrouter" ? "OpenRouter" : "OpenAI"))
+          .join(" → ")) +
+    (m.fallback.length ? " · 自動切替 " + m.fallback.join(" → ") : "") +
+    (project.web.length ? " · 外部通信 " + project.web.join(", ") : "") +
     (project.commands.some((x) => x.network === "bridge")
       ? " · 外部通信あり"
       : "") +
@@ -132,6 +155,21 @@ function article(row) {
         [
           "Run " + item.run,
           "履歴指定 " + row.contextTurns + " 往復",
+          ...item.charges.map((x) =>
+            [
+              x.provider,
+              x.model,
+              x.actualModel,
+              x.supplier,
+              x.state,
+              x.method,
+              (x.input ?? "?") + " / " + (x.output ?? "?") + " tokens",
+              money(x.spent),
+              "予約 " + money(x.reserved),
+            ]
+              .filter(Boolean)
+              .join("　"),
+          ),
           ...item.operationDetails.map((x) =>
             [
               x.state === "started" && item.status === "running"
@@ -255,6 +293,7 @@ async function refresh() {
   }
 }
 function select(id) {
+  attach(null);
   thread = id;
   sessionStorage.setItem("thread-" + project.id, id);
   el("prompt").value = "";
@@ -351,6 +390,7 @@ el("compose").onsubmit = async (e) => {
     prompt,
     route: el("route").value,
     contextTurns: Number(el("context").value),
+    ...(attached && { memoryRef: attached.id + "@" + attached.version }),
   };
   if (pending?.key !== JSON.stringify(payload))
     pending = { key: JSON.stringify(payload), intent: crypto.randomUUID() };
@@ -358,6 +398,8 @@ el("compose").onsubmit = async (e) => {
   try {
     await api("submit", { ...payload, intent });
     pending = null;
+    if (thread === payload.thread && project.id === payload.project)
+      attach(null);
     if (thread === payload.thread && el("prompt").value === prompt)
       el("prompt").value = "";
     last = "";
@@ -367,4 +409,92 @@ el("compose").onsubmit = async (e) => {
     sending = false;
     await refresh();
   }
+};
+
+let attached = null,
+  editing = null,
+  lookup = 0;
+function attach(note) {
+  attached = note;
+  el("attachment").hidden = !note;
+  el("attachment").textContent = note
+    ? "次の依頼に添付　" + note.text.slice(0, 48) + "　× 解除"
+    : "";
+}
+el("attachment").onclick = () => attach(null);
+function editNote(note) {
+  editing = note;
+  el("noteText").value = note?.text ?? "";
+  el("noteSave").textContent = note ? "更新" : "追加";
+  el("noteReset").hidden = !note;
+}
+async function notebook(op = "list", item = null) {
+  const current = ++lookup;
+  const query = el("noteFilter").value;
+  el("noteError").textContent = "";
+  try {
+    const rows = await api("memory", {
+      op,
+      query,
+      id: item?.id,
+      version: item?.version,
+      ...(["add", "update"].includes(op) && { text: el("noteText").value }),
+    });
+    if (current !== lookup) return;
+    if (op !== "list") {
+      if (attached && attached.id === item?.id) attach(null);
+      editNote(null);
+    }
+    el("noteList").replaceChildren(
+      ...rows.map((x) => {
+        const card = node("section", "");
+        card.append(
+          node("p", x.text),
+          button("次の依頼に添付", () => {
+            attach(x);
+            el("notebook").close();
+          }),
+          button("編集", () => {
+            editNote(x);
+            el("noteText").focus();
+          }),
+          button("削除", async () => {
+            if (confirm("この記憶を削除しますか？"))
+              await notebook("remove", x);
+          }),
+        );
+        return card;
+      }),
+    );
+    if (!rows.length)
+      el("noteList").append(node("p", "該当する記憶はありません"));
+  } catch (e) {
+    if (current === lookup) el("noteError").textContent = e.message;
+  }
+}
+el("notes").onclick = () => {
+  el("noteFilter").value = "";
+  editNote(null);
+  el("noteList").replaceChildren();
+  el("notebook").showModal();
+  void notebook();
+};
+el("noteFilter").oninput = () => void notebook();
+el("noteEditor").onsubmit = async (e) => {
+  e.preventDefault();
+  el("noteSave").disabled = true;
+  try {
+    el("noteFilter").value = "";
+    await notebook(editing ? "update" : "add", editing);
+  } finally {
+    el("noteSave").disabled = false;
+  }
+};
+el("noteReset").onclick = () => editNote(null);
+el("closeNotes").onclick = () => el("notebook").close();
+el("notebook").onclose = () => {
+  lookup++;
+  editNote(null);
+  el("noteList").replaceChildren();
+  el("noteFilter").value = "";
 };

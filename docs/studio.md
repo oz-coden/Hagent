@@ -69,9 +69,9 @@ npm run studio
 
 ### モデルと予算
 
-`models` に一意なID、API（demo、chat、responses）、モデル名、入力・出力単価を登録します。同じAPI・モデルの重複はできません。OpenAIを使用するプロジェクトには `exportToOpenAI: true` を明示し、サーバーの環境に `OPENAI_API_KEY` を用意します。対応モデルは [Provider](../packages/provider-openai/src/index.ts) を参照してください。ログインキーとAPIキーは分けます。実際に送信すると従量課金され得ます。依頼、過去の会話、ファイル、実行出力が送信対象になります。
+`models` に一意なID、API（demo、chat、responses、openrouter）、モデル名、入力・出力単価を登録します。OpenRouterでは同じモデルに異なる経路IDを付けられます。OpenRouter、切替先、外部通信、会計照合と記憶の設定は[サービスの利用手順](services.md)を参照してください。OpenAIを使用するプロジェクトには `exportToOpenAI: true` を明示し、サーバーの環境に `OPENAI_API_KEY` を用意します。対応モデルは [Provider](../packages/provider-openai/src/index.ts) を参照してください。ログインキーとAPIキーは分けます。実際に送信すると従量課金され得ます。依頼、過去の会話、ファイル、実行出力が送信対象になります。
 
-単価 `inputPerK` と `outputPerK` は千トークンあたりのマイクロ米ドル、`monthlyMicros` と `runMicros` は月・依頼の上限です。すべて正の整数で指定します。1米ドルは1,000,000マイクロ米ドルです。設定例はデモ専用の仮想値です。実運用では契約先の料金を確認してください。トークン上限 `monthlyTokens` と `runTokens` も同時に適用します。「使用量」でプロジェクト別のUTC月間の消費、予約、残枠、照合待ちを確認できます。[見積もりと復旧の仕様](studio-design.md) も参照してください。
+単価 `inputPerK` と `outputPerK` は千トークンあたりのマイクロ米ドル、`monthlyMicros` と `runMicros` は月・依頼の上限です。金額は0以上の整数、トークン上限は正の整数で指定します。1米ドルは1,000,000マイクロ米ドルです。設定例はデモ専用の仮想値です。実運用では契約先の料金を確認してください。トークン上限 `monthlyTokens` と `runTokens` も同時に適用します。「使用量」でプロジェクト別のUTC月間の消費、予約、残枠、照合待ちを確認できます。[見積もりと復旧の仕様](studio-design.md) も参照してください。
 
 ## 常駐・停止・復旧
 

@@ -16,6 +16,9 @@ async function main() {
     state: env.HARGENESS_STATE,
     token: env.HARGENESS_SESSION,
     credentials: env.OPENAI_API_KEY,
+    routerKey: env.OPENROUTER_API_KEY,
+    searchKey: env.TAVILY_API_KEY,
+    weatherKey: env.OPENWEATHER_API_KEY,
     origin,
   });
   console.log("Studio", origin, projects.map((p) => p.id).join(", "));

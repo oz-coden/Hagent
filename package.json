@@ -16,7 +16,7 @@
     "pack:check": "node scripts/pack.mjs && node scripts/consumer.mjs",
     "web": "node apps/local/main.mjs web",
     "cli": "node apps/local/main.mjs cli",
-    "test:browser": "node tests/browser.mjs && node tests/studio-browser.mjs",
+    "test:browser": "node tests/browser.mjs && node tests/studio-browser.mjs && node tests/notes-browser.mjs",
     "consumer": "node scripts/consumer.mjs",
     "develop": "node apps/development/main.mjs",
     "studio": "node apps/studio/main.mjs"

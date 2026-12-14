@@ -6,6 +6,8 @@ Node.js のアプリにエージェントを組み込むための TypeScript ラ
 
 日常の開発には [Studio の導入手順](docs/studio.md) に沿って `npm run studio` を使います。専用の Git 作業コピー、依存関係、ビルド出力を次の依頼に引き継ぎます。会話の再接続、モデル選択、金額とトークンの予算管理に対応します。[設計とロードマップ](docs/studio-design.md) を参照してください。
 
+[モデル経路・会計・記憶・Webの設定](docs/services.md) では、Studioと外部アプリで共通のサービスを使う方法を説明します。
+
 [Ubuntuでの導入・操作手順](docs/ubuntu.md) に沿って `npm run develop` を使うと、依頼単位のコピーでソースを調査・編集し、登録されたビルドやテストを実行できます。ブラウザから変更内容と実行結果を確認し、Gitパッチを保存できます。永続記録にはSQLite、コマンドの隔離にはDockerを使います。合成Providerによる演習にはAPIキーが不要です。
 
 ## プレビューを試す
@@ -59,10 +61,12 @@ Chat Completions は `HARGENESS_PROVIDER=chat`、ローカルに戻す場合は 
 | --- | --- |
 | [hargeness](packages/core) | 実行枠、期限、Tool 検査、認可、使用量 |
 | [@hargeness/provider-openai](packages/provider-openai) | Responses、Chat Completions |
+| [@hargeness/provider-openrouter](packages/provider-openrouter) | OpenRouterの経路制約、Tool継続、使用量照会 |
+| [@hargeness/tool-web](packages/tool-web) | Web検索、HTTPSページ取得、現在の天気 |
 | [@hargeness/interface-web](packages/interface-web) | ループバックの Web プレビューと開発画面 |
 | [@hargeness/interface-cli](packages/interface-cli) | 単発・対話実行と割り込み |
-| [@hargeness/service-runtime](packages/service-runtime) | 開発依頼の受付と結果の保存 |
-| [@hargeness/storage-sqlite](packages/storage-sqlite) | 永続Journal、使用量とトークン予算 |
+| [@hargeness/service-runtime](packages/service-runtime) | 開発依頼の受付、結果保存、サービスの公開契約 |
+| [@hargeness/storage-sqlite](packages/storage-sqlite) | 永続Journal、会計・予算、外部利用枠、長期記憶 |
 | [@hargeness/tool-workspace](packages/tool-workspace) | 作業コピー、登録コマンド、Git差分 |
 
 [設計と開発手順](docs/development.md) · [検証とレビューの観点](docs/validation.md) · [最小の外部利用例](tests/consumer.ts)

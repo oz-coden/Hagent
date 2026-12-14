@@ -4,6 +4,7 @@ import {
   type Admission,
   type Definition,
   type Event,
+  type External,
   type FinalRecord,
   type Handle,
   type Identity,
@@ -42,6 +43,7 @@ export type Store = {
   journal: Journal;
   records: RecordSink;
   accounting: Accounting;
+  external?: External;
   lookup(who: Identity, intent: string): Promise<StoredRun | null>;
   recent(who: Identity): Promise<RunSummary[]>;
   patch(who: Identity, run: string): Promise<string>;
@@ -86,6 +88,7 @@ export function developmentAgent(
       },
     },
     accounting: store.accounting,
+    ...(store.external && { external: store.external }),
   });
   if (
     core.issues.length ||
@@ -114,3 +117,5 @@ export function developmentAgent(
     close: core.close,
   };
 }
+
+export type * from "./ports.js";

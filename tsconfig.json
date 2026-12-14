@@ -21,6 +21,12 @@
     },
     {
       "path": "packages/tool-workspace"
+    },
+    {
+      "path": "packages/provider-openrouter"
+    },
+    {
+      "path": "packages/tool-web"
     }
   ]
 }

@@ -37,6 +37,7 @@
       <main>
         <header>
           <span id="branch"></span><span id="connection" role="status"></span
+          ><button class="ghost" id="notes">記憶</button
           ><button class="ghost" id="usage">使用量</button>
         </header>
         <div id="notice" role="alert" hidden></div>
@@ -46,6 +47,7 @@
         </div>
         <div id="dock">
           <button id="resume" hidden></button>
+          <button id="attachment" class="ghost" hidden></button>
           <form id="compose">
             <textarea
               id="prompt"
@@ -75,6 +77,37 @@
         </div>
       </main>
     </div>
+    <dialog id="notebook" aria-labelledby="noteTitle">
+      <div class="bar">
+        <strong id="noteTitle">プロジェクトの記憶</strong
+        ><button id="closeNotes" class="ghost">閉じる</button>
+      </div>
+      <p>
+        選んだ1件だけを次の依頼と一緒にモデルに送ります。訂正や削除をしても、過去の回答と作業結果は残ります。
+      </p>
+      <input
+        type="search"
+        id="noteFilter"
+        aria-label="記憶を検索"
+        placeholder="記憶を検索"
+        maxlength="4000"
+      />
+      <p id="noteError" role="alert"></p>
+      <form id="noteEditor">
+        <textarea
+          id="noteText"
+          required
+          maxlength="4000"
+          aria-label="記憶の本文"
+          placeholder="このプロジェクトで覚えておくこと"
+        ></textarea>
+        <button id="noteSave">追加</button>
+        <button id="noteReset" class="ghost" type="button" hidden>
+          編集をやめる
+        </button>
+      </form>
+      <div id="noteList"></div>
+    </dialog>
     <dialog id="panel">
       <div class="bar">
         <strong id="title"></strong

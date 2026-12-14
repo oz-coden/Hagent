@@ -227,7 +227,7 @@ export function createRuntime(options: Options = {}): Runtime {
       const meta = Object.freeze({
         ...who,
         intent,
-        budgetGroup: r.budgetGroup ?? who.scope,
+        budgetGroup: r.budgetGroup ?? id,
       });
       const { records, admission } = resources;
       const emit = async (type: Event["type"], status?: Event["status"]) => {
