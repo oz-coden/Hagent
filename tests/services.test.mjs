@@ -61,8 +61,16 @@ async function setup(t, options = {}) {
   }
   return {
     db,
-    async restart() {
+    async restart(legacySql) {
       await db.close();
+      if (legacySql) {
+        const old = new DatabaseSync(o.path);
+        try {
+          old.exec(legacySql);
+        } finally {
+          old.close();
+        }
+      }
       return (db = openStore(o));
     },
   };
@@ -387,6 +395,122 @@ test("upgrade retains pre-ledger costs and outstanding submissions without repla
   assert.equal(db.spending(owner).spent, 167);
   assert.equal(db.spending(owner).reserved, 0);
   assert.equal(db.ledger.report(owner, { pending: true }).length, 0);
+});
+
+// The old adjust operation marked every adjusted attempt finished, including
+// releases. Recreate just that transition with the store closed.
+const legacyAdjust = `UPDATE attempts SET state='finished'
+  WHERE id IN (SELECT id FROM adjustments)`;
+
+for (const missing of ["input", "output"]) {
+  test(`upgrade restores missing ${missing} below, at and above the reservation`, async (t) => {
+    t.mock.timers.enable({
+      apis: ["Date"],
+      now: Date.parse("2026-12-31T23:59:59Z"),
+    });
+    const { db, restart } = await setup(t);
+    const ids = ["a", "b", "c"];
+    const known = missing === "input" ? "output" : "input";
+    const receipts = ids.map((id, i) => {
+      const e = receipt(id, "0.000042");
+      e.usage[known] = 487 + i;
+      return e;
+    });
+    for (const [i, id] of ids.entries()) {
+      const partial = structuredClone(receipts[i]);
+      partial.usage[missing] = null;
+      partial.usage.cost = null;
+      await charge(db, id, partial);
+      db.ledger.adjust(owner, id, "first-" + id, "initial", 90);
+      db.ledger.adjust(owner, id, "last-" + id, "invoice", 99);
+    }
+    const rows = (d) => d.ledger.report(owner, { pending: true });
+    const before = rows(db);
+    assert.deepEqual(
+      before.map((r) => r.tokenHold),
+      [0, 0, 1],
+    );
+    assert.equal(db.spending(owner).spent, 297);
+    t.mock.timers.tick(2000);
+    const migrated = await restart(legacyAdjust);
+    assert.deepEqual(rows(migrated), before);
+    const next = await restart();
+    assert.deepEqual(rows(next), before);
+    for (const [i, id] of ids.entries())
+      next.ledger.reconcile(owner, id, receipts[i]);
+    const settled = next.ledger.report(owner);
+    assert.deepEqual(rows(next), []);
+    for (const [i, r] of settled.entries()) {
+      assert.deepEqual(
+        [r.state, r.usageState, r.moneyState, r.spent, r.settled, r.tokenHold],
+        ["finished", "measured", "adjusted", 99, "2026-12", 0],
+      );
+      assert.deepEqual(r.adjustments, before[i].adjustments);
+      assert.equal(r[known], before[i][known]);
+      assert.equal(r[missing], receipts[ids.indexOf(r.id)].usage[missing]);
+    }
+    const reopened = await restart();
+    for (const [i, id] of ids.entries())
+      reopened.ledger.reconcile(owner, id, receipts[i]);
+    assert.deepEqual(reopened.ledger.report(owner), settled);
+    assert.equal(reopened.spending(owner).spent, 0);
+    assert.deepEqual((await restart()).ledger.report(owner), settled);
+  });
+}
+
+test("upgrade leaves measured, linked, unsent and non-billable attempts out of pending", async (t) => {
+  const { db, restart } = await setup(t);
+  await charge(db, "a", receipt("g", "0.000042"));
+  await charge(db, "b", receipt("g", "0.000042"));
+  db.ledger.adjust(owner, "a", "invoice", "corrected", 99);
+  await db.accounting.reserve(a("c"));
+  await db.accounting.finish("c", { charge: "none" });
+  await charge(db, "d", { generation: "free", charge: "possible" });
+  db.ledger.reconcile(owner, "d", {
+    generation: "free",
+    charge: "none",
+    proof: "void",
+  });
+  for (const id of ["c", "d"])
+    db.ledger.adjust(owner, id, "void-" + id, "verified", 0);
+  const migrated = await restart(legacyAdjust);
+  const rows = migrated.ledger.report(owner);
+  assert.deepEqual(migrated.ledger.report(owner, { pending: true }), []);
+  assert.equal(rows.find((r) => r.id === "b").linked, "a");
+  assert.equal(migrated.spending(owner).spent, 99);
+  assert.deepEqual((await restart()).ledger.report(owner), rows);
+});
+
+test("upgrade distinguishes partial and interrupted usage from releases without a generation", async (t) => {
+  const { db, restart } = await setup(t);
+  const usage = {
+    input: 489,
+    output: null,
+    cached: null,
+    reasoning: null,
+    cost: null,
+  };
+  await charge(db, "a", { charge: "reported", usage });
+  await db.accounting.reserve(a("b"));
+  await db.accounting.submit("b");
+  await db.accounting.reserve(a("c"));
+  await charge(db, "d", { charge: "none", proof: "offline", usage });
+  const recovered = await restart();
+  for (const id of ["a", "b", "c", "d"])
+    recovered.ledger.adjust(owner, id, "op-" + id, "verified", 0);
+  const migrated = await restart(legacyAdjust);
+  assert.deepEqual(
+    migrated.ledger
+      .report(owner, { pending: true })
+      .map((r) => [r.id, r.tokenHold, r.generation]),
+    [
+      ["b", 488, null],
+      ["a", 0, null],
+    ],
+  );
+  assert.throws(() =>
+    migrated.ledger.reconcile(owner, "a", receipt("unknown", "0")),
+  );
 });
 
 test("non-billable usage counts tokens and inconsistent counters keep the remaining hold", async (t) => {

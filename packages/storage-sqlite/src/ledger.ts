@@ -49,8 +49,19 @@ export function setupLedger({ db }: Queries, prices?: Prices) {
    AND json_type(evidence,'$.generation')='text' AND length(trim(json_extract(evidence,'$.generation'))) BETWEEN 1 AND 512
  );
  CREATE INDEX IF NOT EXISTS adjustments_by_id ON adjustments(id);
- UPDATE attempts SET state='pending' WHERE state='finished' AND held>0 AND EXISTS
-   (SELECT 1 FROM adjustments WHERE adjustments.id=attempts.id);
+ -- Older adjustments also marked releases finished. Require evidence of an
+ -- outstanding submission, but a partial count can consume the entire hold.
+ UPDATE attempts AS a SET state='pending'
+ WHERE a.state='finished' AND a.id IN (SELECT id FROM adjustments)
+   AND (a.input IS NULL OR a.output IS NULL OR json_extract(a.evidence,'$.conflict') IS NOT NULL)
+   AND NOT EXISTS (SELECT 1 FROM confirmations WHERE id=a.id)
+   AND EXISTS (
+     SELECT 1 FROM billing b WHERE b.id=a.id AND b.linked IS NULL
+       AND (a.held>0 OR (
+         (b.generation IS NOT NULL OR a.input IS NOT NULL OR a.output IS NOT NULL)
+         AND json_extract(a.evidence,'$.charge') IN ('possible','reported')
+       ))
+   );
  `);
 }
 function quote(
