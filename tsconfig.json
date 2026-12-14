@@ -5,22 +5,25 @@
       "path": "packages/core"
     },
     {
+      "path": "packages/provider-http"
+    },
+    {
       "path": "packages/provider-openai"
     },
     {
-      "path": "packages/interface-web"
+      "path": "packages/provider-openrouter"
+    },
+    {
+      "path": "packages/provider-gemini"
     },
     {
       "path": "packages/interface-cli"
     },
     {
-      "path": "packages/service-runtime"
+      "path": "packages/tool-shell"
     },
     {
-      "path": "packages/storage-sqlite"
-    },
-    {
-      "path": "packages/tool-workspace"
+      "path": "packages/skills"
     }
   ]
 }

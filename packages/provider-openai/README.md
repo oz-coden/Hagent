@@ -1,9 +1,21 @@
 # @hargeness/provider-openai
 
-Pass `openAI({ apiKey, api: 'responses' })` or `openAI({ apiKey, api: 'chat' })` to `createAgent({ provider, model: 'gpt-4.1', retention: ['no-store'] })`. Keep credentials on the server. Model requests can incur charges.
+Responses API と Chat Completions に対応する Provider です。下の例は外部へ依頼を送信し、料金が発生する場合があります。
 
-Text and quoted references are supported. The adapter requests `store: false`. This does not establish zero data retention. Tools use local function calls, with closed JSON Schema validation in Core. Providing `onText` enables streaming. Treat deltas as tentative. Use the final result for history.
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm 公開後の導入コマンドは `npm install @hargeness/provider-openai @hargeness/core` です。
 
-Direct calls to `Provider.request` require a nonempty `ModelInput.run`. Use a distinct ID for each run and keep it stable through tool calls. The adapter accepts text and references only. Failed Responses events retain available generation and usage evidence.
+```js
+import { run } from "@hargeness/core";
+import { openaiResponses } from "@hargeness/provider-openai";
 
-See the [function calling guide](https://developers.openai.com/api/docs/guides/function-calling/) and [reasoning guide](https://developers.openai.com/api/docs/guides/reasoning/).
+const apiKey = process.env.OPENAI_API_KEY;
+const provider = openaiResponses({ apiKey });
+const result = await run("こんにちは", { provider, model: process.env.MODEL, maxTurns: 1 });
+console.log(result.status, result.text);
+```
+
+同じパッケージの `openai({ apiKey })` で Chat Completions を選べます。どちらにも独自の `fetch` を渡せます。
+
+Responses は `store: false` で動作します。会話を続けるときは、暗号化された推論項目などを含む `result.messages` をそのまま `history` に渡します。
+
+[公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)

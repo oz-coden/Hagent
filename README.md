@@ -1,72 +1,129 @@
 # Hargeness
 
-Node.js のアプリにエージェントを組み込むための TypeScript ランタイム。モデル通信、操作、利用者との入出力をそれぞれ独立に選べます。最初のプレビューでは、ブラウザまたは端末からテキストと純粋な計算を扱います。
+TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI、ホストでのコマンド実行、Agent Skills を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
 
-## ブラウザから開発する
+[製品仕様・設計・ロードマップ](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
 
-日常の開発には [Studio の導入手順](docs/studio.md) に沿って `npm run studio` を使います。専用の Git 作業コピー、依存関係、ビルド出力を次の依頼に引き継ぎます。会話の再接続、モデル選択、金額とトークンの予算管理に対応します。[設計とロードマップ](docs/studio-design.md) を参照してください。
+## 通信なしで試す
 
-[Ubuntuでの導入・操作手順](docs/ubuntu.md) に沿って `npm run develop` を使うと、依頼単位のコピーでソースを調査・編集し、登録されたビルドやテストを実行できます。ブラウザから変更内容と実行結果を確認し、Gitパッチを保存できます。永続記録にはSQLite、コマンドの隔離にはDockerを使います。合成Providerによる演習にはAPIキーが不要です。
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を使います。npm 公開前のため、リポジトリのルートでビルドします。
 
-## プレビューを試す
-
-Node.js 24.24.0 以降の 24 系または 26.15.0 以降の 26 系と npm を使用します。リポジトリのルートで実行してください。npm 公開前のためソースからビルドします。
-
-```bash
+```sh
 npm ci --ignore-scripts
 npm run build
-npm run cli -- /square 12
+node examples/direct.mjs
+npm run cli -- --help
 ```
 
-初期設定ではネットワーク通信を行わないデモ用 Provider が動き、計算結果は 144 です。通常の文章はそのまま返します。対話モードは `npm run cli`、終了は `/quit`、割り込みは Ctrl+C です。
+[直接実行の例](examples/direct.mjs) は自作 Provider と Tool を Core に渡して `HELLO` を返します。実際にファイルを編集する合成通信のデモは、Ubuntu で `node --test tests/host.test.mjs` を実行してください。ローカルの模擬サーバーが Skill の読み込みとコマンドの実行を要求し、一時ディレクトリ内に関数を作ってテストします。API キーは不要です。
 
-### ブラウザで使う
+## CLI で開発を依頼する
 
-パスワードマネージャーなどで起動ごとに新しいランダムなキーを用意します。半角英数字、ハイフン、アンダースコアで 32〜128 文字です。API 鍵とは必ず別の値にしてください。
+**外部 API は課金される場合があります。** 依頼、履歴、システム指示、Tool 定義、読み込んだ資料やコマンド出力が選択したサービスに送られます。モデルは利用アカウントでストリーミングと関数呼び出しに対応するものを指定してください。
 
-```bash
-read -rs -p 'Session key: ' HARGENESS_SESSION && echo
-export HARGENESS_SESSION
-npm run web
-```
+| `--provider` | 鍵の環境変数 | 接続先とモデル指定 |
+| --- | --- | --- |
+| `openai` | `OPENAI_API_KEY` | [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/)、モデル ID |
+| `openai-responses` | `OPENAI_API_KEY` | [Responses](https://developers.openai.com/api/docs/guides/streaming-responses)、モデル ID |
+| `openrouter` | `OPENROUTER_API_KEY` | [Chat Completions](https://openrouter.ai/docs/api_reference/streaming)、提供元を含むモデル ID |
+| `gemini` | `GEMINI_API_KEY` | [streamGenerateContent](https://ai.google.dev/api/generate-content)、モデル ID |
 
-[ローカル画面](http://127.0.0.1:8787) で同じキーを入力します。別端末からは Ubuntu ホストへ `ssh -N -L 8787:127.0.0.1:8787 user@host` で転送し、ブラウザでは同じ URL を使います。ポートはサーバーの `PORT` で変更できます。
-
-- `/square 12` で計算、`/wait` で10秒待つ間に「中止」を試せます。
-- 閲覧できる直近6往復までを次の依頼に含めます。過去の依頼に対する閲覧権を確認できなければ、会話の履歴を破棄します。画面の再読み込みで表示は消えますが、同じキーの会話はサーバーのメモリに残ります。別の会話を始めるには新しいキーで再起動してください。
-- 接続は起動から1時間で終了します。20秒間の生存通知途絶で実行中の依頼を取り消します。背面タブの休止にも注意してください。
-- ファイル操作、シェル、永続保存を提供しません。公開ネットワーク向けのサーバーではありません。
-
-### OpenAI を明示的に選ぶ
-
-**従量課金が発生し得ます。** 本文、直近の会話、計算結果を OpenAI に送ります。外部に送れない情報を含めないでください。鍵はホストの環境だけに設定します。
+Bash で OpenAI を使う場合の例です。下の例の `--provider openai` を `--provider openai-responses` に変更すると、同じ鍵で Responses API を利用できます。最初の依頼ではホストを操作できません。
 
 ```bash
-read -rs -p 'API key: ' OPENAI_API_KEY && echo
+read -rsp 'API key: ' OPENAI_API_KEY && echo
 export OPENAI_API_KEY
-export OPENAI_MODEL=gpt-4.1
-export HARGENESS_PROVIDER=responses
-npm run web
+read -rp 'Model ID: ' MODEL
+npm run cli -- --provider openai --model "$MODEL" 'Node.jsで境界値テストを書く例を示して'
 ```
 
-Chat Completions は `HARGENESS_PROVIDER=chat`、ローカルに戻す場合は `HARGENESS_PROVIDER=demo` を指定します。CLI でも同じ設定を利用できます。終了後は `unset OPENAI_API_KEY OPENAI_MODEL HARGENESS_PROVIDER HARGENESS_SESSION` でシェルから設定を外せます。
+**`--shell` は任意のコマンドを確認なしで実行する権限です。** 信頼できる専用 VM と実行ユーザーで使ってください。`--cwd` は開始位置で、アクセス範囲を制限しません。実行ユーザーが読み書きできる他のファイルやネットワークも対象になり得ます。次の例では、作業対象のパスを入力してから実行します。
 
-ローカルアプリは1依頼あたり最大4試行、各試行の出力上限は2,048トークンです。金額上限や請求管理はありません。使用量の欠測は「—」または「?」です。中止前に送信したリクエストの課金を取り消すことはできません。
+```bash
+read -rp 'Project directory: ' PROJECT
+npm run cli -- --provider openai --model "$MODEL" \
+  --shell --cwd "$PROJECT" --max-turns 12 --timeout-ms 300000 \
+  --skills examples/skills --skill review-tests \
+  '既存テストを調べ、足りない境界値テストを追加して実行し、差分と結果を報告して'
+unset OPENAI_API_KEY
+```
 
-## 開発者向け
+- 1 回の起動で 1 件を処理します。モデル本文は標準出力、Tool 名とエラーは標準エラーに出ます。終了コードは完了 0、失敗 1、回数上限 2、取消・期限切れ 130 です。Ctrl+C で取り消せます。完了はモデルが回答を返したことを示します。作業結果は差分とテストで確認してください。
+- `--system` でシステム指示を置換できます。モデル要求は既定 20 回、Tool 実行は 30 回で、`--max-turns` と `--max-calls` で変更できます。最終ターンの Tool も実行され得ます。Run 全体の `--timeout-ms` は既定 0（無期限）です。
+- Shell は POSIX 用です。各コマンドは独立した `/bin/sh -c` で、対話入力はありません。ファイル変更は残ります。終了コード、シグナル、タイムアウト、標準出力・標準エラー、切り詰めの有無を JSON で返します。`--shell-timeout-ms` は既定 120000（0 で無期限）、`--max-bytes` は各出力 65536 バイトです。取消時はプロセスグループを停止します。離脱した子プロセスや外部ジョブには及びません。CLI 例は上記 3 種の鍵を子の環境変数から除きますが、ホストの秘密を隔離する機能はありません。
+- [Agent Skills](https://agentskills.io/specification) は `--skills DIR` 直下の `名前/SKILL.md` を検出します。`--skill 名前` は繰り返し可能で、指定時は選択したディレクトリだけを検査し、省略時は全件を検査します。指定した名前が見つからない場合や対象のメタデータが不正な場合は停止します。最初は名前と説明を渡し、モデルが `read_skill` で本文や相対パスの資料を要求します。選択したディレクトリ内の読み取り可能なファイルは参照対象です。信頼できる資料だけを置いてください。`allowed-tools` は権限を付与しません。
 
-| パッケージ | 役割 |
+## ライブラリから使う
+
+以下はビルド済みのワークスペースで動く ESM の例です。CLI に依存せず、Tool の採否や実行前の許可をアプリで決められます。
+
+```js
+import { run } from "@hargeness/core";
+import { gemini } from "@hargeness/provider-gemini";
+import { discoverSkills, skillTool } from "@hargeness/skills";
+
+const skills = await discoverSkills("examples/skills");
+const result = await run("レビューで確認する観点を教えて", {
+  provider: gemini({ apiKey: process.env.GEMINI_API_KEY }),
+  model: process.env.MODEL,
+  tools: [skillTool(skills)],
+  authorize: (call) => call.name === "read_skill",
+  maxTurns: 5,
+  maxCalls: 4,
+  signal: AbortSignal.timeout(60000),
+});
+if (result.status === "completed") console.log(result.text);
+else console.error(result.status, result.error?.message);
+```
+
+同じ設定の次の依頼に `history: result.messages` を渡すと会話を継続できます。中断した一連の Tool 呼び出しは履歴に含まれない場合があります。副作用は個別に確認してください。Core の回数上限は未指定時に無制限です。`onEvent` は同期の観測用で、例外を投げない関数を使います。`usage` はモデル要求ごとの最終報告値で、未報告は `undefined` です。原価は推定しません。
+
+| パッケージ | 公開機能 |
 | --- | --- |
-| [hargeness](packages/core) | 実行枠、期限、Tool 検査、認可、使用量 |
-| [@hargeness/provider-openai](packages/provider-openai) | Responses、Chat Completions |
-| [@hargeness/interface-web](packages/interface-web) | ループバックの Web プレビューと開発画面 |
-| [@hargeness/interface-cli](packages/interface-cli) | 単発・対話実行と割り込み |
-| [@hargeness/service-runtime](packages/service-runtime) | 開発依頼の受付と結果の保存 |
-| [@hargeness/storage-sqlite](packages/storage-sqlite) | 永続Journal、使用量とトークン予算 |
-| [@hargeness/tool-workspace](packages/tool-workspace) | 作業コピー、登録コマンド、Git差分 |
+| `@hargeness/core` | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
+| `@hargeness/provider-openai`、`@hargeness/provider-openrouter`、`@hargeness/provider-gemini` | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 `@hargeness/provider-http` は依存として導入されます。 |
+| `@hargeness/interface-cli` | `cli(prompt, options, terminal?)`。任意の Provider を使い、出力先を差し替えられます。 |
+| `@hargeness/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
+| `@hargeness/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
 
-[設計と開発手順](docs/development.md) · [検証とレビューの観点](docs/validation.md) · [最小の外部利用例](tests/consumer.ts)
+Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
-## ライセンス
+HTTP エラーには接続先のホスト名、ステータス、分類、取得できた場合は `x-request-id` を含めます。エラー本文は表示しません。
 
-Hargeness は [MIT License](LICENSE) で提供します。各 npm パッケージに同じライセンス全文を収録しています。第三者の依存パッケージにはそれぞれのライセンスが適用されます。
+### OpenAI の API を選ぶ
+
+`openai({ apiKey })` は Chat Completions、`openaiResponses({ apiKey })` は Responses を使用します。次は外部 API に接続し、料金が発生し得る例です。
+
+```js
+import { run } from "@hargeness/core";
+import { openaiResponses } from "@hargeness/provider-openai";
+
+const options = {
+  provider: openaiResponses({ apiKey: process.env.OPENAI_API_KEY }),
+  model: process.env.MODEL,
+  maxTurns: 3,
+};
+const first = await run("二分探索の前提を一つ挙げて", options);
+if (first.status === "completed") {
+  const next = await run("その前提を満たさない例は？", {
+    ...options, history: first.messages,
+  });
+  console.log(next.status, next.text);
+}
+```
+
+Responses は `store: false` で動作します。ホストは同じモデルと API で `result.messages` をそのまま引き継いでください。Provider は暗号化された推論項目やメッセージの `phase` を含む出力順を保ち、Tool の結果を対応する `call_id` に結び付けます。履歴には送信した資料や実行結果も含まれ得ます。保存・再送の範囲と、長い履歴による入力トークンの増加に注意してください。
+
+ストリーミング中の本文は暫定表示です。関数引数は `response.completed` の確定した出力から取り出します。応答の途中切断、失敗、未完了の場合はその応答の Tool を実行しません。任意引数を維持するために関数定義には `strict: false` を指定し、Core が実行前に検証します。
+
+### Tool の引数定義
+
+`parameters` には同期 JSON Schema draft-07 のオブジェクトを指定します。Core は Ajv 8 と [ajv-formats](https://ajv.js.org/guide/formats.html) の full モードを使用します。
+
+- `date`、`date-time`、`email`、`uri` などの既知の `format` は値を検証します。`properties` と `patternProperties` が同じキーに一致した場合は両方の制約を適用します。
+- 未知の `format` や未知のキーワード、非同期スキーマ、解決できない参照は登録時に失敗します。外部スキーマの自動取得は行いません。ホストは信頼できる Tool 定義を渡してください。
+- 各社の API が受理するスキーマの範囲はモデルや API によって異なります。Provider は定義を各社の形式に包んで送信します。
+
+## 検証
+
+Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。CI は Node.js 24 と 26 で同じ手順を実行します。実サービスへの推論要求は送りません。

@@ -1,7 +1,19 @@
 # @hargeness/interface-cli
 
-Call `await terminal(agent, { session, scope, principal, once: 'Hello' })` from a trusted host. Omit `once` for interactive or piped input. The host owns agent shutdown.
+任意の Provider を使って依頼を1件処理します。本文は標準出力、進捗は標準エラーに出力し、Ctrl+C で取消を要求します。
 
-The preview requests only pure tools. Results go to stdout, usage and failures to stderr. Exit codes are 0 for a displayed answer, 1 for failure, 2 for invalid setup or input, and 130 for an interrupt. The standalone confirmation helper requires a TTY and an explicit APPROVE response.
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm 公開後の導入コマンドは `npm install @hargeness/interface-cli` です。
 
-A trusted development host can pass a fresh `developmentIntent` together with `once` and its own authorized development agent. This opt-in uses the agent's registered tools. Use `terminalApproval()` on a controlling TTY and retrieve the completed patch from the host store. Interactive and piped preview sessions remain pure-only.
+```js
+import { cli } from "@hargeness/interface-cli";
+
+export function ask(provider, model, prompt) {
+  return cli(prompt, { provider, model, maxTurns: 5 }, {
+    progress: text => process.stderr.write(text),
+  });
+}
+```
+
+戻り値は Promise<Result> です。引数解析と終了コードはホストが決めます。実行例はリポジトリの examples/develop.mjs にあります。
+
+[公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
