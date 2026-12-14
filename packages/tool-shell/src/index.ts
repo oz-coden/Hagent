@@ -4,7 +4,7 @@ import type { Tool } from "@hargeness/core";
 export interface ShellOptions {
   cwd?: string;
   executable?: string;
-  env?: NodeJS.ProcessEnv;
+  env?: Record<string, string | undefined>;
   timeoutMs?: number;
   maxBytes?: number;
 }

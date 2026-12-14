@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
 const root = mkdtempSync(join(tmpdir(), "hargeness-consumer-"));
@@ -26,7 +27,12 @@ try {
     ),
   );
   for (const pack of packs) {
-    for (const path of ["dist/index.js", "dist/index.d.ts", "LICENSE"])
+    for (const path of [
+      "dist/index.js",
+      "dist/index.d.ts",
+      "LICENSE",
+      "README.md",
+    ])
       assert.ok(
         pack.files.some((f) => f.path === path),
         pack.name + " missing " + path,
@@ -43,6 +49,27 @@ try {
   const imports = packs.map((p) => 'import "' + p.name + '";').join("\n");
   writeFileSync(join(root, "all.mjs"), imports);
   execFileSync(process.execPath, ["all.mjs"], { cwd: root });
+  copyFileSync("scripts/consumer.ts", join(root, "consumer.ts"));
+  writeFileSync(
+    join(root, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        module: "NodeNext",
+        strict: true,
+        types: [],
+        noEmit: true,
+        skipLibCheck: false,
+      },
+    }),
+  );
+  execFileSync(
+    process.execPath,
+    [fileURLToPath(import.meta.resolve("typescript/bin/tsc"))],
+    {
+      cwd: root,
+      stdio: "inherit",
+    },
+  );
   copyFileSync("examples/direct.mjs", join(root, "direct.mjs"));
   assert.equal(
     execFileSync(process.execPath, ["direct.mjs"], {
@@ -51,7 +78,9 @@ try {
     }).trim(),
     "HELLO",
   );
-  console.log("Verified packed ESM imports and direct run");
+  console.log(
+    "Verified packed ESM imports, external TypeScript types and direct run",
+  );
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

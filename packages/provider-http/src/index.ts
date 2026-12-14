@@ -42,6 +42,14 @@ export function usage(raw: Fields, keys: [string, string, string]): Usage {
   return result;
 }
 
+const httpFailure: Record<number, string> = {
+  400: "invalid request",
+  401: "authentication failed",
+  403: "access denied",
+  404: "model or endpoint not found",
+  429: "rate limit or quota exceeded",
+};
+
 export async function* events(
   connection: Connection,
   url: string,
@@ -70,8 +78,17 @@ export async function* events(
       .startsWith("text/event-stream")
   ) {
     await response.body?.cancel();
+    const reason = response.ok
+      ? "expected SSE"
+      : (httpFailure[response.status] ??
+        (response.status >= 500 ? "service error" : "request failed"));
+    const id = response.headers.get("x-request-id");
+    const trace =
+      id && /^[\w.-]{1,128}$/.test(id) && !id.includes(connection.apiKey)
+        ? " request_id=" + id
+        : "";
     throw new Error(
-      "Expected model event stream (HTTP " + response.status + ")",
+      new URL(url).hostname + " HTTP " + response.status + " " + reason + trace,
     );
   }
   const reader = response.body

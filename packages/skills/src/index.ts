@@ -75,12 +75,16 @@ async function header(path: string, folder: string) {
 }
 
 /** Inspect one directory level. Only the metadata is put in the initial prompt. */
-export async function discoverSkills(directory: string): Promise<Skill[]> {
+export async function discoverSkills(
+  directory: string,
+  names?: readonly string[],
+): Promise<Skill[]> {
   const skills: Skill[] = [];
   for (const entry of (await readdir(directory, { withFileTypes: true })).sort(
     (a, b) => a.name.localeCompare(b.name),
   )) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || (names && !names.includes(entry.name)))
+      continue;
     const root = await realpath(join(directory, entry.name));
     if (!(await readdir(root)).includes("SKILL.md")) continue;
     const meta = await header(await file(root, "SKILL.md"), entry.name);
@@ -91,7 +95,12 @@ export async function discoverSkills(directory: string): Promise<Skill[]> {
       },
     });
   }
-  return skills;
+  if (!names) return skills;
+  return names.map((name) => {
+    const skill = skills.find((s) => s.name === name);
+    if (!skill) throw new Error("Unknown skill: " + name);
+    return skill;
+  });
 }
 
 export function skillTool(skills: readonly Skill[]): Tool {

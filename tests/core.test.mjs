@@ -168,3 +168,63 @@ test("CLI accepts a third-party provider without tools and restores SIGINT handl
   assert.equal(text, "ok[31m\n");
   assert.equal(process.listenerCount("SIGINT"), before);
 });
+
+test("third-party schemas validate formats and overlapping properties before execution", async () => {
+  const args = {
+    date: "2024-02-29",
+    at: "2024-02-29T10:00:00Z",
+    email: "a@example.com",
+    uri: "https://example.com",
+  };
+  const parameters = {
+    type: "object",
+    required: Object.keys(args),
+    properties: {
+      date: { type: "string", format: "date" },
+      at: { type: "string", format: "date-time" },
+      email: { type: "string", format: "email" },
+      uri: { type: "string", format: "uri" },
+    },
+    patternProperties: { "^uri$": { pattern: "^https:" } },
+  };
+  for (const change of [
+    {},
+    { date: "2023-02-29" },
+    { at: "yesterday" },
+    { email: "invalid" },
+    { uri: "https:bad space" },
+    { uri: "http://example.com" },
+  ]) {
+    const result = await run("test", {
+      ...options(async ({ messages }) =>
+        messages.at(-1).role === "tool"
+          ? { text: "done" }
+          : { text: "", calls: [{ ...call, args: { ...args, ...change } }] },
+      ),
+      tools: [{ ...tool, parameters, execute: () => "ok" }],
+    });
+    const valid = !Object.keys(change).length;
+    assert.equal(
+      result.status,
+      valid ? "completed" : "failed",
+      result.error?.stack,
+    );
+    assert.equal(result.calls, valid ? 1 : 0);
+    if (!valid) assert.match(result.error.message, /Invalid arguments/);
+  }
+  const unsupported = await run("test", {
+    ...options(async () => ({ text: "unexpected" })),
+    tools: [
+      {
+        ...tool,
+        parameters: {
+          type: "object",
+          properties: { at: { type: "string", format: "unknown-format" } },
+        },
+      },
+    ],
+  });
+  assert.equal(unsupported.status, "failed");
+  assert.equal(unsupported.turns, 0);
+  assert.match(unsupported.error.message, /unknown format/i);
+});

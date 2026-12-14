@@ -11,6 +11,8 @@ Hargeness は Node.js でエージェントを構成するためのライブラ�
 
 Core は実行中の状態だけを持ちます。回数は Run ごとにホストが指定し、時間は AbortSignal で制御します。Provider と Tool はシグナルに協調して停止する契約です。履歴、利用量、Tool の結果には機密情報が含まれ得ます。記録、表示、送信の範囲はホストが決めます。拡張は同じ TypeScript 契約を実装する通常のオブジェクトで、登録用の基盤や公式実装の特権はありません。
 
+OpenAI Responses はホストの履歴で会話を継続します。Provider は `store: false` を指定し、[推論項目](https://developers.openai.com/api/docs/guides/reasoning)を含む確定出力を Reply の metadata に保持します。次の要求では各出力を元の順序で再送し、[関数の結果](https://developers.openai.com/api/docs/guides/function-calling)には対応する call_id を使います。個別のストリームイベントによる関数引数の断片は実行対象にしません。
+
 ## 構成と信頼境界
 
 - 専用 VM の開発ホストは CLI または Web と Shell を選べます。Shell は実行ユーザーの権限で任意のコマンドを実行します。作業ディレクトリは開始位置です。ファイル編集、Git、依存導入、ビルド、テストも Shell を使います。専用 Workspace、固定コマンド表、Docker は要件に含めません。
@@ -24,7 +26,7 @@ Core は実行中の状態だけを持ちます。回数は Run ごとにホス�
 | Phase | 範囲と確認する動作 |
 | --- | --- |
 | 0 | 製品仕様、ホストとライブラリの責務、実行契約を定義する。 |
-| 1 | core、provider-openai / openrouter / gemini、interface-cli、tool-shell、skills。直接呼び出しと CLI でモデルから Tool を経て回答に至る。provider-http は各社の通信処理の共有部分。 |
+| 1 | core、provider-openai / openrouter / gemini、interface-cli、tool-shell、skills。直接呼び出しと CLI でモデルから Tool を経て回答に至る。provider-openai は Chat Completions と Responses を選択できる。provider-http は各社の通信処理の共有部分。 |
 | 2 | interface-web で依頼・進捗・追加指示・成果物・取消・再接続。storage-sqlite は任意の永続化実装。accounting は Provider を包み、親子の利用枠、使用回数、使用量、原価、予算を管理。実行結果、使用量確定、原価確定は独立に記録。memory は長期記憶の管理と Tool を提供する。 |
 | 3 | scheduler がタイマー、リマインダー、日時・定期実行、予約の変更・取消と再開を扱う。subagents は別設定の子 Run に同期・非同期で委譲し、並列実行、結果取得、取消に対応する。 |
 | 4 | tool-web-search、tool-web-fetch、tool-weather と connector-mcp。外部 MCP サーバーの Tool を共通契約へ変換する。 |

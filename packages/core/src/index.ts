@@ -1,4 +1,5 @@
 import { Ajv } from "ajv";
+import formats from "ajv-formats";
 
 export type Fields = Record<string, unknown>;
 export interface ToolDefinition {
@@ -85,7 +86,9 @@ function registry(tools: readonly Tool[]) {
     ownProperties: true,
     strictSchema: true,
     strictTypes: false,
+    allowMatchingProperties: true,
   });
+  formats.default(ajv, { keywords: false });
   const entries = new Map<
     string,
     { tool: Tool; validate: ReturnType<typeof ajv.compile> }

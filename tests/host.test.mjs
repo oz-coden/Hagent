@@ -42,6 +42,17 @@ test("discover YAML, select, read latest body and contain references", async (t)
     await assert.rejects(skill.read(path));
   await writeFile(join(root, "SKILL.md"), meta.replace("selected", "mismatch"));
   await assert.rejects(discoverSkills(dir));
+  await mkdir(join(dir, "valid"));
+  await writeFile(
+    join(dir, "valid/SKILL.md"),
+    meta.replace("selected", "valid"),
+  );
+  assert.deepEqual(
+    (await discoverSkills(dir, ["valid"])).map((s) => s.name),
+    ["valid"],
+  );
+  await assert.rejects(discoverSkills(dir, ["missing"]), /Unknown skill/);
+  await assert.rejects(discoverSkills(dir, ["selected"]), /Invalid SKILL/);
 });
 test(
   "shell reports exit, output caps, deadlines and cancels descendants",
@@ -89,7 +100,7 @@ function call(name, args) {
     function: { name, arguments: JSON.stringify(args) },
   };
 }
-async function launch(t, handler, args = []) {
+async function launch(t, handler, args = [], provider = "openai") {
   const requests = [];
   const server = createServer(async (req, res) => {
     req.setEncoding("utf8");
@@ -97,6 +108,18 @@ async function launch(t, handler, args = []) {
     for await (const b of req) body += b;
     requests.push(JSON.parse(body));
     const delta = handler(requests.length);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    if (provider === "openai-responses") {
+      res.end(
+        "data: " +
+          JSON.stringify({
+            type: "response.completed",
+            response: { status: "completed", output: delta },
+          }) +
+          "\n\n",
+      );
+      return;
+    }
     const frame = {
       choices: [
         {
@@ -106,7 +129,6 @@ async function launch(t, handler, args = []) {
         },
       ],
     };
-    res.writeHead(200, { "content-type": "text/event-stream" });
     res.write("data: " + JSON.stringify(frame) + "\n\n");
     res.end("data: [DONE]\n\n");
   });
@@ -120,7 +142,7 @@ async function launch(t, handler, args = []) {
       "./tests/loopback.mjs",
       "examples/develop.mjs",
       "--provider",
-      "openai",
+      provider,
       "--model",
       "offline",
       ...args,
@@ -130,6 +152,7 @@ async function launch(t, handler, args = []) {
       env: {
         PATH: process.env.PATH,
         TEST_PORT: String(server.address().port),
+        TEST_PROVIDER: provider,
         OPENAI_API_KEY: "fake",
       },
       timeout: 15000,
@@ -187,6 +210,36 @@ test("CLI to local SSE to Skill and actual code edit/test to final answer", asyn
   assert.equal(output.code, 0, output.stderr);
   assert.match(output.stdout, /add.test.mjs/);
   assert.match(await readFile(join(dir, "add.mjs"), "utf8"), /a\+b/);
+});
+test("CLI selects Responses and returns real shell output with the call ID", async (t) => {
+  const result = await launch(
+    t,
+    (i) =>
+      i === 1
+        ? [
+            {
+              type: "function_call",
+              name: "shell",
+              call_id: "check",
+              arguments: JSON.stringify({ command: "printf ok" }),
+            },
+          ]
+        : [
+            {
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text: "done" }],
+            },
+          ],
+    ["--shell", "--cwd", await temp(t), "--max-turns", "2"],
+    "openai-responses",
+  );
+  assert.equal(result.code, 0, result.err);
+  assert.equal(result.out, "done\n");
+  const last = result.requests[1].input.at(-1);
+  assert.equal(last.type, "function_call_output");
+  assert.equal(last.call_id, "check");
+  assert.equal(JSON.parse(last.output).stdout, "ok");
 });
 test("the CLI does not install shell implicitly", async (t) => {
   const r = await launch(t, () => ({

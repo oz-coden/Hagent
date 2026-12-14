@@ -24,10 +24,11 @@ npm run cli -- --help
 | `--provider` | 鍵の環境変数 | 接続先とモデル指定 |
 | --- | --- | --- |
 | `openai` | `OPENAI_API_KEY` | [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/)、モデル ID |
+| `openai-responses` | `OPENAI_API_KEY` | [Responses](https://developers.openai.com/api/docs/guides/streaming-responses)、モデル ID |
 | `openrouter` | `OPENROUTER_API_KEY` | [Chat Completions](https://openrouter.ai/docs/api_reference/streaming)、提供元を含むモデル ID |
 | `gemini` | `GEMINI_API_KEY` | [streamGenerateContent](https://ai.google.dev/api/generate-content)、モデル ID |
 
-Bash で OpenAI を使う場合の例です。最初の依頼ではホストを操作できません。
+Bash で OpenAI を使う場合の例です。下の例の `--provider openai` を `--provider openai-responses` に変更すると、同じ鍵で Responses API を利用できます。最初の依頼ではホストを操作できません。
 
 ```bash
 read -rsp 'API key: ' OPENAI_API_KEY && echo
@@ -50,7 +51,7 @@ unset OPENAI_API_KEY
 - 1 回の起動で 1 件を処理します。モデル本文は標準出力、Tool 名とエラーは標準エラーに出ます。終了コードは完了 0、失敗 1、回数上限 2、取消・期限切れ 130 です。Ctrl+C で取り消せます。完了はモデルが回答を返したことを示します。作業結果は差分とテストで確認してください。
 - `--system` でシステム指示を置換できます。モデル要求は既定 20 回、Tool 実行は 30 回で、`--max-turns` と `--max-calls` で変更できます。最終ターンの Tool も実行され得ます。Run 全体の `--timeout-ms` は既定 0（無期限）です。
 - Shell は POSIX 用です。各コマンドは独立した `/bin/sh -c` で、対話入力はありません。ファイル変更は残ります。終了コード、シグナル、タイムアウト、標準出力・標準エラー、切り詰めの有無を JSON で返します。`--shell-timeout-ms` は既定 120000（0 で無期限）、`--max-bytes` は各出力 65536 バイトです。取消時はプロセスグループを停止します。離脱した子プロセスや外部ジョブには及びません。CLI 例は上記 3 種の鍵を子の環境変数から除きますが、ホストの秘密を隔離する機能はありません。
-- [Agent Skills](https://agentskills.io/specification) は `--skills DIR` 直下の `名前/SKILL.md` を検出します。`--skill 名前` は繰り返し可能で、省略時は全件を選びます。最初は名前と説明を渡し、モデルが `read_skill` で本文や相対パスの資料を要求します。選択したディレクトリ内の読み取り可能なファイルは参照対象です。信頼できる資料だけを置いてください。`allowed-tools` は権限を付与しません。
+- [Agent Skills](https://agentskills.io/specification) は `--skills DIR` 直下の `名前/SKILL.md` を検出します。`--skill 名前` は繰り返し可能で、指定時は選択したディレクトリだけを検査し、省略時は全件を検査します。指定した名前が見つからない場合や対象のメタデータが不正な場合は停止します。最初は名前と説明を渡し、モデルが `read_skill` で本文や相対パスの資料を要求します。選択したディレクトリ内の読み取り可能なファイルは参照対象です。信頼できる資料だけを置いてください。`allowed-tools` は権限を付与しません。
 
 ## ライブラリから使う
 
@@ -80,13 +81,49 @@ else console.error(result.status, result.error?.message);
 | パッケージ | 公開機能 |
 | --- | --- |
 | `@hargeness/core` | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
-| `@hargeness/provider-openai`、`@hargeness/provider-openrouter`、`@hargeness/provider-gemini` | `openai`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 `@hargeness/provider-http` は依存として導入されます。 |
+| `@hargeness/provider-openai`、`@hargeness/provider-openrouter`、`@hargeness/provider-gemini` | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 `@hargeness/provider-http` は依存として導入されます。 |
 | `@hargeness/interface-cli` | `cli(prompt, options, terminal?)`。任意の Provider を使い、出力先を差し替えられます。 |
 | `@hargeness/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
-| `@hargeness/skills` | `discoverSkills`、`skill.read(path?)`、`skillTool`。検出後にホストが配列を絞り込めます。 |
+| `@hargeness/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
 
 Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
+HTTP エラーには接続先のホスト名、ステータス、分類、取得できた場合は `x-request-id` を含めます。エラー本文は表示しません。
+
+### OpenAI の API を選ぶ
+
+`openai({ apiKey })` は Chat Completions、`openaiResponses({ apiKey })` は Responses を使用します。次は外部 API に接続し、料金が発生し得る例です。
+
+```js
+import { run } from "@hargeness/core";
+import { openaiResponses } from "@hargeness/provider-openai";
+
+const options = {
+  provider: openaiResponses({ apiKey: process.env.OPENAI_API_KEY }),
+  model: process.env.MODEL,
+  maxTurns: 3,
+};
+const first = await run("二分探索の前提を一つ挙げて", options);
+if (first.status === "completed") {
+  const next = await run("その前提を満たさない例は？", {
+    ...options, history: first.messages,
+  });
+  console.log(next.status, next.text);
+}
+```
+
+Responses は `store: false` で動作します。ホストは同じモデルと API で `result.messages` をそのまま引き継いでください。Provider は暗号化された推論項目やメッセージの `phase` を含む出力順を保ち、Tool の結果を対応する `call_id` に結び付けます。履歴には送信した資料や実行結果も含まれ得ます。保存・再送の範囲と、長い履歴による入力トークンの増加に注意してください。
+
+ストリーミング中の本文は暫定表示です。関数引数は `response.completed` の確定した出力から取り出します。応答の途中切断、失敗、未完了の場合はその応答の Tool を実行しません。任意引数を維持するために関数定義には `strict: false` を指定し、Core が実行前に検証します。
+
+### Tool の引数定義
+
+`parameters` には同期 JSON Schema draft-07 のオブジェクトを指定します。Core は Ajv 8 と [ajv-formats](https://ajv.js.org/guide/formats.html) の full モードを使用します。
+
+- `date`、`date-time`、`email`、`uri` などの既知の `format` は値を検証します。`properties` と `patternProperties` が同じキーに一致した場合は両方の制約を適用します。
+- 未知の `format` や未知のキーワード、非同期スキーマ、解決できない参照は登録時に失敗します。外部スキーマの自動取得は行いません。ホストは信頼できる Tool 定義を渡してください。
+- 各社の API が受理するスキーマの範囲はモデルや API によって異なります。Provider は定義を各社の形式に包んで送信します。
+
 ## 検証
 
-Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入と直接実行を確認します。CI は Node.js 24 と 26 で同じ手順を実行します。実サービスへの推論要求は送りません。
+Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。CI は Node.js 24 と 26 で同じ手順を実行します。実サービスへの推論要求は送りません。

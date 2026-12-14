@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run } from "@hargeness/core";
-import { openai } from "@hargeness/provider-openai";
+import { openai, openaiResponses } from "@hargeness/provider-openai";
 import { openrouter } from "@hargeness/provider-openrouter";
 import { gemini } from "@hargeness/provider-gemini";
 
@@ -293,4 +293,236 @@ test("cancelling a stream keeps reported usage and never executes later calls", 
   assert.equal(result.status, "cancelled");
   assert.equal(result.usage[0].totalTokens, 12);
   assert.equal(result.calls, 0);
+});
+
+const outputMessage = (text) => ({
+  type: "message",
+  role: "assistant",
+  status: "completed",
+  phase: "final_answer",
+  content: [{ type: "output_text", text, annotations: [] }],
+});
+const responseCall = (id, v) => ({
+  type: "function_call",
+  name: "echo",
+  id: "fc_" + id,
+  call_id: id,
+  arguments: JSON.stringify({ v }),
+  status: "completed",
+});
+const completed = (output) => ({
+  type: "response.completed",
+  response: {
+    status: "completed",
+    output,
+    usage: {
+      input_tokens: 10,
+      output_tokens: 4,
+      total_tokens: 14,
+      output_tokens_details: { reasoning_tokens: 2 },
+    },
+  },
+});
+const deltaText = (delta) => ({ type: "response.output_text.delta", delta });
+
+test("Responses streams text, uses final calls and replays ordered stateless history across runs", async () => {
+  const output = [
+    { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "opaque" },
+    { ...outputMessage("準備"), phase: "commentary" },
+    responseCall("a", "一"),
+    responseCall("b", "二"),
+  ];
+  const answer = outputMessage("完了");
+  const requests = [],
+    deltas = [];
+  const provider = openaiResponses({
+    apiKey: "fake",
+    fetch: async (url, init) => {
+      assert.equal(url, "https://api.openai.com/v1/responses");
+      assert.equal(init.headers.authorization, "Bearer fake");
+      const req = JSON.parse(init.body);
+      requests.push(req);
+      assert.equal(req.stream, true);
+      assert.equal(req.store, false);
+      assert.deepEqual(req.include, ["reasoning.encrypted_content"]);
+      assert.equal(req.previous_response_id, undefined);
+      assert.equal(req.instructions, "sys");
+      assert.equal(req.model, "test");
+      assert.deepEqual(req.tools, [
+        {
+          type: "function",
+          name: "echo",
+          description: "echo",
+          parameters: echo.parameters,
+          strict: false,
+        },
+      ]);
+      if (requests.length === 1)
+        return response(
+          { type: "response.created", response: { status: "in_progress" } },
+          deltaText("準備"),
+          {
+            type: "response.function_call_arguments.delta",
+            delta: '{"v":',
+            item_id: "fc_a",
+          },
+          {
+            type: "response.output_item.done",
+            item: output[2],
+            output_index: 2,
+          },
+          completed(output),
+        );
+      if (requests.length === 2)
+        return response(deltaText("完"), deltaText("了"), completed([answer]));
+      return response(completed([outputMessage("続き")]));
+    },
+  });
+  const config = {
+    provider,
+    model: "test",
+    system: "sys",
+    tools: [echo],
+    maxTurns: 2,
+    onEvent: (e) => {
+      if (e.type === "text") deltas.push(e.delta);
+    },
+  };
+  const first = await run("開始", config);
+  assert.equal(first.status, "completed", first.error?.stack);
+  assert.equal(first.text, "完了");
+  assert.deepEqual(deltas, ["準備", "完", "了"]);
+  assert.equal(first.calls, 2);
+  assert.deepEqual(
+    first.usage.map((u) => [
+      u.inputTokens,
+      u.outputTokens,
+      u.totalTokens,
+      u.raw.output_tokens_details.reasoning_tokens,
+    ]),
+    [
+      [10, 4, 14, 2],
+      [10, 4, 14, 2],
+    ],
+  );
+  const input = [
+    { role: "user", content: "開始" },
+    ...output,
+    { type: "function_call_output", call_id: "a", output: "一" },
+    { type: "function_call_output", call_id: "b", output: "二" },
+  ];
+  assert.deepEqual(requests[1].input, input);
+  const next = await run("次", {
+    ...config,
+    history: JSON.parse(JSON.stringify(first.messages)),
+  });
+  assert.equal(next.text, "続き");
+  assert.equal(next.calls, 0);
+  assert.deepEqual(requests[2].input, [
+    ...input,
+    answer,
+    { role: "user", content: "次" },
+  ]);
+});
+
+test("Responses never executes provisional, incomplete or malformed calls", async () => {
+  const call = responseCall("a", "one");
+  const done = {
+    type: "response.output_item.done",
+    item: call,
+    output_index: 0,
+  };
+  for (const end of [
+    [],
+    ["[DONE]"],
+    [{ type: "error", message: "fake-key" }],
+    ...["failed", "incomplete", "cancelled"].map((status) => [
+      {
+        type: "response." + status,
+        response: { status, usage: { total_tokens: 7 }, output: [call] },
+      },
+    ]),
+    [
+      {
+        type: "response.completed",
+        response: { status: "incomplete", output: [call] },
+      },
+    ],
+    [completed([call, { ...responseCall("b", "two"), status: "in_progress" }])],
+    [completed([call, { ...responseCall("b", "two"), arguments: "{" }])],
+    [completed([{ ...call, call_id: undefined }])],
+  ]) {
+    const provider = openaiResponses({
+      apiKey: "fake-key",
+      fetch: async () => response(done, ...end),
+    });
+    const r = await run("test", {
+      provider,
+      model: "test",
+      tools: [echo],
+      maxTurns: 1,
+    });
+    assert.equal(r.status, "failed");
+    assert.equal(r.calls, 0);
+    assert.doesNotMatch(r.error.message, /fake-key/);
+    if (end[0]?.response?.usage)
+      assert.equal(r.usage[0].totalTokens, end[0].response.usage.total_tokens);
+  }
+});
+
+test("Responses accepts text-only refusals and propagates stream cancellation", async () => {
+  const provider = openaiResponses({
+    apiKey: "fake",
+    fetch: async (_, init) => {
+      assert.equal(JSON.parse(init.body).tools, undefined);
+      return response(
+        { type: "response.refusal.delta", delta: "拒否" },
+        completed([
+          {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "refusal", refusal: "拒否" }],
+          },
+        ]),
+      );
+    },
+  });
+  const r = await run("test", { provider, model: "test" });
+  assert.equal(r.text, "拒否");
+  const control = new AbortController();
+  const cancelled = await run("test", {
+    provider: openaiResponses({
+      apiKey: "fake",
+      fetch: async (_, init) => {
+        assert.equal(init.signal, control.signal);
+        return response(
+          deltaText("開始"),
+          completed([responseCall("a", "late")]),
+        );
+      },
+    }),
+    model: "test",
+    tools: [echo],
+    signal: control.signal,
+    onEvent: (e) => {
+      if (e.type === "text") control.abort();
+    },
+  });
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.calls, 0);
+});
+
+test("HTTP errors identify the service and request without echoing the error body", async () => {
+  const provider = openaiResponses({
+    apiKey: "fake-key",
+    fetch: async () =>
+      new Response("fake-key private prompt", {
+        status: 429,
+        headers: { "x-request-id": "req_123" },
+      }),
+  });
+  const r = await run("test", { provider, model: "test" });
+  assert.equal(r.status, "failed");
+  assert.match(r.error.message, /api\.openai\.com HTTP 429 .*quota.*req_123/);
+  assert.doesNotMatch(r.error.message, /fake-key|private prompt/);
 });

@@ -11,6 +11,13 @@ const providers = new Map([
     ],
   ],
   [
+    "openai-responses",
+    [
+      "OPENAI_API_KEY",
+      async () => (await import("@hargeness/provider-openai")).openaiResponses,
+    ],
+  ],
+  [
     "openrouter",
     [
       "OPENROUTER_API_KEY",
@@ -53,7 +60,7 @@ async function main() {
     },
   });
   if (v.help) {
-    console.log(`npm run cli -- --provider openai|openrouter|gemini --model MODEL [options] "依頼"
+    console.log(`npm run cli -- --provider openai|openai-responses|openrouter|gemini --model MODEL [options] "依頼"
   --shell                      実行ユーザーの権限で任意のコマンドを許可
   --cwd DIR                    Shell の開始位置
   --skills DIR [--skill NAME]  Skill 集合と選択する名前（複数指定可）
@@ -97,14 +104,7 @@ async function main() {
     throw new Error("Shell options require --shell");
   if (v.skills) {
     const { discoverSkills, skillTool } = await import("@hargeness/skills");
-    const all = await discoverSkills(v.skills);
-    const selected =
-      v.skill?.map((name) => {
-        const skill = all.find((s) => s.name === name);
-        if (!skill) throw new Error("Unknown skill: " + name);
-        return skill;
-      }) ?? all;
-    tools.push(skillTool(selected));
+    tools.push(skillTool(await discoverSkills(v.skills, v.skill)));
   } else if (v.skill) throw new Error("--skill requires --skills");
   const timeout = number(v["timeout-ms"] ?? "0");
   if (timeout > 2147483647) throw new Error("Run timeout too long");
