@@ -1,15 +1,15 @@
 {
   "name": "@hargeness/interface-cli",
-  "version": "0.1.0",
-  "type": "module",
+  "version": "0.2.0",
   "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/oz-coden/Hargeness.git",
     "directory": "packages/interface-cli"
-  },
-  "engines": {
-    "node": "^24.24.0 || ^26.15.0"
   },
   "files": [
     "dist/*.js",
@@ -22,6 +22,6 @@
     }
   },
   "dependencies": {
-    "hargeness": "0.1.0"
+    "@hargeness/core": "0.2.0"
   }
 }
