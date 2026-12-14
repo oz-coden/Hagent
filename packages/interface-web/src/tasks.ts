@@ -45,6 +45,20 @@ export interface WebOptions {
   onError?(error: unknown): void;
 }
 
+// A stored user turn is complete only when it ends in a final assistant reply.
+// Skip unanswered prompts and their tool messages together on restore.
+function completedHistory(history: Message[]) {
+  const completed: Message[] = [];
+  let start = 0;
+  for (const [i, message] of history.entries()) {
+    if (message.role === "user") start = i;
+    if (message.role === "assistant" && !message.calls?.length) {
+      for (; start <= i; start++) completed.push(history[start]!);
+    }
+  }
+  return completed;
+}
+
 function visible(c: Conversation) {
   return {
     id: c.id,
@@ -82,7 +96,10 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       conversations.has(c.id)
     )
       throw new Error("Unsupported conversation");
-    conversations.set(c.id, structuredClone(c));
+    conversations.set(
+      c.id,
+      structuredClone({ ...c, history: completedHistory(c.history) }),
+    );
   }
   for (const c of conversations.values()) {
     let changed = false;
@@ -155,8 +172,11 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
         },
       });
       t.status = result.status;
-      if (result.status === "completed") t.turns.at(-1)!.text = result.text;
-      c.history = result.messages;
+      // Failed runs may contain a bare prompt or a partially executed tool batch.
+      if (result.status === "completed") {
+        t.turns.at(-1)!.text = result.text;
+        c.history = result.messages;
+      }
       if (result.error) options.onError?.(result.error);
     } catch (error) {
       t.status = controller.signal.aborted ? "cancelled" : "failed";
@@ -164,6 +184,8 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
     } finally {
       open = false;
     }
+    // An intermediate write can fail the run. Only release the queue once
+    // its terminal state (including a failure) has been saved.
     save(c);
   }
 
@@ -178,7 +200,7 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
         dispatch(c);
       },
       (error) => {
-        // A failed checkpoint must not release the next instruction.
+        // Failure to persist the start or terminal state stops dispatch.
         closed = true;
         active.delete(c.id);
         options.onError?.(error);

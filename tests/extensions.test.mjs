@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  readFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -72,6 +79,90 @@ test("empty, non-SQLite, legacy, future and altered schemas are rejected byte fo
     const before = readFileSync(path);
     assert.throws(() => sqlite(path), kind);
     assert.deepEqual(readFileSync(path), before, kind);
+  }
+});
+
+function crashWriter(path, sql) {
+  const child = spawnSync(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `import { DatabaseSync } from "node:sqlite";
+     const db = new DatabaseSync(process.argv[1]);
+     db.exec(process.argv[2]);
+     process.kill(process.pid, "SIGKILL");`,
+    path,
+    sql,
+  ]);
+  assert.equal(child.signal, "SIGKILL", child.stderr.toString());
+}
+
+function files(path) {
+  return ["", "-wal", "-shm", "-journal"].map((suffix) =>
+    existsSync(path + suffix) ? readFileSync(path + suffix) : null,
+  );
+}
+
+test("reject foreign WAL before opening it and leave all files unchanged", (t) => {
+  const path = file(t);
+  crashWriter(
+    path,
+    `PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+    CREATE TABLE other(id); INSERT INTO other VALUES(123)`,
+  );
+  const before = files(path);
+  assert.ok(before[1]?.length && before[2]?.length);
+  assert.throws(() => sqlite(path), /Unsupported/);
+  assert.deepEqual(files(path), before);
+});
+
+test("reject WAL headers even with matching schema, and never adopt orphan sidecars", (t) => {
+  const path = file(t);
+  sqlite(path).close();
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode=WAL");
+  db.close();
+  const before = files(path);
+  assert.equal(before[1], null);
+  assert.throws(() => sqlite(path), /Unsupported/);
+  assert.deepEqual(files(path), before);
+  for (const suffix of ["-wal", "-shm", "-journal"]) {
+    const empty = file(t);
+    writeFileSync(empty + suffix, "orphan");
+    assert.throws(() => sqlite(empty), /Unsupported/);
+    assert.equal(existsSync(empty), false);
+    assert.equal(readFileSync(empty + suffix, "utf8"), "orphan");
+  }
+});
+
+test("only the current format gets SQLite rollback recovery after a crash", (t) => {
+  for (const current of [false, true]) {
+    const path = file(t);
+    if (current) {
+      const db = sqlite(path);
+      db.table("notes").set("key", "committed");
+      db.close();
+    } else {
+      const db = new DatabaseSync(path);
+      db.exec("CREATE TABLE other(id); INSERT INTO other VALUES(1)");
+      db.close();
+    }
+    // A small cache forces dirty pages to disk before COMMIT.
+    crashWriter(
+      path,
+      `PRAGMA cache_size=5; BEGIN;
+      ${current ? "UPDATE documents SET value=json_quote(hex(zeroblob(100000)))" : "UPDATE other SET id=zeroblob(200000)"};`,
+    );
+    const before = files(path);
+    assert.ok(before[3]?.length > 512);
+    if (!current) {
+      assert.throws(() => sqlite(path), /Unsupported/);
+      assert.deepEqual(files(path), before);
+    } else {
+      const reopened = sqlite(path);
+      assert.equal(reopened.table("notes").get("key"), "committed");
+      reopened.close();
+      assert.equal(existsSync(path + "-journal"), false);
+    }
   }
 });
 

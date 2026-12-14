@@ -1,4 +1,11 @@
-import { closeSync, openSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readSync,
+  realpathSync,
+} from "node:fs";
+import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 
@@ -22,18 +29,63 @@ const schema = `CREATE TABLE documents (
   PRIMARY KEY (bucket, id)
 ) STRICT`;
 
-function create(path: string) {
-  if (path === ":memory:") return true;
-  // SQLite treats file: as a URI, whereas openSync treats it literally.
+const unsupported = "Unsupported Hargeness database format";
+
+function checkSchema(db: DatabaseSync) {
+  const objects = db
+    .prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL")
+    .all();
+  if (
+    db.prepare("PRAGMA application_id").get()?.application_id !== application ||
+    db.prepare("PRAGMA user_version").get()?.user_version !== 1 ||
+    objects.length !== 1 ||
+    objects[0]?.sql !== schema
+  )
+    throw new Error(unsupported);
+}
+
+function prepareFile(path: string) {
+  if (path === ":memory:") return { path, fresh: true };
   if (!path || path.startsWith("file:"))
     throw new Error("Expected a SQLite file path");
-  try {
+  const fresh = !existsSync(path);
+  if (!fresh) path = realpathSync.native(path);
+
+  // Even a read can start WAL recovery. Reject sidecars before SQLite opens
+  // the file, including leftovers where the main database is missing.
+  if (
+    existsSync(path + "-wal") ||
+    existsSync(path + "-shm") ||
+    (fresh && existsSync(path + "-journal"))
+  )
+    throw new Error(unsupported);
+  if (fresh) {
     closeSync(openSync(path, "wx", 0o600));
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    return false;
+  } else {
+    // SQLite file header offsets 18 and 19 must both use rollback format.
+    const fd = openSync(path, "r");
+    try {
+      const versions = Buffer.alloc(2);
+      if (
+        readSync(fd, versions, 0, 2, 18) !== 2 ||
+        versions.readUInt16BE() !== 0x0101
+      )
+        throw new Error(unsupported);
+    } finally {
+      closeSync(fd);
+    }
+    // Check the main file without replaying a foreign rollback journal.
+    // The host owns this path exclusively throughout the check and open.
+    const probe = new DatabaseSync(pathToFileURL(path).href + "?immutable=1", {
+      readOnly: true,
+    });
+    try {
+      checkSchema(probe);
+    } finally {
+      probe.close();
+    }
   }
+  return { path, fresh };
 }
 
 function encode(value: unknown) {
@@ -50,8 +102,8 @@ function key(value: string) {
 }
 
 /** Only a newly created file can be initialized. One owner per database. */
-export function sqlite(path: string): Storage {
-  const fresh = create(path);
+export function sqlite(filename: string): Storage {
+  const { path, fresh } = prepareFile(filename);
   const db = new DatabaseSync(path);
   try {
     if (fresh) {
@@ -61,17 +113,7 @@ export function sqlite(path: string): Storage {
         ${schema};
         COMMIT`);
     }
-    const objects = db
-      .prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL")
-      .all();
-    if (
-      db.prepare("PRAGMA application_id").get()?.application_id !==
-        application ||
-      db.prepare("PRAGMA user_version").get()?.user_version !== 1 ||
-      objects.length !== 1 ||
-      objects[0]?.sql !== schema
-    )
-      throw new Error("Unsupported Hargeness database format");
+    checkSchema(db);
 
     const one = db.prepare(
       "SELECT value FROM documents WHERE bucket=? AND id=?",

@@ -15,7 +15,8 @@
     "check": "npm run build && npm test && node scripts/consumer.mjs",
     "cli": "node examples/develop.mjs",
     "test:browser": "node --test tests/browser.mjs",
-    "web": "node examples/web.mjs"
+    "web": "node examples/web.mjs",
+    "web:dev": "node examples/web-develop.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

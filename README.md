@@ -29,6 +29,32 @@ npm run cli -- --help
 
 [組み合わせ例](examples/combined.mjs) は任意の Provider を受け取る別のホストです。会話、会計、記憶を SQLite の別領域に保存し、日別とタスク別にモデル要求の回数を制限します。[設計と復旧の境界](docs/design.md) も参照してください。
 
+### Ubuntu VM で Web から開発を依頼する
+
+[開発用ホスト](examples/web-develop.mjs) は OpenAI Responses と Shell を組み合わせます。**依頼を送ると外部 API の料金が発生し得ます。モデルは実行ユーザーの権限で任意のコマンドを確認なしで実行できます。** 信頼できる利用者 1 人の専用 VM と非特権ユーザーを使ってください。依頼、完了した会話、コマンド出力などがモデルに送られます。
+
+1. VM に上記の Node.js と npm、Git、作業に必要なツールを用意します。Hargeness のルートで `npm ci --ignore-scripts`、`npm run build` を実行します。
+2. VM の非公開の Bash 端末で次を実行します。ストリーミングと関数呼び出しに対応する Responses のモデル ID と、編集対象の既存ディレクトリを指定します。
+
+```bash
+read -rp 'Model ID: ' model
+read -rp 'Project directory: ' project
+read -rsp 'OpenAI API key: ' key && echo
+OPENAI_API_KEY="$key" npm run web:dev -- --model "$model" --cwd "$project"
+unset key
+```
+
+3. 手元の端末で接続先を置き換え、SSH 転送を開始します。VM の Web ポートを外部に公開する必要はありません。
+
+```bash
+ssh -N -T -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@vm
+```
+
+4. VM に表示された `http://127.0.0.1:8787/#…` を鍵も含めて手元のブラウザで開きます。リンクを知る人は Shell を利用できるため、ログや共有先に残さないでください。ポートを変更する場合は起動時の `--port` と転送元・転送先を揃えます。ホストを起動したままなら、転送を再接続して同じリンクから戻れます。
+5. まず「Git の状態とテスト方法を調べて」と依頼し、実行結果を確認します。VM 側の Ctrl+C で終了します。会話はメモリ上だけに保持し、作業先のファイル変更は残ります。
+
+1 タスクにつきモデル要求 12 回、Tool 実行 30 回、5 分が上限です。Shell に渡す環境変数は PATH、HOME、LANG に絞っています。作業ディレクトリは開始位置で、同一ユーザーの他のファイルや秘密を隔離しません。ホストで公開する成果物を選ぶ場合は [publish の使い方](packages/interface-web/README.md) を参照してください。
+
 ## CLI で開発を依頼する
 
 **外部 API は課金される場合があります。** 依頼、履歴、システム指示、Tool 定義、読み込んだ資料やコマンド出力が選択したサービスに送られます。モデルは利用アカウントでストリーミングと関数呼び出しに対応するものを指定してください。
