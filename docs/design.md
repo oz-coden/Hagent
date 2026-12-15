@@ -38,11 +38,18 @@ OpenAI Responses はホストの履歴で会話を継続します。Provider は
 | 0 | 製品仕様、ホストとライブラリの責務、実行契約を定義する。 |
 | 1 | core、provider-openai / openrouter / gemini、interface-cli、tool-shell、skills。直接呼び出しと CLI でモデルから Tool を経て回答に至る。provider-openai は Chat Completions と Responses を選択できる。provider-http は各社の通信処理の共有部分。 |
 | 2 | interface-web で依頼・進捗・追加指示・成果物・取消・再接続。storage-sqlite は任意の永続化実装。accounting は Provider を包み、親子の利用枠、使用回数、使用量、原価、予算を管理。実行結果、使用量確定、原価確定は独立に記録。memory は長期記憶の管理と Tool を提供する。 |
-| 3 | scheduler がタイマー、リマインダー、日時・定期実行、予約の変更・取消と再開を扱う。subagents は別設定の子 Run に同期・非同期で委譲し、並列実行、結果取得、取消に対応する。 |
-| 4 | tool-web-search、tool-web-fetch、tool-weather と connector-mcp。外部 MCP サーバーの Tool を共通契約へ変換する。 |
-| 5 | interface-discord、tool-sandbox。一般利用者のコードを隔離して実行できることを確認する。 |
+| 3 | scheduler でタイマー、リマインダー、日時・定期実行、変更・取消と再開を扱う。interface-discord でメンション、返信、スラッシュコマンド、進捗、取消、予約通知を扱う。 |
+| 4 | tool-web-search、tool-web-fetch、tool-weather、tool-sandbox。一般利用者のコードを隔離し、停止時にもホストの Shell を使わない。 |
+| 利用アプリの移行 | 既存の Discord Bot を公式拡張とアプリ固有の設定で構成し、既存データの移行と運用を検証して切り替える。 |
+| 5 | 移行後に subagents による別設定の子 Run への同期・非同期の委譲、並列実行、結果取得、取消と、connector-mcp による外部 MCP サーバーの Tool の変換を実装する。 |
 | 6 | 利用アプリを組み立てて統合検証し、配布・公開する。 |
 
 永続化では現行形式の保存と再起動復旧を検証します。ファイルには現行スキーマと SQLite のロールバックジャーナル方式を使います。WAL、未知の形式、旧 DB は変換・上書き・削除せず拒否します。再開予約では論理タスク ID、確定済みの会話・作業位置、次の指示と期日を保存して Run と実行枠を終了します。例えば CI 起動後の予約を取得した新しい Run は、保存した CI ID の確認から始めます。結果不明の外部操作は照合が済むまで再試行しません。実際の請求額や外部処理の一度限りの実行は保証できません。
+
+## Discord Bot の移行条件
+
+- Phase 3 では同一チャンネルの待機・実行中の依頼を権限に従って取り消せること、非公開の応答が公開履歴に混入しないことを検証します。定型通知にはモデルを使いません。再起動時は未送信の予約を復元し、送信結果が不明な通知は自動再送しません。
+- 人格、サーバー設定、独自コマンド、個人記憶の利用範囲と削除、利用者別の予約上限や料金集計はホストに置きます。ホストは必要な Tool だけを有効にします。
+- 移行は旧データの複製から新しい保存先へ行います。記憶と利用同意、利用量、設定、予約の対応を照合し、テスト用チャンネルで確認します。切替時は旧プロセスの送信を停止し、最終差分を反映します。切り戻す際も送信済み通知を照合し、二重配信を防ぎます。
 
 旧設計の参照先は [prototype/main](https://github.com/oz-coden/Hargeness/tree/prototype/main) と [prototype/phase-4](https://github.com/oz-coden/Hargeness/tree/prototype/phase-4) です。新 API と旧 API・DB に互換性はありません。
