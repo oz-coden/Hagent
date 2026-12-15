@@ -26,7 +26,15 @@ function contents(messages: readonly Message[]) {
     }
     responses = [];
     if (m.role === "user") {
-      result.push({ role: "user", parts: [{ text: m.text }] });
+      result.push({
+        role: "user",
+        parts: [
+          { text: m.text },
+          ...(m.images ?? []).map((i) => ({
+            inlineData: { mimeType: i.mimeType, data: i.data },
+          })),
+        ],
+      });
       continue;
     }
     // Preserve the exact order and boundaries of signed parts, even empty text.

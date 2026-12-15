@@ -583,3 +583,79 @@ test(
     assert.deepEqual(await closed, [0, null]);
   },
 );
+
+test("persistent scheduled turn resumes once after restart, manual steering replaces the timer", async (t) => {
+  const db = sqlite(pathFor(t)),
+    store = db.table("web");
+  const seen = [],
+    delays = [400, 60000];
+  const options = {
+    store,
+    turnLimits: () => ({ maxResumes: 1, maxRequests: 2 }),
+    agent: ({ resumeData }) => ({
+      model: "offline",
+      provider: {
+        capabilities: { streaming: false, tools: true },
+        async generate({ messages }) {
+          const prompt = messages.at(-1).text;
+          seen.push(prompt);
+          if (prompt === "start")
+            return {
+              text: "",
+              calls: [
+                {
+                  name: "schedule_resume",
+                  id: "wake",
+                  args: {
+                    after: delays.shift(),
+                    instruction: "check",
+                    data: { ci: 12 },
+                  },
+                },
+              ],
+            };
+          if (prompt === "check") assert.deepEqual(resumeData, { ci: 12 });
+          return { text: "done" };
+        },
+      },
+    }),
+  };
+  let web = await serveWeb(options);
+  t.after(async () => {
+    await web.close();
+    db.close();
+  });
+  let api = client(web);
+  const first = await api.submit("start");
+  await api.waitFor(
+    (chats) => chats.get(first.conversationId).tasks[0].status === "waiting",
+  );
+  await web.close();
+  web = await serveWeb(options);
+  api = client(web);
+  await api.waitFor(
+    (chats) => chats.get(first.conversationId).tasks[0].status === "completed",
+  );
+  const second = await api.submit("start");
+  await api.waitFor(
+    (chats) => chats.get(second.conversationId).tasks[0].status === "waiting",
+  );
+  const r = await api.request("/tasks", {
+    prompt: "now",
+    conversationId: second.conversationId,
+    follow: true,
+  });
+  assert.deepEqual(await r.json(), second);
+  await api.waitFor(
+    (chats) => chats.get(second.conversationId).tasks[0].status === "completed",
+  );
+  assert.deepEqual(seen, ["start", "check", "start", "now"]);
+  await web.close();
+  web = await serveWeb(options);
+  api = client(web);
+  assert.deepEqual(
+    store.get(first.conversationId).history.map((m) => m.role),
+    ["user", "assistant", "tool", "user", "assistant"],
+  );
+  assert.deepEqual(seen, ["start", "check", "start", "now"]);
+});

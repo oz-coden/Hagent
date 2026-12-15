@@ -18,7 +18,21 @@ function input(message: Message): Fields[] {
         output: message.text,
       },
     ];
-  if (message.role === "user") return [{ role: "user", content: message.text }];
+  if (message.role === "user")
+    return [
+      {
+        role: "user",
+        content: message.images?.length
+          ? [
+              { type: "input_text", text: message.text },
+              ...message.images.map((i) => ({
+                type: "input_image",
+                image_url: "data:" + i.mimeType + ";base64," + i.data,
+              })),
+            ]
+          : message.text,
+      },
+    ];
   // Replay complete items in order, including encrypted reasoning and message phase.
   if (message.metadata?.openaiOutput)
     return list(message.metadata.openaiOutput);

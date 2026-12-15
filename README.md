@@ -4,6 +4,12 @@ TypeScript でエージェントを組み立てるためのライブラリ群で
 
 [製品仕様・設計・ロードマップ](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
 
+## 予約と Discord
+
+- [Scheduler](packages/scheduler) は単体でタイマーと定期実行を管理します。[Turns](packages/turns) は Agent の再開予約と累積上限を扱います。
+- [Discord Interface](packages/interface-discord) は既存の discord.js Client に接続します。[接続例](examples/discord.mjs) は単一利用者の設定で、定型通知の配信にモデルを使いません。
+- [Web](packages/interface-web) と [CLI](packages/interface-cli) は一時チャット、追加指示、画像入力に対応します。CLI の単発実行では --temporary、--image、--vision-model を利用できます。画像対応は選択したモデルに依存します。
+
 ## 通信なしで試す
 
 Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を使います。npm 公開前のため、リポジトリのルートでビルドします。
@@ -22,7 +28,7 @@ npm run cli -- --help
 ビルド後、信頼できる POSIX ホストで `npm run web` を実行し、端末のリンクをブラウザで開きます。**リンクは秘密にしてください。** [オフラインデモ](examples/web.mjs) は入力内容にかかわらず、合成 Provider が指定した固定コマンドを既存の Shell で実行します。
 
 1. 新しい会話で「2倍にする関数を作って」と送信します。進捗と Shell の結果を開き、sample.mjs を確認します。
-2. 同じ会話で「二乗する関数も作って」と送信します。実行中なら待機し、履歴を引き継いで次の関数を作成します。
+2. 同じ会話で「二乗する関数も作って」と送信します。実行中のテキスト送信は同じタスクの次のモデル要求に反映します。
 3. タブを閉じた場合は同じリンクから会話を選びます。Ctrl+C でホストを停止します。ファイルは起動時に表示した一時ディレクトリに残ります。
 
 実際の開発には `serveWeb` の agent で対象の Provider、モデルと、必要なら `shell({cwd})` を返します。CLI と同じく Shell はホスト上で任意のコマンドを実行できます。ファイルの公開範囲はホストが `publish` で指定します。
@@ -168,6 +174,6 @@ Responses は `store: false` で動作します。ホストは同じモデルと
 
 ## 検証
 
-Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。新しい 4 パッケージは個別の導入と実行も検査します。
+Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。拡張 8 パッケージは個別の導入と実行も検査します。
 
 ビルド後の `npm run test:browser` はインストール済みの Google Chrome を使い、タブを閉じている間の Shell 実行、再接続、追加指示、成果物のダウンロードと取消を検証します。Chromium を使う場合は `CHROME_PATH` に実行ファイルの絶対パスを指定してください。CI は Node.js 24 と 26 で両方の手順を実行します。実サービスへの推論要求は送りません。

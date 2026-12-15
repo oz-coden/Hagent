@@ -1,0 +1,23 @@
+# @hargeness/interface-discord
+
+discord.js の Client にメンション、返信、/ask、/cancel のハンドラーを接続します。ログイン、Intent、コマンド登録、Bot の終了はホストが管理します。
+
+```js
+import { createDiscordInterface } from "@hargeness/interface-discord";
+const bot = createDiscordInterface({
+  client,
+  allow: ctx => ctx.channelId === allowedChannel,
+  agent: ctx => ({ model, provider, tools: ctx.temporary ? [] : tools }),
+  globalLimit: 4, maxConcurrent: 1, maxQueue: 10,
+  response: { progress: true, stream: true, summary: false },
+  onError: console.error,
+});
+```
+
+[接続例](https://github.com/oz-coden/Hargeness/blob/main/examples/discord.mjs) はコマンド定義と専用の予約ストアを含みます。自動でサーバーの設定を変更しません。接続解除は await bot.close() です。
+
+- 既定は同一チャンネルで直列です。key でグループ化を変更できます。DM は dm で有効化します。取消の対象 ID は依頼の Message または Interaction の ID です。指定がなければ同じチャンネルで操作できる最古の依頼が対象です。
+- 応答は受け付け直後に送り、同じ返信を編集します。Interaction の有効期間に収まるよう待機時間・実行時間を制限してください。長文は分割し、メンション通知を抑制します。
+- history は初期5件、返信5段、追加30件ずつ、累計60件・36,000文字が既定です。false で無効化します。temporary または no-context では履歴を取得せず、temporaryTools に許可した Tool だけを提供します。ephemeral は応答の公開範囲です。公開した一時チャットは Discord 上に残ります。
+- images コールバックから画像を渡せます。discordImages は現在の依頼の Discord 添付を取得する補助関数です。画像の送信可否はホストが決めます。
+- commands の独自処理は Agent の待機列を経由しません。権限は独自処理でも必ず検査してください。toolCommand は引数変換・Core の検証・ホストの認可・結果整形を経てモデルを呼ばず実行できます。

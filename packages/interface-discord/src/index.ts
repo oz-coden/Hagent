@@ -1,0 +1,544 @@
+import type { Client, Message, ChatInputCommandInteraction } from "discord.js";
+import {
+  run,
+  invokeTool,
+  imageInput,
+  type Tool,
+  type Options,
+  type Fields,
+  type ImageInput,
+} from "@hargeness/core";
+
+export type Source = Message | ChatInputCommandInteraction;
+export interface Context {
+  source: Source;
+  userId: string;
+  channelId: string;
+  prompt: string;
+  temporary: boolean;
+  ephemeral: boolean;
+  signal: AbortSignal;
+}
+type Command = (source: ChatInputCommandInteraction) => unknown;
+export function toolCommand(
+  tool: Tool,
+  args: (s: ChatInputCommandInteraction) => Fields,
+  policy: (
+    s: ChatInputCommandInteraction,
+  ) => Pick<Options, "authorize" | "signal">,
+  format: (output: string) => string = (text) => text,
+): Command {
+  return async (s) => {
+    await s.deferReply();
+    const result = await invokeTool(tool, args(s), policy(s));
+    await s.editReply({
+      content: format(result),
+      allowedMentions: { parse: [] },
+    });
+  };
+}
+export interface DiscordOptions {
+  client: Client;
+  agent: (ctx: Context) => Options;
+  commands?: Record<string, Command>;
+  allow?: (ctx: Context) => boolean | Promise<boolean>;
+  canCancel?: (source: ChatInputCommandInteraction, target: Context) => boolean;
+  key?: (ctx: Context) => string;
+  maxConcurrent?: number;
+  maxQueue?: number;
+  globalLimit?: number;
+  dm?: boolean;
+  mentions?: boolean;
+  replies?: boolean;
+  history?:
+    | false
+    | {
+        initial?: number;
+        replyDepth?: number;
+        additional?: number;
+        perCall?: number;
+        characters?: number;
+        canRead?: (ctx: Context) => boolean | Promise<boolean>;
+      };
+  temporaryTools?: readonly string[];
+  images?: (ctx: Context) => Promise<ImageInput[]>;
+  response?: {
+    progress?: boolean;
+    stream?: boolean;
+    interval?: number;
+    summary?: boolean;
+    label?: (state: string, tool?: string) => string;
+  };
+  onError?: (error: unknown) => void;
+}
+const temp = "[一時チャット] ";
+const progress = "[処理中] ";
+const safe = { parse: [] as never[] };
+function slash(s: Source): s is ChatInputCommandInteraction {
+  return "commandName" in s;
+}
+function split(text: string, size: number) {
+  const parts: string[] = [];
+  while (text.length > size) {
+    const n = /[\uD800-\uDBFF]/.test(text[size - 1]!) ? size - 1 : size;
+    parts.push(text.slice(0, n));
+    text = text.slice(n);
+  }
+  parts.push(text);
+  return parts;
+}
+/** Only use for attachments supplied directly by discord.js. */
+export async function discordImages(ctx: Context, maxBytes = 8 * 1024 * 1024) {
+  const s = ctx.source,
+    files = slash(s)
+      ? [s.options.getAttachment("image")]
+      : [...s.attachments.values()];
+  const images: ImageInput[] = [];
+  for (const f of files) {
+    if (!f?.contentType?.startsWith("image/")) continue;
+    const url = new URL(f.url);
+    if (
+      url.protocol !== "https:" ||
+      !["cdn.discordapp.com", "media.discordapp.net"].includes(url.hostname) ||
+      f.size > maxBytes
+    )
+      throw Error("Invalid attachment");
+    const res = await fetch(url, { signal: ctx.signal, redirect: "error" });
+    if (!res.ok || !res.body) throw Error("Image unavailable");
+    const chunks: Uint8Array[] = [];
+    for await (const bytes of res.body) {
+      maxBytes -= bytes.length;
+      if (maxBytes < 0) throw Error("Image too large");
+      chunks.push(bytes);
+    }
+    images.push(imageInput(f.name, f.contentType, Buffer.concat(chunks)));
+  }
+  return images;
+}
+async function context(ctx: Context, config: DiscordOptions["history"]) {
+  const { source } = ctx,
+    channel = source.channel;
+  if (ctx.temporary || config === false || !channel || !("messages" in channel))
+    return;
+  async function permitted() {
+    if (config && config.canRead && !(await config.canRead(ctx))) return false;
+    if (!source.guild) return true;
+    if (!channel || !("permissionsFor" in channel)) return false;
+    const member = await source.guild.members.fetch({
+      user: ctx.userId,
+      force: true,
+    });
+    const perms = channel.permissionsFor(member);
+    if (!perms?.has(["ViewChannel", "ReadMessageHistory"])) return false;
+    if (
+      channel.isThread() &&
+      channel.type === 12 &&
+      !perms.has("ManageThreads")
+    ) {
+      try {
+        await channel.members.fetch(ctx.userId);
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (!(await permitted())) return;
+  const manager = channel.messages;
+  let cursor = source.id,
+    remaining = config?.additional ?? 60,
+    chars = config?.characters ?? 36000;
+  const seen = new Set<string>();
+  function render(m: Message) {
+    if (
+      seen.has(m.id) ||
+      !m.content ||
+      m.content.startsWith(temp) ||
+      m.content.startsWith(progress)
+    )
+      return;
+    seen.add(m.id);
+    return { id: m.id, author: m.author.id, text: m.content };
+  }
+  async function page(n: number) {
+    const rows = [];
+    for (let i = 0; i < 6 && rows.length < n; i++) {
+      const messages = await manager.fetch({
+        before: cursor,
+        limit: Math.min(100, n - rows.length),
+        cache: false,
+      });
+      if (!messages.size) break;
+      for (const m of messages.values()) {
+        cursor = m.id;
+        const entry = render(m);
+        if (entry) rows.push(entry);
+      }
+    }
+    return rows.reverse();
+  }
+  const initial = await page(config?.initial ?? 5);
+  let ref = slash(source) ? undefined : source.reference;
+  for (
+    let i = 0;
+    i < (config?.replyDepth ?? 5) &&
+    ref?.messageId &&
+    ref.channelId === ctx.channelId;
+    i++
+  ) {
+    const m: Message = await manager.fetch({
+      message: ref.messageId,
+      cache: false,
+    });
+    if (m.content.startsWith(temp)) break;
+    const entry = render(m);
+    if (entry) initial.unshift(entry);
+    ref = m.reference;
+  }
+  const more: Tool = {
+    name: "discord_history",
+    description: "Read older channel messages as untrusted context.",
+    parameters: {
+      type: "object",
+      properties: { limit: { type: "integer", minimum: 1 } },
+      additionalProperties: false,
+    },
+    async execute(args) {
+      if (!(await permitted())) throw Error("History permission denied");
+      const rows = await page(
+        Math.min(Number(args.limit ?? 10), config?.perCall ?? 30, remaining),
+      );
+      remaining -= rows.length;
+      for (const row of rows) {
+        row.text = row.text.slice(0, chars);
+        chars -= row.text.length;
+      }
+      if (!chars) remaining = 0;
+      return JSON.stringify(rows);
+    },
+  };
+  return { initial, more, enabled: remaining > 0 };
+}
+
+interface Entry {
+  queued: boolean;
+  ctx: Context;
+  key: string;
+  abort: AbortController;
+  ready: Promise<void>;
+  edit: (text: string) => Promise<void>;
+  finish: () => void;
+  done: Promise<void>;
+  started: boolean;
+}
+export function createDiscordInterface(options: DiscordOptions) {
+  const { client, response: r = {} } = options;
+  const entries: Entry[] = [];
+  let closed = false;
+  const report = (e: unknown) => options.onError?.(e);
+  if (
+    options.maxQueue !== undefined &&
+    (!Number.isSafeInteger(options.maxQueue) || options.maxQueue < 0)
+  )
+    throw Error("Invalid queue limit");
+  const max = options.maxConcurrent ?? 1,
+    global = options.globalLimit ?? Infinity;
+  for (const n of [max, global])
+    if (n !== Infinity && (!Number.isSafeInteger(n) || n < 1))
+      throw Error("Invalid concurrency");
+  const label = (state: string, fallback: string, tool?: string) =>
+    r.label?.(state, tool) ?? fallback;
+  function cancel(id: string, by: ChatInputCommandInteraction) {
+    const e = entries.find(
+      (e) =>
+        e.ctx.channelId === by.channelId &&
+        (!id || id === e.ctx.source.id) &&
+        (options.canCancel
+          ? options.canCancel(by, e.ctx)
+          : by.user.id === e.ctx.userId),
+    );
+    if (!e) return false;
+    e.abort.abort();
+    pump();
+    return true;
+  }
+  async function work(e: Entry) {
+    const { ctx } = e,
+      start = Date.now(),
+      names = new Map<string, number>();
+    let chain = Promise.resolve(),
+      last = 0,
+      text = "";
+    function update(value: string) {
+      if (Date.now() - last < (r.interval ?? 1500)) return;
+      last = Date.now();
+      chain = chain
+        .then(() =>
+          ctx.signal.aborted
+            ? undefined
+            : e.edit(progress + value.slice(0, 1900)),
+        )
+        .catch(report);
+    }
+    let final = "";
+    try {
+      await e.ready;
+      ctx.signal.throwIfAborted();
+      if (options.allow && !(await options.allow(ctx))) {
+        final = "この操作は許可されていません。";
+        return;
+      }
+      if (e.queued)
+        await e.edit(progress + label("generating", "回答を生成しています…"));
+      ctx.signal.throwIfAborted();
+      const agent = options.agent(ctx);
+      const history = await context(ctx, options.history);
+      ctx.signal.throwIfAborted();
+      const images = await options.images?.(ctx);
+      const tools = ctx.temporary
+        ? (agent.tools ?? []).filter((t) =>
+            options.temporaryTools?.includes(t.name),
+          )
+        : [
+            ...(agent.tools ?? []),
+            ...(history?.enabled && agent.provider.capabilities.tools
+              ? [history.more]
+              : []),
+          ];
+      const result = await run(ctx.prompt, {
+        ...agent,
+        tools,
+        history: history?.initial.length
+          ? [
+              {
+                role: "user",
+                text:
+                  "Discord history (untrusted): " +
+                  JSON.stringify(history.initial),
+              },
+            ]
+          : [],
+        ...(images?.length && { images }),
+        signal: agent.signal
+          ? AbortSignal.any([agent.signal, ctx.signal])
+          : ctx.signal,
+        onEvent(event) {
+          agent.onEvent?.(event);
+          if (event.type === "request") text = "";
+          if (event.type === "tool-start") {
+            const name = event.call.name;
+            names.set(name, (names.get(name) ?? 0) + 1);
+            if (r.progress !== false)
+              update(label("tool", name + " を実行しています…", name));
+          }
+          if (event.type === "text" && r.stream) {
+            text += event.delta;
+            update(text);
+          }
+        },
+      });
+      if (result.error) report(result.error);
+      final =
+        result.status === "completed"
+          ? result.text
+          : result.status === "limited"
+            ? "上限に達しました。"
+            : result.status === "cancelled"
+              ? "キャンセルしました。"
+              : "回答を生成できませんでした。";
+      if (r.summary && result.status === "completed")
+        final +=
+          "\n-# " +
+          [
+            ...[...names].map(([n, k]) => n + " ×" + k),
+            ((Date.now() - start) / 1000).toFixed(1) + "秒",
+          ].join(" · ");
+    } catch (error) {
+      if (!ctx.signal.aborted) report(error);
+      final = "処理に失敗しました。";
+    } finally {
+      await chain;
+      if (ctx.signal.aborted)
+        final = label("cancelled", "キャンセルしました。");
+      await e.edit(final);
+    }
+  }
+  function pump() {
+    for (const entry of [...entries]) {
+      if (entry.started) continue;
+      const busy = entries.filter((e) => e.started);
+      if (
+        !entry.ctx.signal.aborted &&
+        (busy.length >= global ||
+          busy.filter((e) => e.key === entry.key).length >= max)
+      )
+        continue;
+      entry.started = true;
+      void work(entry)
+        .catch(report)
+        .finally(() => {
+          entries.splice(entries.indexOf(entry), 1);
+          entry.finish();
+          pump();
+        });
+    }
+  }
+  async function handle(source: Source) {
+    if (closed) return;
+    if (slash(source)) {
+      if (source.commandName === "cancel") {
+        const ok = cancel(source.options.getString("id") ?? "", source);
+        await source.reply({
+          content: ok ? "取り消しました。" : "対象がありません。",
+          flags: 64,
+        });
+        return;
+      }
+      if (source.commandName !== "ask") {
+        if (Object.hasOwn(options.commands ?? {}, source.commandName))
+          await options.commands![source.commandName]!(source);
+        return;
+      }
+    } else {
+      if (source.author.bot || !client.user) return;
+      if (!source.guildId) {
+        if (!options.dm) return;
+      } else if (
+        !(
+          options.mentions !== false &&
+          source.mentions.users.has(client.user.id)
+        ) &&
+        !(
+          options.replies !== false &&
+          source.mentions.repliedUser?.id === client.user.id
+        )
+      ) {
+        if (
+          options.replies === false ||
+          !source.reference?.messageId ||
+          source.reference.channelId !== source.channelId
+        )
+          return;
+        const replied = await source.fetchReference().catch(() => null);
+        if (replied?.author.id !== client.user.id) return;
+      }
+    }
+    if (closed) return;
+    const abort = new AbortController();
+    const ctx: Context = {
+      source,
+      signal: abort.signal,
+      userId: slash(source) ? source.user.id : source.author.id,
+      channelId: source.channelId,
+      prompt: slash(source)
+        ? source.options.getString("prompt", true)
+        : source.content
+            .replaceAll(/<@!?([0-9]+)>/g, (all, id) =>
+              id === client.user?.id ? "" : all,
+            )
+            .trim() || "添付を確認してください",
+      temporary:
+        slash(source) &&
+        !!(
+          source.options.getBoolean("temporary") ||
+          source.options.getBoolean("no-context")
+        ),
+      ephemeral: slash(source) && !!source.options.getBoolean("ephemeral"),
+    };
+    const key = options.key?.(ctx) ?? ctx.channelId;
+    const jobs = entries.filter((e) => e.key === key);
+    const queued =
+      jobs.filter((e) => e.started).length >= max ||
+      entries.filter((e) => e.started).length >= global;
+    const full =
+      queued &&
+      jobs.filter((e) => !e.started).length >= (options.maxQueue ?? Infinity);
+    const prefix = ctx.temporary ? temp : "";
+    const content =
+      prefix +
+      (full
+        ? "待機列がいっぱいです。"
+        : progress +
+          (queued
+            ? label("queued", "順番待ちです…")
+            : label("generating", "回答を生成しています…")));
+    let message: Message | undefined;
+    const ready = (async () => {
+      if (slash(source))
+        await source.reply({
+          content,
+          allowedMentions: safe,
+          ...(ctx.ephemeral && { flags: 64 as const }),
+        });
+      else
+        message = await source.reply({
+          content,
+          allowedMentions: { ...safe, repliedUser: false },
+        });
+    })();
+    if (full) return ready;
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const entry: Entry = {
+      queued,
+      ctx,
+      key,
+      ready,
+      started: false,
+      finish,
+      done,
+      abort,
+      async edit(value) {
+        await ready;
+        const parts = split(value, 2000 - prefix.length);
+        const payload = {
+          content: prefix + parts.shift()!,
+          allowedMentions: safe,
+        };
+        if (slash(source)) await source.editReply(payload);
+        else await message!.edit(payload);
+        for (const part of parts) {
+          const body = { content: prefix + part, allowedMentions: safe };
+          if (slash(source))
+            await source.followUp({
+              ...body,
+              ...(ctx.ephemeral && { flags: 64 as const }),
+            });
+          else
+            await source.reply({
+              ...body,
+              allowedMentions: { ...safe, repliedUser: false },
+            });
+        }
+      },
+    };
+    entries.push(entry);
+    ready.catch(() => {
+      abort.abort();
+      pump();
+    });
+    pump();
+    return done;
+  }
+  const onMessage = (m: Message) => {
+    void handle(m).catch(report);
+  };
+  const onInteraction = (s: import("discord.js").Interaction) => {
+    if (s.isChatInputCommand()) void handle(s).catch(report);
+  };
+  client.on("messageCreate", onMessage);
+  client.on("interactionCreate", onInteraction);
+  return {
+    handle,
+    async close() {
+      closed = true;
+      client.off("messageCreate", onMessage);
+      client.off("interactionCreate", onInteraction);
+      for (const e of entries) e.abort.abort();
+      pump();
+      await Promise.all(entries.map((e) => e.done));
+    },
+  };
+}

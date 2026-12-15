@@ -11,6 +11,7 @@ let selected = sessionStorage.getItem("conversation") || "";
 let online = false,
   sending = false;
 const statusNames = {
+  waiting: "再開待ち",
   running: "実行中",
   queued: "待機中",
   completed: "完了",
@@ -27,7 +28,8 @@ const time = new Intl.DateTimeFormat("ja-JP", {
 const input = $("textarea"),
   scrollArea = $("#scroll"),
   dialog = $("dialog");
-const active = (t) => ["running", "queued", "cancelling"].includes(t.status);
+const active = (t) =>
+  ["running", "waiting", "queued", "cancelling"].includes(t.status);
 
 function element(tag, text, css) {
   const node = document.createElement(tag);
@@ -41,6 +43,7 @@ function controls() {
 function select(id) {
   drafts.set(selected, input.value);
   selected = id;
+  $("#image").value = "";
   sessionStorage.setItem("conversation", id);
   input.value = drafts.get(id) ?? "";
   $("#error").textContent = "";
@@ -55,6 +58,11 @@ function menu(show) {
 }
 $("#menu").onclick = () => menu(!document.body.classList.contains("show"));
 $("#new").onclick = () => select("");
+$("#temp").onclick = () => select("temp");
+$("#forget").onclick = async () => {
+  if (!(await request("/forget", { conversationId: selected })).ok)
+    $("#error").textContent = "先に実行を停止してください。";
+};
 input.oninput = controls;
 input.onkeydown = (e) => {
   if (!e.isComposing && e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -83,9 +91,28 @@ $("form").onsubmit = async (e) => {
   controls();
   $("#error").textContent = "";
   try {
+    const file = $("#image").files[0];
+    const images = [];
+    if (file) {
+      if (file.size > 8 * 1024 * 1024) throw Error();
+      const reader = new FileReader();
+      const url = await new Promise((ok, fail) => {
+        reader.onload = () => ok(reader.result);
+        reader.onerror = fail;
+        reader.readAsDataURL(file);
+      });
+      images.push({
+        name: file.name,
+        mimeType: file.type,
+        data: url.split(",")[1],
+      });
+    }
     const res = await request("/tasks", {
+      images,
+      temporary: id === "temp",
+      follow: !file,
       prompt,
-      conversationId: id || undefined,
+      conversationId: id === "temp" ? undefined : id || undefined,
     });
     if (!res.ok) throw new Error();
     const { conversationId } = await res.json();
@@ -145,12 +172,19 @@ function article(id, task) {
     ),
     element("span", time.format(task.createdAt)),
   );
-  if (["running", "queued"].includes(task.status)) {
+  if (["running", "waiting", "queued"].includes(task.status)) {
     const button = element("button", "取り消す");
     button.onclick = () => cancel(id, task.id);
     row.append(button);
   }
-  node.append(element("div", task.prompt, "prompt"), row);
+  node.append(
+    element(
+      "div",
+      [task.prompt, ...(task.additions ?? [])].join("\n"),
+      "prompt",
+    ),
+    row,
+  );
   task.turns.forEach((turn, i) => {
     node.append(
       element("div", "モデル要求 " + (i + 1), "turn"),
@@ -198,8 +232,12 @@ function bottom() {
 }
 function render(follow = bottom()) {
   const chat = chats.get(selected);
+  $("#forget").hidden = !chat?.temporary;
   $("#welcome").hidden = !!chat;
-  $("#title").textContent = chat?.tasks[0].prompt ?? "新しい会話";
+  $("#title").textContent =
+    chat?.temporary || selected === "temp"
+      ? "一時チャット"
+      : (chat?.tasks[0].prompt ?? "新しい会話");
   input.placeholder = chat ? "追加の指示を入力…" : "作業内容を入力…";
   const byRecent = [...chats.values()].sort(
     (a, b) => b.tasks.at(-1).createdAt - a.tasks.at(-1).createdAt,
@@ -210,7 +248,7 @@ function render(follow = bottom()) {
       button.setAttribute("aria-current", String(selected === c.id));
       const count = c.tasks.filter(active).length;
       button.append(
-        element("span", c.tasks[0].prompt),
+        element("span", (c.temporary ? "一時 · " : "") + c.tasks[0].prompt),
         element(
           "small",
           count ? String(count) : c.tasks.length,
@@ -233,6 +271,13 @@ function connection(label, connected) {
   controls();
 }
 function receive(event) {
+  if (event.removed) {
+    chats.delete(event.removed);
+    if (selected === event.removed) select("");
+    drafts.delete(event.removed);
+    render();
+    return;
+  }
   if (event.conversations) {
     chats.clear();
     for (const c of event.conversations) chats.set(c.id, c);

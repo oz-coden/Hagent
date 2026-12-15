@@ -1,3 +1,4 @@
+import { describeImage, type ImageInput } from "@hargeness/core";
 import { createServer, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -98,11 +99,17 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         res.end(Buffer.from(artifact.data, "base64"));
         return;
       }
-      if (req.method !== "POST" || !["/tasks", "/cancel"].includes(path))
+      if (
+        req.method !== "POST" ||
+        !["/tasks", "/cancel", "/forget"].includes(path)
+      )
         return end(404);
       if (req.headers["content-type"] !== "application/json") return end(415);
       let input = "";
-      for await (const chunk of req.setEncoding("utf8")) input += chunk;
+      for await (const chunk of req.setEncoding("utf8")) {
+        input += chunk;
+        if (input.length > 12 * 1024 * 1024) return end(413);
+      }
       let body;
       try {
         body = JSON.parse(input);
@@ -112,6 +119,8 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       if (!body || typeof body !== "object" || Array.isArray(body))
         return end(400);
       const { conversationId, taskId, prompt } = body;
+      if (path === "/forget")
+        return end(host.forget(conversationId) ? 204 : 409);
       if (path === "/cancel")
         return end(host.cancel(conversationId, taskId) ? 204 : 409);
       if (
@@ -120,7 +129,28 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         (conversationId !== undefined && typeof conversationId !== "string")
       )
         return end(400);
-      const result = host.submit(prompt, conversationId);
+      let images: ImageInput[] = [];
+      if (body.images !== undefined) {
+        if (!Array.isArray(body.images) || body.images.length > 4)
+          return end(400);
+        try {
+          images = body.images.map(({ name, data, mimeType }: ImageInput) => {
+            const image = { name, data, mimeType, id: crypto.randomUUID() };
+            if (typeof name !== "string") throw Error();
+            describeImage(image);
+            return image;
+          });
+        } catch {
+          return end(400);
+        }
+      }
+      const result = host.submit(
+        prompt,
+        conversationId,
+        body.temporary === true,
+        body.follow === true,
+        images,
+      );
       if (!result) return end(404);
       res.writeHead(202, { "Content-Type": "application/json" });
       res.end(JSON.stringify(result));

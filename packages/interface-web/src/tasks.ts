@@ -1,4 +1,16 @@
-import { run, type Message, type Options, type Status } from "@hargeness/core";
+import { scheduler } from "@hargeness/scheduler";
+import {
+  advance,
+  turn,
+  type Limits,
+  type Turn as LogicalTurn,
+} from "@hargeness/turns";
+import {
+  type ImageInput,
+  type Message,
+  type Options,
+  type Status,
+} from "@hargeness/core";
 
 interface Artifact {
   id: string;
@@ -10,6 +22,9 @@ interface Turn {
   tools: { name: string; output?: string }[];
 }
 interface Task {
+  checkpoint?: LogicalTurn;
+  images?: ImageInput[];
+  additions?: string[];
   id: string;
   prompt: string;
   createdAt: number;
@@ -18,6 +33,7 @@ interface Task {
   artifacts: Artifact[];
 }
 export interface Conversation {
+  temporary?: boolean;
   format: 1;
   id: string;
   history: Message[];
@@ -30,6 +46,8 @@ export interface WebStore {
 }
 
 export interface TaskContext {
+  temporary: boolean;
+  resumeData?: unknown;
   conversationId: string;
   taskId: string;
   prompt: string;
@@ -39,6 +57,8 @@ export interface TaskContext {
 }
 
 export interface WebOptions {
+  turnLimits?: (context: { conversationId: string; taskId: string }) => Limits;
+  temporaryTools?: readonly string[];
   agent(context: TaskContext): Omit<Options, "history">;
   store?: WebStore;
   port?: number;
@@ -51,7 +71,7 @@ function completedHistory(history: Message[]) {
   const completed: Message[] = [];
   let start = 0;
   for (const [i, message] of history.entries()) {
-    if (message.role === "user") start = i;
+    if (message.role === "user" && !message.additional) start = i;
     if (message.role === "assistant" && !message.calls?.length) {
       for (; start <= i; start++) completed.push(history[start]!);
     }
@@ -62,7 +82,8 @@ function completedHistory(history: Message[]) {
 function visible(c: Conversation) {
   return {
     id: c.id,
-    tasks: c.tasks.map(({ artifacts, ...task }) => ({
+    temporary: !!c.temporary,
+    tasks: c.tasks.map(({ artifacts, checkpoint, images, ...task }) => ({
       ...task,
       artifacts: artifacts.map(({ id, name, data }) => ({
         id,
@@ -81,8 +102,46 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
   >();
   let closed = false;
 
+  const clock = scheduler({
+    onError: (e) => options.onError?.(e),
+    onEvent: (e) => {
+      if (e.status === "completed") clock.delete(e.taskId);
+    },
+  });
+  const timers = new Map<string, string>();
+  function unschedule(t: Task) {
+    const id = timers.get(t.id);
+    if (id) {
+      clock.cancel(id);
+      clock.delete(id);
+      timers.delete(t.id);
+    }
+  }
+  function wake(c: Conversation, t: Task) {
+    if (closed || t.status !== "waiting") return;
+    t.status = "queued";
+    dispatch(c);
+  }
+  clock.register("wake", ({ data, taskId }) => {
+    const [id, tid] = data as string[];
+    if (timers.get(tid!) !== taskId) return;
+    timers.delete(tid!);
+    const c = conversations.get(id!),
+      t = c?.tasks.find((t) => t.id === tid);
+    if (c && t) wake(c, t);
+  });
+  function wait(c: Conversation, t: Task) {
+    timers.set(
+      t.id,
+      clock.schedule({
+        type: "wake",
+        at: t.checkpoint!.wake!.at,
+        data: [c.id, t.id],
+      }),
+    );
+  }
   function save(c: Conversation) {
-    options.store?.set(c.id, structuredClone(c));
+    if (!c.temporary) options.store?.set(c.id, structuredClone(c));
     notify({ conversation: visible(c) });
   }
 
@@ -104,6 +163,7 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
   for (const c of conversations.values()) {
     let changed = false;
     for (const task of c.tasks) {
+      if (task.status === "waiting") wait(c, task);
       if (["queued", "running", "cancelling"].includes(task.status)) {
         task.status = "interrupted";
         changed = true;
@@ -112,6 +172,7 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
     if (changed) save(c);
   }
 
+  clock.start();
   async function execute(
     c: Conversation,
     t: Task,
@@ -121,7 +182,18 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
     save(c);
     let open = true;
     try {
+      const ids = { conversationId: c.id, taskId: t.id };
+      const state = (t.checkpoint ??= turn(
+        t.prompt,
+        c.temporary
+          ? { maxResumes: 0 }
+          : (options.turnLimits?.(ids) ?? { maxResumes: 0 }),
+        c.history,
+        t.id,
+      ));
       const agent = options.agent({
+        temporary: !!c.temporary,
+        resumeData: state.wake?.data,
         conversationId: c.id,
         taskId: t.id,
         prompt: t.prompt,
@@ -146,10 +218,16 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       const signal = agent.signal
         ? AbortSignal.any([controller.signal, agent.signal])
         : controller.signal;
-      const result = await run(t.prompt, {
+      const result = await advance(state, {
         ...agent,
         signal,
-        history: structuredClone(c.history),
+        ...(t.images && !state.wake && { images: t.images }),
+        ...(c.temporary && {
+          tools:
+            agent.tools?.filter((tool) =>
+              options.temporaryTools?.includes(tool.name),
+            ) ?? [],
+        }),
         onEvent(event) {
           if (!open) return;
           agent.onEvent?.(event);
@@ -175,7 +253,12 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       // Failed runs may contain a bare prompt or a partially executed tool batch.
       if (result.status === "completed") {
         t.turns.at(-1)!.text = result.text;
-        c.history = result.messages;
+        // A resumed prompt belongs to the same committed turn on restore.
+        c.history = result.messages.map((m) => {
+          if (m.role !== "user" || !m.images) return m;
+          const { images, ...rest } = m;
+          return rest;
+        });
       }
       if (result.error) options.onError?.(result.error);
     } catch (error) {
@@ -184,19 +267,30 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
     } finally {
       open = false;
     }
+    if (t.status !== "waiting") delete t.checkpoint;
+    delete t.images;
     // An intermediate write can fail the run. Only release the queue once
     // its terminal state (including a failure) has been saved.
     save(c);
   }
 
   function dispatch(c: Conversation) {
-    if (closed || active.has(c.id)) return;
+    if (
+      closed ||
+      active.has(c.id) ||
+      c.tasks.some((t) => t.status === "waiting")
+    )
+      return;
     const next = c.tasks.find((t) => t.status === "queued");
     if (!next) return;
     const controller = new AbortController();
     const done = execute(c, next, controller).then(
       () => {
         active.delete(c.id);
+        if (next.status === "waiting") {
+          wait(c, next);
+          return;
+        }
         dispatch(c);
       },
       (error) => {
@@ -215,14 +309,57 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       conversations: Array.from(conversations.values(), visible),
       closed,
     }),
-    submit(prompt: string, id?: string) {
+    forget(id: string) {
+      const c = conversations.get(id);
+      if (!c?.temporary || active.has(id)) return false;
+      conversations.delete(id);
+      notify({ removed: id });
+      return true;
+    },
+    submit(
+      prompt: string,
+      id?: string,
+      temporary = false,
+      follow = false,
+      images?: ImageInput[],
+    ) {
       if (closed) throw new Error("Host stopped");
       const c: Conversation | undefined =
         id === undefined
-          ? { format: 1, id: crypto.randomUUID(), tasks: [], history: [] }
+          ? {
+              format: 1,
+              ...(temporary && { temporary: true }),
+              id: crypto.randomUUID(),
+              tasks: [],
+              history: [],
+            }
           : conversations.get(id);
-      if (!c) return;
+      if (!c || (temporary && !c.temporary)) return;
+      const current = c.tasks.find(
+        (t) => t.status === "running" || t.status === "waiting",
+      );
+      if (follow && current?.checkpoint) {
+        if (images?.length) throw Error("Attach images to a new task");
+        const state = current.checkpoint;
+        if (state.status === "waiting" || state.status === "running") {
+          state.instructions.push(prompt);
+          (current.additions ??= []).push(prompt);
+          try {
+            save(c);
+          } catch (error) {
+            state.instructions.pop();
+            current.additions.pop();
+            throw error;
+          }
+          if (current.status === "waiting") {
+            unschedule(current);
+            wake(c, current);
+          }
+          return { conversationId: c.id, taskId: current.id };
+        }
+      }
       const task: Task = {
+        ...(images?.length && { images }),
         id: crypto.randomUUID(),
         prompt,
         createdAt: Date.now(),
@@ -248,6 +385,13 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       if (t.status === "running") {
         t.status = "cancelling";
         active.get(id)?.controller.abort();
+      } else if (t.status === "waiting") {
+        unschedule(t);
+        delete t.checkpoint;
+        t.status = "cancelled";
+        save(c);
+        dispatch(c);
+        return true;
       } else if (t.status === "queued") t.status = "cancelled";
       else return false;
       save(c);
@@ -261,6 +405,7 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
     },
     async stop() {
       closed = true;
+      await clock.stop();
       for (const { controller } of active.values()) controller.abort();
       await Promise.all(Array.from(active.values(), (a) => a.done));
     },
