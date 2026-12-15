@@ -594,9 +594,14 @@ test("persistent scheduled turn resumes once after restart, manual steering repl
     turnLimits: () => ({ maxResumes: 1, maxRequests: 2 }),
     agent: ({ resumeData }) => ({
       model: "offline",
+      vision: () => "vision",
       provider: {
         capabilities: { streaming: false, tools: true },
-        async generate({ messages }) {
+        async generate({ messages, model }) {
+          assert.equal(
+            model,
+            messages.some((m) => m.images?.length) ? "vision" : "offline",
+          );
           const prompt = messages.at(-1).text;
           seen.push(prompt);
           if (prompt === "start")
@@ -626,7 +631,12 @@ test("persistent scheduled turn resumes once after restart, manual steering repl
     db.close();
   });
   let api = client(web);
-  const first = await api.submit("start");
+  const first = await (
+    await api.request("/tasks", {
+      prompt: "start",
+      images: [{ name: "ci.png", mimeType: "image/png", data: "YWJj" }],
+    })
+  ).json();
   await api.waitFor(
     (chats) => chats.get(first.conversationId).tasks[0].status === "waiting",
   );

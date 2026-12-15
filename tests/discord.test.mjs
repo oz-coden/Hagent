@@ -218,3 +218,60 @@ test("discord.js client and slash definitions compose with SQLite notifications 
     { content: "hello", allowedMentions: { parse: [] } },
   ]);
 });
+
+for (const mode of ["match", "unrelated", "failure", "cancel"]) {
+  test(
+    "reply lookup keeps FIFO and releases reservation on " + mode,
+    { timeout: 3000 },
+    async (t) => {
+      const gate = Promise.withResolvers(),
+        seen = [],
+        sent = [];
+      const bot = createDiscordInterface({
+        client: client(),
+        globalLimit: 1,
+        history: false,
+        agent: agent(async (r) => {
+          seen.push(r.messages.at(-1).text);
+          return { text: "ok" };
+        }),
+      });
+      t.after(() => bot.close());
+      const first = bot.handle({
+        id: "first",
+        author: { id: "me" },
+        guildId: "g",
+        channelId: "a",
+        content: "first",
+        reference: { channelId: "a", messageId: "prior" },
+        mentions: { users: new Set() },
+        fetchReference: () => gate.promise,
+        reply: async (m) => {
+          sent.push(m);
+          return { edit: async () => {} };
+        },
+      });
+      const next = ask("second");
+      const second = bot.handle(next);
+      assert.match(next.sent[0].content, /順番待ち/);
+      await bot.handle(ask("other", "b"));
+      assert.deepEqual(seen, ["other"]);
+      if (mode === "cancel") {
+        await bot.handle({
+          ...ask("cancel", "a", { id: "first" }),
+          commandName: "cancel",
+        });
+        await second;
+      }
+      if (mode === "failure") gate.reject(Error("missing"));
+      else
+        gate.resolve({ author: { id: mode === "unrelated" ? "other" : "42" } });
+      await Promise.all([first, second]);
+      assert.deepEqual(
+        seen,
+        mode === "match" ? ["other", "first", "second"] : ["other", "second"],
+      );
+      assert.equal(sent.length, mode === "match" ? 1 : 0);
+    },
+  );
+}

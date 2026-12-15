@@ -17,3 +17,5 @@ clock.start();
 - get、list、update（設定全体の置換）、pause、resume、cancel、delete、runNow、history を提供します。停止は協調的です。ハンドラーは signal を確認してください。stop は新規起動を止めて実行中の処理を待ちます。
 - store は専用の Map または sqlite の table です。起動時は処理名を再登録して start を呼びます。永続化するデータには JSON で往復できる値を使用します。実行前に started を保存し、復旧時の未終了分は interrupted として残します。自動再試行はありません。外部操作の成否は利用側で照合します。
 - historyLimit は予約ごとに既定100件、retention は履歴の保持期間です。saveOutput は既定で無効です。履歴やエラーに含まれる情報と完了済み予約の削除はホストで管理します。通知先のエラーは onError へ渡します。
+
+一時停止中の runNow は指定した1回だけを実行し、停止状態と待機列を維持します。実行中の処理があれば Busy で拒否します。gracePeriod は予定の取り込み時と実行枠の割り当て時に検査し、待機時間を含む遅延が上限を超えると skipped にします。上限と一致する場合は実行できます。

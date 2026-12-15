@@ -250,11 +250,15 @@ export function scheduler(options: Settings = {}) {
         scheduledAt: j.pending.shift()!,
         status: "started",
       };
-      if (j.running.length && policy !== "parallel") {
+      const start = now();
+      if (
+        (j.running.length && policy !== "parallel") ||
+        start - e.scheduledAt > (j.spec.gracePeriod ?? Infinity)
+      ) {
         e.status = "skipped";
         record(j, e);
       } else {
-        e.startedAt = now();
+        e.startedAt = start;
         j.running.push(e);
       }
       events.push(e);
@@ -393,6 +397,23 @@ export function scheduler(options: Settings = {}) {
     runNow(id: string) {
       const j = get(id);
       if (stopped || j.state === "cancelled") throw Error("Inactive");
+      if (j.state === "paused") {
+        // Manual execution must never consume pending occurrences or grant resume.
+        if (j.running.length) throw Error("Busy");
+        const at = now();
+        const event: Execution = {
+          id: crypto.randomUUID(),
+          taskId: id,
+          scheduledAt: at,
+          startedAt: at,
+          status: "started",
+        };
+        j.running.push(event);
+        save(j);
+        emit(event);
+        launch(j, event);
+        return;
+      }
       j.state = "active";
       j.pending.push(now());
       drain(j);

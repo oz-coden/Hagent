@@ -221,6 +221,7 @@ async function context(ctx: Context, config: DiscordOptions["history"]) {
 }
 
 interface Entry {
+  checking: boolean;
   queued: boolean;
   ctx: Context;
   key: string;
@@ -364,7 +365,14 @@ export function createDiscordInterface(options: DiscordOptions) {
     }
   }
   function pump() {
+    // A pending reference check reserves FIFO order, not a global run slot.
+    const blocked = new Set<string>();
     for (const entry of [...entries]) {
+      if (entry.checking) {
+        blocked.add(entry.key);
+        continue;
+      }
+      if (blocked.has(entry.key) && !entry.ctx.signal.aborted) continue;
       if (entry.started) continue;
       const busy = entries.filter((e) => e.started);
       if (
@@ -385,6 +393,7 @@ export function createDiscordInterface(options: DiscordOptions) {
   }
   async function handle(source: Source) {
     if (closed) return;
+    let verify: (() => Promise<boolean>) | undefined;
     if (slash(source)) {
       if (source.commandName === "cancel") {
         const ok = cancel(source.options.getString("id") ?? "", source);
@@ -419,8 +428,9 @@ export function createDiscordInterface(options: DiscordOptions) {
           source.reference.channelId !== source.channelId
         )
           return;
-        const replied = await source.fetchReference().catch(() => null);
-        if (replied?.author.id !== client.user.id) return;
+        const botId = client.user.id;
+        verify = async () =>
+          (await source.fetchReference()).author.id === botId;
       }
     }
     if (closed) return;
@@ -447,12 +457,20 @@ export function createDiscordInterface(options: DiscordOptions) {
     };
     const key = options.key?.(ctx) ?? ctx.channelId;
     const jobs = entries.filter((e) => e.key === key);
-    const queued =
-      jobs.filter((e) => e.started).length >= max ||
-      entries.filter((e) => e.started).length >= global;
+    const slots = Math.max(
+      0,
+      Math.min(
+        max - jobs.filter((e) => e.started).length,
+        global - entries.filter((e) => e.started).length,
+      ),
+    );
+    const queued = jobs.some((e) => e.checking) || slots === 0;
+    // A lookup reserves the next position for its key. Further lookups count
+    // toward the same queue limit as already confirmed requests.
     const full =
       queued &&
-      jobs.filter((e) => !e.started).length >= (options.maxQueue ?? Infinity);
+      jobs.filter((e) => !e.started).length >=
+        slots + (options.maxQueue ?? Infinity);
     const prefix = ctx.temporary ? temp : "";
     const content =
       prefix +
@@ -463,7 +481,7 @@ export function createDiscordInterface(options: DiscordOptions) {
             ? label("queued", "順番待ちです…")
             : label("generating", "回答を生成しています…")));
     let message: Message | undefined;
-    const ready = (async () => {
+    const acknowledge = async () => {
       if (slash(source))
         await source.reply({
           content,
@@ -475,23 +493,36 @@ export function createDiscordInterface(options: DiscordOptions) {
           content,
           allowedMentions: { ...safe, repliedUser: false },
         });
-    })();
-    if (full) return ready;
+    };
+    if (full) {
+      if ((!verify || (await verify().catch(() => false))) && !closed)
+        await acknowledge();
+      return;
+    }
+    function respond() {
+      const pending = acknowledge();
+      pending.catch(() => {
+        abort.abort();
+        pump();
+      });
+      return pending;
+    }
     let finish!: () => void;
     const done = new Promise<void>((resolve) => {
       finish = resolve;
     });
     const entry: Entry = {
+      checking: !!verify,
       queued,
       ctx,
       key,
-      ready,
+      ready: verify ? Promise.resolve() : respond(),
       started: false,
       finish,
       done,
       abort,
       async edit(value) {
-        await ready;
+        await entry.ready;
         const parts = split(value, 2000 - prefix.length);
         const payload = {
           content: prefix + parts.shift()!,
@@ -515,10 +546,31 @@ export function createDiscordInterface(options: DiscordOptions) {
       },
     };
     entries.push(entry);
-    ready.catch(() => {
-      abort.abort();
-      pump();
-    });
+    if (verify) {
+      const discard = () => {
+        if (!entry.checking) return;
+        entry.checking = false;
+        entries.splice(entries.indexOf(entry), 1);
+        finish();
+        pump();
+      };
+      abort.signal.addEventListener("abort", discard, { once: true });
+      void verify()
+        .catch(() => false)
+        .then((matches) => {
+          abort.signal.removeEventListener("abort", discard);
+          if (!entry.checking) return;
+          if (!matches) {
+            discard();
+            return;
+          }
+          entry.checking = false;
+          entry.ready = respond();
+          pump();
+        });
+      return done;
+    }
+
     pump();
     return done;
   }
@@ -536,7 +588,7 @@ export function createDiscordInterface(options: DiscordOptions) {
       closed = true;
       client.off("messageCreate", onMessage);
       client.off("interactionCreate", onInteraction);
-      for (const e of entries) e.abort.abort();
+      for (const e of [...entries]) e.abort.abort();
       pump();
       await Promise.all(entries.map((e) => e.done));
     },

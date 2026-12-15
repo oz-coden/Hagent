@@ -21,3 +21,5 @@ const bot = createDiscordInterface({
 - history は初期5件、返信5段、追加30件ずつ、累計60件・36,000文字が既定です。false で無効化します。temporary または no-context では履歴を取得せず、temporaryTools に許可した Tool だけを提供します。ephemeral は応答の公開範囲です。公開した一時チャットは Discord 上に残ります。
 - images コールバックから画像を渡せます。discordImages は現在の依頼の Discord 添付を取得する補助関数です。画像の送信可否はホストが決めます。
 - commands の独自処理は Agent の待機列を経由しません。権限は独自処理でも必ず検査してください。toolCommand は引数変換・Core の検証・ホストの認可・結果整形を経てモデルを呼ばず実行できます。
+
+返信元の照会中も同じキーの受付順を保持します。照会自体は Bot 全体の実行枠を消費しません。Bot 宛てでない返信、照会失敗、照会中の取消の場合は順番を解放します。

@@ -1,5 +1,6 @@
 import {
   run,
+  describeImage,
   type Message,
   type Options,
   type Result,
@@ -29,6 +30,7 @@ export interface Turn {
   calls: number;
   limits: Limits;
   wake?: Wake;
+  visionModel?: string;
   instructions: string[];
 }
 export function turn(
@@ -131,8 +133,48 @@ export async function advance(
     deadline === undefined ? Infinity : Math.max(0, deadline - now());
   const deadlineSignal =
     delay <= 2147483647 ? AbortSignal.timeout(delay) : undefined;
+  // Recheck the original image selection before forwarding saved pixels.
+  // Older checkpoints carry images but no recorded model.
+  let model = options.model;
+  if (wake) {
+    const original = t.messages.findLast(
+      (m) => m.role === "user" && m.images?.length,
+    );
+    if (original?.role === "user" && original.images) {
+      try {
+        const choice =
+          options.vision?.(original.text, original.images.map(describeImage)) ??
+          true;
+        const approved = typeof choice === "string" ? choice : model;
+        if (
+          !choice ||
+          !approved.trim() ||
+          (t.visionModel !== undefined && t.visionModel !== approved)
+        )
+          throw Error("Original vision model is no longer available");
+        model = t.visionModel = approved;
+      } catch (error) {
+        t.status = "failed";
+        return {
+          status: "failed",
+          messages: t.messages,
+          text: "",
+          usage: [],
+          turns: 0,
+          calls: 0,
+          error: error instanceof Error ? error : Error(String(error)),
+        };
+      }
+    }
+  }
   const result = await run(prompt, {
     ...options,
+    model,
+    vision(prompt, files) {
+      const choice = options.vision?.(prompt, files) ?? true;
+      if (choice) t.visionModel = typeof choice === "string" ? choice : model;
+      return choice;
+    },
     history: t.messages,
     ...(deadlineSignal && {
       signal: options.signal

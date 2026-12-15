@@ -170,3 +170,29 @@ for (const factory of [openai, openaiResponses, openrouter, gemini]) {
     },
   );
 }
+
+test("vision selection survives manual and automatic wakes, and denies revoked access", async () => {
+  for (const mode of ["auto", "manual", "revoked", "legacy"]) {
+    const t = turn("read image", { maxResumes: 2 });
+    const seen = [];
+    const agent = {
+      ...model(async (req) => {
+        seen.push(req.model);
+        return seen.length === 1 ? later : { text: "ok" };
+      }),
+      vision: (prompt) => (prompt === "read image" ? "vision" : false),
+    };
+    await advance(t, { ...agent, images: [image] }, () => 0);
+    const restored = JSON.parse(JSON.stringify(t));
+    assert.equal(restored.visionModel, "vision");
+    if (mode === "legacy") delete restored.visionModel;
+    if (mode === "manual") restored.instructions.push("inspect now");
+    if (mode === "revoked") agent.vision = () => false;
+    const res = await advance(restored, agent, () => 10000);
+    assert.equal(res.status, mode === "revoked" ? "failed" : "completed");
+    assert.deepEqual(
+      seen,
+      mode === "revoked" ? ["vision"] : ["vision", "vision"],
+    );
+  }
+});

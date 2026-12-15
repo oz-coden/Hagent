@@ -159,3 +159,88 @@ test("fixed interval latest jumps over a long outage without accumulating a back
   assert.deepEqual(seen, [now]);
   assert.equal(next.get(id).next, now + 1);
 });
+
+test("manual-only tool grant cannot resume a paused job, including after restart", async (t) => {
+  const db = sqlite(":memory:");
+  t.after(() => db.close());
+  const store = db.table("jobs"),
+    seen = [];
+  let now = 0;
+  const s = scheduler({ store, now: () => now });
+  s.register("send", (e) => seen.push(e.scheduledAt));
+  const id = s.schedule({ type: "send", every: 10, count: 2 });
+  s.pause(id);
+  const [manual] = scheduleTools(s, ["run"], (op) => op === "run");
+  await invokeTool(manual, { id });
+  await s.idle();
+  await s.stop();
+  assert.equal(store.get(id).state, "paused");
+  const restored = scheduler({ store, now: () => now });
+  restored.register("send", (e) => seen.push(e.scheduledAt));
+  now = 10;
+  restored.tick(true);
+  await restored.idle();
+  assert.deepEqual(seen, [0]);
+  assert.equal(restored.get(id).occurrences, 0);
+  assert.equal(restored.resume(id), true);
+  await restored.idle();
+  assert.deepEqual(seen, [0, 10]);
+  await restored.stop();
+});
+
+test("manual execution preserves a paused queue and does not overlap an active handler", async () => {
+  let now = 0;
+  const seen = [],
+    s = scheduler({ now: () => now });
+  const id = s.schedule({ type: "work", every: 10, overlap: "queue" });
+  s.register("work", (e) => seen.push(e.scheduledAt));
+  now = 20;
+  s.tick();
+  s.pause(id);
+  assert.throws(() => s.runNow(id), /Busy/);
+  await s.idle();
+  now = 25;
+  s.runNow(id);
+  await s.idle();
+  assert.deepEqual(seen, [10, 25]);
+  assert.deepEqual(s.get(id).pending, [20]);
+  assert.equal(s.get(id).state, "paused");
+  s.resume(id);
+  await s.idle();
+  assert.deepEqual(seen, [10, 25, 20]);
+  await s.stop();
+});
+
+test("grace period includes queue latency and accepts its exact boundary", async () => {
+  for (const latency of [5, 6]) {
+    let now = 10;
+    const s = scheduler({ now: () => now }),
+      seen = [],
+      gate = Promise.withResolvers();
+    s.register("slow", async (e) => {
+      seen.push(e.scheduledAt);
+      await gate.promise;
+    });
+    const id = s.schedule({
+      type: "slow",
+      startAt: 10,
+      every: 10,
+      count: 2,
+      overlap: "queue",
+      gracePeriod: 5,
+    });
+    s.tick();
+    await Promise.resolve();
+    now = 20;
+    s.tick();
+    now += latency;
+    gate.resolve();
+    await s.idle();
+    assert.deepEqual(seen, latency === 5 ? [10, 20] : [10]);
+    assert.equal(
+      s.history(id).at(-1).status,
+      latency === 5 ? "completed" : "skipped",
+    );
+    await s.stop();
+  }
+});
