@@ -1,6 +1,15 @@
 import { Ajv } from "ajv";
 import formats from "ajv-formats";
 
+import {
+  perform,
+  render,
+  ToolError,
+  failure,
+  type Tool,
+  type ToolResult,
+} from "./tools.js";
+
 export type Fields = Record<string, unknown>;
 export interface ToolDefinition {
   name: string;
@@ -16,9 +25,15 @@ export interface ToolContext {
   signal: AbortSignal;
   callId: string;
 }
-export interface Tool extends ToolDefinition {
-  execute(args: Fields, context: ToolContext): Promise<string> | string;
-}
+export {
+  defineTool,
+  ToolError,
+  type Tool,
+  type ToolResult,
+  type ToolFailure,
+} from "./tools.js";
+// Heterogeneous tool lists lose static argument types at the schema boundary.
+type RegisteredTool = Tool<any, any>;
 export interface Reply {
   text: string;
   calls?: ToolCall[];
@@ -111,7 +126,8 @@ export interface Options {
   model: string;
   system?: string;
   history?: readonly Message[];
-  tools?: readonly Tool[];
+  tools?: readonly RegisteredTool[];
+  toolErrors?: "stop" | "return";
   maxTurns?: number;
   maxCalls?: number;
   signal?: AbortSignal;
@@ -128,7 +144,7 @@ export interface Result {
   error?: Error;
 }
 
-function registry(tools: readonly Tool[]) {
+function registry(tools: readonly RegisteredTool[]) {
   const ajv = new Ajv({
     ownProperties: true,
     strictSchema: true,
@@ -138,22 +154,37 @@ function registry(tools: readonly Tool[]) {
   formats.default(ajv, { keywords: false });
   const entries = new Map<
     string,
-    { tool: Tool; validate: ReturnType<typeof ajv.compile> }
+    {
+      tool: RegisteredTool;
+      output?: ReturnType<typeof ajv.compile>;
+      validate: ReturnType<typeof ajv.compile>;
+    }
   >();
   for (const tool of tools) {
     if (!tool.name.trim() || entries.has(tool.name))
       throw new Error("Invalid or duplicate tool: " + tool.name);
-    if (tool.parameters.$async)
+    if (
+      tool.timeoutMs !== undefined &&
+      (!Number.isInteger(tool.timeoutMs) ||
+        tool.timeoutMs < 1 ||
+        tool.timeoutMs > 2147483647)
+    )
+      throw Error("Invalid tool timeout");
+    if (tool.parameters.$async || tool.outputSchema?.$async)
       throw new Error("Expected synchronous JSON Schema");
-    entries.set(tool.name, { tool, validate: ajv.compile(tool.parameters) });
+    entries.set(tool.name, {
+      tool,
+      validate: ajv.compile(tool.parameters),
+      ...(tool.outputSchema && { output: ajv.compile(tool.outputSchema) }),
+    });
   }
   return entries;
 }
 
 /** Run a host-selected Tool without a model request. */
-export async function invokeTool(
-  tool: Tool,
-  args: Fields,
+export async function invokeTool<I extends object, O>(
+  tool: Tool<I, O>,
+  args: NoInfer<I>,
   options: Pick<Options, "authorize" | "signal"> = {},
 ) {
   const signal = options.signal ?? new AbortController().signal;
@@ -161,24 +192,49 @@ export async function invokeTool(
   const call = {
     name: tool.name,
     id: crypto.randomUUID(),
-    args: structuredClone(args),
+    args: structuredClone(args) as Fields,
   };
+  const entry = registry([tool]).get(call.name)!;
   if (
     !args ||
     typeof args !== "object" ||
     Array.isArray(args) ||
-    !registry([tool]).get(call.name)!.validate(call.args)
+    !entry.validate(call.args)
   )
-    throw Error("Invalid arguments: " + call.name);
+    throw new ToolError({
+      code: "INVALID_ARGUMENTS",
+      message: "Invalid arguments: " + call.name,
+      outcome: "not-executed",
+    });
   if (
     options.authorize &&
     (await options.authorize(structuredClone(call), signal)) !== true
   )
-    throw Error("Tool denied: " + call.name);
+    throw new ToolError({
+      code: "DENIED",
+      message: "Tool denied: " + call.name,
+      outcome: "not-executed",
+    });
   signal.throwIfAborted();
-  const output = await tool.execute(call.args, { signal, callId: call.id });
-  if (typeof output !== "string") throw Error("Expected string tool output");
-  return output;
+  return perform(
+    tool,
+    call.args as I,
+    { signal, callId: call.id },
+    entry.output,
+  );
+}
+
+export async function tryInvokeTool<I extends object, O>(
+  tool: Tool<I, O>,
+  args: NoInfer<I>,
+  options: Pick<Options, "authorize" | "signal"> = {},
+): Promise<ToolResult<O>> {
+  try {
+    return { ok: true, value: await invokeTool(tool, args, options) };
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    return failure(error);
+  }
 }
 
 /** A fresh run. Only fully answered tool batches are committed to history. */
@@ -304,18 +360,31 @@ async function execute(prompt: string, options: Options): Promise<Result> {
           throw new Error("Invalid tool call ID");
         ids.add(call.id);
         const entry = available.get(call.name);
-        if (!entry) throw new Error("Unknown tool: " + call.name);
-        if (
+        let problem: ToolError | undefined;
+        if (!entry)
+          problem = new ToolError({
+            code: "UNKNOWN_TOOL",
+            message: "Unknown tool: " + call.name,
+            outcome: "not-executed",
+          });
+        else if (
           !call.args ||
           typeof call.args !== "object" ||
           Array.isArray(call.args) ||
           !entry.validate(call.args)
         )
-          throw new Error("Invalid arguments: " + call.name);
-        return { call, tool: entry.tool };
+          problem = new ToolError({
+            code: "INVALID_ARGUMENTS",
+            message: "Invalid arguments: " + call.name,
+            outcome: "not-executed",
+          });
+        if (problem && options.toolErrors !== "return") throw problem;
+        return { call, entry, problem };
       });
       const results: Message[] = [];
-      for (const { call, tool } of plan) {
+      for (const item of plan) {
+        const { call, entry } = item;
+        let problem = item.problem;
         const skip = () =>
           results.push({
             role: "tool",
@@ -329,10 +398,17 @@ async function execute(prompt: string, options: Options): Promise<Result> {
         }
         signal.throwIfAborted();
         if (
+          !problem &&
           options.authorize &&
           (await options.authorize(structuredClone(call), signal)) !== true
-        )
-          throw new Error("Tool denied: " + call.name);
+        ) {
+          problem = new ToolError({
+            code: "DENIED",
+            message: "Tool denied: " + call.name,
+            outcome: "not-executed",
+          });
+          if (options.toolErrors !== "return") throw problem;
+        }
         signal.throwIfAborted();
         if (changed()) {
           skip();
@@ -341,12 +417,22 @@ async function execute(prompt: string, options: Options): Promise<Result> {
         emit({ type: "tool-start", call: structuredClone(call) });
         signal.throwIfAborted();
         calls++;
-        const output = await tool.execute(structuredClone(call.args), {
-          signal,
-          callId: call.id,
-        });
-        if (typeof output !== "string")
-          throw new Error("Expected string tool output");
+        let output: string;
+        try {
+          if (problem) throw problem;
+          const { tool, output: check } = entry!;
+          const value = await perform(
+            tool,
+            structuredClone(call.args),
+            { signal, callId: call.id },
+            check,
+          );
+          output = render(tool, value);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (options.toolErrors !== "return") throw error;
+          output = JSON.stringify(failure(error));
+        }
         results.push({
           role: "tool",
           name: call.name,

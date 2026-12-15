@@ -6,7 +6,7 @@ Hargeness は Node.js でエージェントを構成するためのライブラ�
 
 1. ホストは Provider、モデル、任意のシステム指示・履歴・Tool・制限・AbortSignal を Core の run に渡します。Interface は任意です。履歴は完了済みの会話を渡し、実行済みの呼び出しを再生しません。
 2. Core は Provider に会話と Tool の定義だけを渡します。Provider は本文の差分を通知し、完結した応答を返します。呼び出し ID と返答の対応、署名などのプロトコル固有情報を保ちます。同じ会話の途中でモデルや Provider を変更する場合、履歴の変換・要約はホストが担います。
-3. Core は一応答内の呼び出しをまとめて検査し、登録、引数、実行枠を確認します。各実行直前にホストが許可を判定できます。実行は配列順で、結果を会話に追加してから次の応答を求めます。Tool は表示可能な文字列を返します。コマンドの非ゼロ終了など修正可能な結果は文字列に含め、例外は Run を停止します。
+3. Core は一応答内の呼び出しをまとめて検査し、登録、引数、実行枠を確認します。各実行直前にホストが許可を判定できます。実行は配列順で、結果を会話に追加してから次の応答を求めます。Tool の戻り値はモデルへの送信時に文字列に変換します。既定では例外で停止します。ホストは toolErrors: "return" を指定し、失敗をモデルに渡して継続できます。
 4. 呼び出しのない回答で完了します。取消、上限、失敗は区別します。イベントは進捗観測用です。中断時に進行中の操作の結果は不明な場合があります。完了した副作用の取消や外部処理の停止は保証しません。自動再送はしません。
 
 Core は実行中の状態だけを持ちます。回数は Run ごとにホストが指定し、時間は AbortSignal で制御します。Provider と Tool はシグナルに協調して停止する契約です。履歴、利用量、Tool の結果には機密情報が含まれ得ます。記録、表示、送信の範囲はホストが決めます。拡張は同じ TypeScript 契約を実装する通常のオブジェクトで、登録用の基盤や公式実装の特権はありません。
@@ -31,7 +31,7 @@ OpenAI Responses はホストの履歴で会話を継続します。Provider は
 
 ## 開発計画
 
-以下のパッケージ名にはすべて `@hargeness/` が付きます。Phase 3 以降は設計上の接続先です。
+以下のパッケージ名にはすべて `@hargeness/` が付きます。Phase 4B 以降は設計上の接続先です。
 
 | Phase | 範囲と確認する動作 |
 | --- | --- |
@@ -39,7 +39,11 @@ OpenAI Responses はホストの履歴で会話を継続します。Provider は
 | 1 | core、provider-openai / openrouter / gemini、interface-cli、tool-shell、skills。直接呼び出しと CLI でモデルから Tool を経て回答に至る。provider-openai は Chat Completions と Responses を選択できる。provider-http は各社の通信処理の共有部分。 |
 | 2 | interface-web で依頼・進捗・追加指示・成果物・取消・再接続。storage-sqlite は任意の永続化実装。accounting は Provider を包み、親子の利用枠、使用回数、使用量、原価、予算を管理。実行結果、使用量確定、原価確定は独立に記録。memory は長期記憶の管理と Tool を提供する。 |
 | 3 | scheduler でタイマー、リマインダー、日時・定期実行、変更・取消と再開を扱う。interface-discord でメンション、返信、スラッシュコマンド、進捗、取消、予約通知を扱う。 |
-| 4 | tool-web-search、tool-web-fetch、tool-weather、tool-sandbox。一般利用者のコードを隔離し、停止時にもホストの Shell を使わない。 |
+| 4A | core の型付き Tool と失敗結果、accounting の複数枠の事前予約・精算・通知。 |
+| 4B | fallback は優先順・巡回・独自選択、候補別の利用再開時刻と手動停止を扱う。cache は明示的に許可した Tool の結果を権限範囲別に保存し、強制更新・保存なしを選べる。 |
+| 4C | tool-web-search で Tavily・Brave・Exa を一つの検索 Tool にまとめる。tool-web-fetch は HTTP 取得・本文抽出・Markdown 変換、tool-weather は WeatherAPI を扱う。 |
+| 4D | sandbox はホストの隔離環境を使い、毎回初期化する。QuickJS と、コードまたは ID で指定する Program に対応する。ホストが Tool、状態保存、通知、Agent 起動を個別に許可する。障害時に Shell へ切り替えない。 |
+| 4E | Scheduler から Program を実行し、必要な場合だけ Agent を起動して Discord に通知する経路を検証する。 |
 | 利用アプリの移行 | 既存の Discord Bot を公式拡張とアプリ固有の設定で構成し、既存データの移行と運用を検証して切り替える。 |
 | 5 | 移行後に subagents による別設定の子 Run への同期・非同期の委譲、並列実行、結果取得、取消と、connector-mcp による外部 MCP サーバーの Tool の変換を実装する。 |
 | 6 | 利用アプリを組み立てて統合検証し、配布・公開する。 |

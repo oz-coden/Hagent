@@ -62,3 +62,35 @@ export function phaseThree(agent: Parameters<typeof session>[0]["agent"]) {
   const state = turn("hello", { maxResumes: 1 });
   return { state, tools, session: session({ agent }), createDiscordInterface };
 }
+
+import { defineTool, tryInvokeTool, invokeTool } from "@hargeness/core";
+import { createBudget, type BudgetState } from "@hargeness/accounting";
+interface WeatherInput {
+  city: string;
+}
+export async function typedTools(store: ReturnType<typeof sqlite>) {
+  const weather = defineTool<WeatherInput, { temperature: number }>({
+    name: "weather",
+    description: "forecast",
+    parameters: { type: "object" },
+    execute({ city }) {
+      return { temperature: city.length };
+    },
+    toModel(value) {
+      return String(value.temperature);
+    },
+  });
+  const result = await tryInvokeTool(weather, { city: "Yokohama" });
+  if (result.ok) result.value.temperature.toFixed();
+  // @ts-expect-error Missing required city.
+  await invokeTool(weather, {});
+  createBudget([{ key: "api", mode: "reserve", unit: "calls", limit: 5 }], {
+    store: store.table<BudgetState>("budgets"),
+  });
+  return run("test", {
+    tools: [weather],
+    model: "test",
+    provider: openai({ apiKey: "test" }),
+    toolErrors: "return",
+  });
+}
