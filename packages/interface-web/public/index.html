@@ -16,6 +16,7 @@
         >Hargeness
       </div>
       <button id="new"><span aria-hidden="true">＋</span>新しい会話</button>
+      <button id="temp">一時チャット</button>
       <h2>会話</h2>
       <nav aria-label="会話"></nav>
     </aside>
@@ -25,7 +26,8 @@
           ☰
         </button>
         <strong id="title">新しい会話</strong>
-        <span id="connection" role="status">接続中</span>
+        <button id="forget" hidden>一時チャットを終了</button
+        ><span id="connection" role="status">接続中</span>
       </header>
       <div id="scroll">
         <section id="welcome">
@@ -49,7 +51,13 @@
             required
           ></textarea>
           <div class="controls">
-            <small>Ctrl / ⌘ + Enter で送信</small>
+            <label
+              >画像
+              <input
+                id="image"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+            /></label>
             <button id="send" disabled>
               送信 <span aria-hidden="true">↑</span>
             </button>

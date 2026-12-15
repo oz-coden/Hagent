@@ -25,8 +25,49 @@ export interface Reply {
   /** Provider-owned round-trip data, e.g. signed parts. */
   metadata?: Fields;
 }
+export interface ImageInput {
+  id: string;
+  name: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+  data: string;
+}
+export type ImageInfo = Omit<ImageInput, "data"> & { size: number };
+export function describeImage(image: ImageInput): ImageInfo {
+  const { id, name, mimeType, data } = image;
+  if (
+    !id ||
+    !name ||
+    !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(
+      mimeType,
+    ) ||
+    typeof data !== "string" ||
+    !data ||
+    Buffer.from(data, "base64").toString("base64") !== data
+  )
+    throw Error("Invalid image");
+  return { id, name, mimeType, size: Buffer.byteLength(data, "base64") };
+}
+export function imageInput(
+  name: string,
+  mimeType: string,
+  bytes: Uint8Array,
+): ImageInput {
+  const image = {
+    id: crypto.randomUUID(),
+    name,
+    mimeType: mimeType as ImageInput["mimeType"],
+    data: Buffer.from(bytes).toString("base64"),
+  };
+  describeImage(image);
+  return image;
+}
 export type Message =
-  | { role: "user"; text: string }
+  | {
+      role: "user";
+      text: string;
+      images?: readonly ImageInput[];
+      additional?: boolean;
+    }
   | ({ role: "assistant" } & Reply)
   | { role: "tool"; id: string; name: string; text: string };
 
@@ -50,7 +91,8 @@ export interface Provider {
   capabilities: { streaming: boolean; tools: boolean };
   generate(request: Request): Promise<Reply>;
 }
-export type Status = "completed" | "cancelled" | "limited" | "failed";
+export type Status =
+  "waiting" | "completed" | "cancelled" | "limited" | "failed";
 export type RunEvent =
   | { type: "request"; turn: number }
   | { type: "text"; delta: string }
@@ -60,6 +102,11 @@ export type RunEvent =
   | { type: "end"; status: Status };
 
 export interface Options {
+  images?: readonly ImageInput[];
+  /** Return false for metadata only, true for native input, or select a vision model for this run. */
+  vision?(prompt: string, files: ImageInfo[]): boolean | string;
+  takeInstructions?(): string[];
+  pauseAfterTools?(): boolean;
   provider: Provider;
   model: string;
   system?: string;
@@ -101,6 +148,37 @@ function registry(tools: readonly Tool[]) {
     entries.set(tool.name, { tool, validate: ajv.compile(tool.parameters) });
   }
   return entries;
+}
+
+/** Run a host-selected Tool without a model request. */
+export async function invokeTool(
+  tool: Tool,
+  args: Fields,
+  options: Pick<Options, "authorize" | "signal"> = {},
+) {
+  const signal = options.signal ?? new AbortController().signal;
+  signal.throwIfAborted();
+  const call = {
+    name: tool.name,
+    id: crypto.randomUUID(),
+    args: structuredClone(args),
+  };
+  if (
+    !args ||
+    typeof args !== "object" ||
+    Array.isArray(args) ||
+    !registry([tool]).get(call.name)!.validate(call.args)
+  )
+    throw Error("Invalid arguments: " + call.name);
+  if (
+    options.authorize &&
+    (await options.authorize(structuredClone(call), signal)) !== true
+  )
+    throw Error("Tool denied: " + call.name);
+  signal.throwIfAborted();
+  const output = await tool.execute(call.args, { signal, callId: call.id });
+  if (typeof output !== "string") throw Error("Expected string tool output");
+  return output;
 }
 
 /** A fresh run. Only fully answered tool batches are committed to history. */
@@ -149,6 +227,33 @@ async function execute(prompt: string, options: Options): Promise<Result> {
     }
     if (tools.length && !provider.capabilities.tools)
       throw new Error("Provider does not support tools");
+    let selected = model;
+    if (options.images?.length) {
+      const files = options.images.map(describeImage);
+      const choice = options.vision?.(prompt, files) ?? true;
+      if (typeof choice === "string") {
+        if (!choice.trim()) throw Error("No vision model");
+        selected = choice;
+      }
+      messages[messages.length - 1] = choice
+        ? { role: "user", text: prompt, images: options.images }
+        : {
+            role: "user",
+            text:
+              prompt +
+              "\nAttachments (metadata only): " +
+              JSON.stringify(files),
+          };
+    }
+    const pending: string[] = [];
+    function changed() {
+      pending.push(...(options.takeInstructions?.() ?? []));
+      return pending.length > 0;
+    }
+    function append() {
+      for (const text of pending.splice(0))
+        messages.push({ role: "user", text, additional: true });
+    }
     const available = registry(tools);
     const definitions = tools.map(({ name, description, parameters }) => ({
       name,
@@ -163,7 +268,7 @@ async function execute(prompt: string, options: Options): Promise<Result> {
       usage.push(undefined);
       let streamed = false;
       const reply = await provider.generate({
-        model,
+        model: selected,
         system,
         signal,
         messages: [...messages],
@@ -186,6 +291,10 @@ async function execute(prompt: string, options: Options): Promise<Result> {
       if (!batch.length) {
         if (!reply.text) throw new Error("Empty model reply");
         messages.push(assistant);
+        if (changed()) {
+          append();
+          continue;
+        }
         return finish("completed", reply.text);
       }
       if (calls + batch.length > maxCalls) return finish("limited");
@@ -207,6 +316,17 @@ async function execute(prompt: string, options: Options): Promise<Result> {
       });
       const results: Message[] = [];
       for (const { call, tool } of plan) {
+        const skip = () =>
+          results.push({
+            role: "tool",
+            name: call.name,
+            id: call.id,
+            text: "Not executed. Reassess after new instructions.",
+          });
+        if (changed() || options.pauseAfterTools?.()) {
+          skip();
+          continue;
+        }
         signal.throwIfAborted();
         if (
           options.authorize &&
@@ -214,6 +334,10 @@ async function execute(prompt: string, options: Options): Promise<Result> {
         )
           throw new Error("Tool denied: " + call.name);
         signal.throwIfAborted();
+        if (changed()) {
+          skip();
+          continue;
+        }
         emit({ type: "tool-start", call: structuredClone(call) });
         signal.throwIfAborted();
         calls++;
@@ -233,6 +357,8 @@ async function execute(prompt: string, options: Options): Promise<Result> {
       }
       messages.push(assistant, ...results);
       signal.throwIfAborted();
+      if (changed()) append();
+      else if (options.pauseAfterTools?.()) return finish("waiting");
     }
     return finish("limited");
   } catch (error) {

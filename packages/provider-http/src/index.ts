@@ -115,7 +115,19 @@ export async function* events(
 }
 
 function message(m: Message, router: boolean) {
-  if (m.role === "user") return { role: m.role, content: m.text };
+  if (m.role === "user")
+    return {
+      role: m.role,
+      content: m.images?.length
+        ? [
+            { type: "text", text: m.text },
+            ...m.images.map((i) => ({
+              type: "image_url",
+              image_url: { url: "data:" + i.mimeType + ";base64," + i.data },
+            })),
+          ]
+        : m.text,
+    };
   if (m.role === "tool")
     return { role: m.role, tool_call_id: m.id, content: m.text };
   return {

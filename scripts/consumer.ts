@@ -50,3 +50,15 @@ export async function extensions(provider: Provider) {
   await web.close();
   db.close();
 }
+
+import { scheduler, type Job } from "@hargeness/scheduler";
+import { turn, scheduleTools } from "@hargeness/turns";
+import { createDiscordInterface } from "@hargeness/interface-discord";
+import { session } from "@hargeness/interface-cli";
+export function phaseThree(agent: Parameters<typeof session>[0]["agent"]) {
+  const db = sqlite(":memory:");
+  const clock = scheduler({ store: db.table<Job>("jobs") });
+  const tools = scheduleTools(clock, ["list"], () => true);
+  const state = turn("hello", { maxResumes: 1 });
+  return { state, tools, session: session({ agent }), createDiscordInterface };
+}

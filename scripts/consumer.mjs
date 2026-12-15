@@ -43,6 +43,10 @@ try {
   const archive = (name) =>
     join(root, packs.find((p) => p.name === "@hargeness/" + name).filename);
   for (const name of [
+    "scheduler",
+    "turns",
+    "interface-discord",
+    "interface-cli",
     "interface-web",
     "storage-sqlite",
     "accounting",
@@ -53,10 +57,18 @@ try {
       join(cwd, "package.json"),
       JSON.stringify({ private: true, type: "module" }),
     );
-    const files =
-      name === "storage-sqlite"
-        ? [archive(name)]
-        : [archive("core"), archive(name)];
+    const files = ["scheduler", "storage-sqlite"].includes(name)
+      ? [archive(name)]
+      : [
+          archive("core"),
+          ...(["turns", "interface-cli", "interface-web"].includes(name)
+            ? [archive("scheduler")]
+            : []),
+          ...(["interface-cli", "interface-web"].includes(name)
+            ? [archive("turns")]
+            : []),
+          archive(name),
+        ];
     npm(["install", "--prefer-offline", ...files], cwd);
     copyFileSync("scripts/packed.mjs", join(cwd, "packed.mjs"));
     execFileSync(process.execPath, ["packed.mjs", name], {
@@ -64,7 +76,7 @@ try {
       stdio: "inherit",
     });
   }
-  console.log("Verified four isolated extension installs");
+  console.log("Verified eight isolated extension installs");
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ private: true, type: "module" }),

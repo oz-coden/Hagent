@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sqlite } from "@hargeness/storage-sqlite";
+import { reminders } from "../examples/reminders.mjs";
+
+test("one-shot notifications survive restart and uncertain sends are never replayed", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "reminders-"));
+  const path = join(dir, "db.sqlite");
+  let db = sqlite(path);
+  t.after(() => { db.close(); rmSync(dir, { recursive: true }); });
+  const calls = [];
+  const open = () => reminders(db.table("reminders"), async (channel, body) => {
+    assert.equal(channel, "room");
+    assert.deepEqual(body.allowed_mentions.parse, []);
+    calls.push(body.content);
+    if (body.content === "uncertain") throw Error("lost response");
+  });
+  const host = open();
+  const add = (at, text) => host.schedule({ owner: "a", channel: "room", at, text });
+  const id = add(10, "cancelled");
+  assert.equal(host.cancel(id, "b"), false);
+  assert.equal(host.cancel(id, "a"), true);
+  add(10, "first");
+  const uncertain = add(11, "uncertain");
+  add(12, "last");
+  await host.dispatch(9);
+  assert.deepEqual(calls, []);
+  db.close();
+  db = sqlite(path);
+  await Promise.all([open().dispatch(10), open().dispatch(10)]);
+  await assert.rejects(open().dispatch(11), /lost response/);
+  db.close();
+  db = sqlite(path);
+  assert.equal(db.table("reminders").get(uncertain).state, "unknown");
+  await open().dispatch(12);
+  assert.deepEqual(calls, ["first", "uncertain", "last"]);
+});

@@ -17,3 +17,7 @@ export function ask(provider, model, prompt) {
 戻り値は Promise<Result> です。引数解析と終了コードはホストが決めます。実行例はリポジトリの examples/develop.mjs にあります。
 
 [公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+
+## 継続セッション
+
+session({ agent, limits, temporary, temporaryTools, terminal }) は同じ会話に対する submit、cancel、clear、close を提供します。実行中の submit は追加入力、再開待ちでの submit は手動再開になります。clear と close は非同期です。一時チャットの履歴はセッション内だけに残ります。画像は submit(prompt, images) の新規 Turn に渡します。

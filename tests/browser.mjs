@@ -27,6 +27,7 @@ test(
           provider: {
             capabilities: { streaming: true, tools: true },
             async generate({ messages, onText, signal }) {
+              const prompt = messages.findLast((m) => m.role === "user").text;
               if (prompt === "停止") {
                 onText("処理中");
                 await new Promise((_, reject) =>
@@ -121,7 +122,8 @@ test(
     await page.locator("summary").click();
     await page.getByText(/created/).waitFor();
     await send(page, "テストして");
-    await page.getByText("待機中").waitFor();
+    await page.getByText(/テストして/).waitFor();
+    assert.equal(await page.locator("article").count(), 1);
     ready.resolve();
     await page.getByText("検証完了").waitFor();
     await page.locator("summary").last().click();
@@ -154,3 +156,54 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test("temporary image chat never persists and can be discarded", async (t) => {
+  const map = new Map(),
+    requests = [];
+  const host = await serveWeb({
+    store: map,
+    agent: ({ temporary }) => {
+      assert.equal(temporary, true);
+      return {
+        model: "default",
+        vision: () => "vision",
+        provider: {
+          capabilities: { tools: true, streaming: false },
+          async generate(req) {
+            requests.push(req);
+            return { text: "画像を確認しました" };
+          },
+        },
+      };
+    },
+  });
+  t.after(() => host.close());
+  const browser = await chromium.launch(
+    process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : { channel: "chrome" },
+  );
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.goto(host.url);
+  await page.locator("#temp").click();
+  await page
+    .locator("#image")
+    .setInputFiles({
+      name: "test.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("test"),
+    });
+  await page.getByRole("textbox").fill("説明して");
+  await page.locator("#send").click();
+  await page.getByText("画像を確認しました").waitFor();
+  assert.equal(requests[0].model, "vision");
+  assert.equal(requests[0].messages[0].images[0].name, "test.png");
+  assert.equal(map.size, 0);
+  await page.reload();
+  await page.getByText("画像を確認しました").waitFor();
+  await page.locator("#forget").click();
+  await page.getByText("何を依頼しますか？").waitFor();
+  assert.equal(await page.locator("nav button").count(), 0);
+});

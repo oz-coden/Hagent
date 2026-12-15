@@ -36,6 +36,15 @@
     },
     {
       "path": "packages/storage-sqlite"
+    },
+    {
+      "path": "packages/scheduler"
+    },
+    {
+      "path": "packages/interface-discord"
+    },
+    {
+      "path": "packages/turns"
     }
   ]
 }

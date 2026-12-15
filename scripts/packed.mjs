@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hargeness/" + name);
 switch (name) {
+  case "interface-cli":
+    assert.equal(typeof api.session, "function");
+    break;
+  case "interface-discord":
+    assert.equal(typeof api.createDiscordInterface, "function");
+    break;
+  case "turns":
+    assert.equal(api.turn("hi", { maxResumes: 1 }).resumes, 0);
+    break;
+  case "scheduler":
+    await api.scheduler().stop();
+    break;
   case "interface-web": {
     const host = await api.serveWeb({ agent: () => assert.fail() });
     try {

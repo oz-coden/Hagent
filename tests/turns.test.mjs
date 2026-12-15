@@ -1,0 +1,198 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { run, imageInput } from "@hargeness/core";
+import { turn, advance } from "@hargeness/turns";
+import { session } from "@hargeness/interface-cli";
+import { openai, openaiResponses } from "@hargeness/provider-openai";
+import { gemini } from "@hargeness/provider-gemini";
+import { openrouter } from "@hargeness/provider-openrouter";
+const model = (generate) => ({
+  provider: { capabilities: { streaming: false, tools: true }, generate },
+  model: "default",
+});
+const later = {
+  text: "",
+  calls: [
+    {
+      name: "schedule_resume",
+      args: { after: 10000, instruction: "check", data: { ci: 42 } },
+      id: "1",
+    },
+  ],
+};
+test("durable turn counts only autonomous resumes and carries tool results", async () => {
+  const t = turn("start", { maxResumes: 1, maxRequests: 2, maxCalls: 1 });
+  await advance(
+    t,
+    model(async () => later),
+    () => 0,
+  );
+  assert.equal(t.status, "waiting");
+  assert.deepEqual(t.wake.data, { ci: 42 });
+  const restored = JSON.parse(JSON.stringify(t));
+  const r = await advance(
+    restored,
+    model(async (req) => {
+      assert.deepEqual(
+        req.messages.map((m) => m.role),
+        ["user", "assistant", "tool", "user"],
+      );
+      assert.equal(req.messages.at(-1).text, "check");
+      assert.equal(req.tools.length, 0);
+      return { text: "done" };
+    }),
+    () => 10000,
+  );
+  assert.equal(r.status, "completed");
+  assert.equal(restored.requests, 2);
+  assert.equal(restored.calls, 1);
+  assert.equal(restored.resumes, 1);
+});
+test("turn budget and deadline survive suspension", async () => {
+  for (const limits of [{ maxRequests: 1 }, { deadline: 10001 }]) {
+    const t = turn("start", { maxResumes: 3, ...limits });
+    await advance(
+      t,
+      model(async () => later),
+      () => 0,
+    );
+    assert.equal(
+      (
+        await advance(
+          t,
+          model(() => assert.fail()),
+          () => 10002,
+        )
+      ).status,
+      "limited",
+    );
+  }
+});
+test("instructions received during a tool skip only unstarted work with matched call IDs", async () => {
+  const t = turn("one", { maxResumes: 0 });
+  let calls = 0;
+  const result = await advance(t, {
+    ...model(async (req) => {
+      if (req.messages.length === 1)
+        return {
+          text: "",
+          calls: ["1", "2"].map((id) => ({ id, name: "work", args: {} })),
+        };
+      assert.deepEqual(
+        req.messages.slice(-2).map((m) => m.text),
+        ["two", "three"],
+      );
+      assert.deepEqual(
+        req.messages.filter((m) => m.role === "tool").map((m) => m.id),
+        ["1", "2"],
+      );
+      return { text: "done" };
+    }),
+    tools: [
+      {
+        name: "work",
+        description: "",
+        parameters: { type: "object" },
+        execute() {
+          calls++;
+          t.instructions.push("two", "three");
+          return "done";
+        },
+      },
+    ],
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.status, "completed");
+});
+test("CLI wake by instruction cancels timer and does not consume a resume", async (t) => {
+  let n = 0;
+  const cli = session({
+    limits: { maxResumes: 1 },
+    agent: () =>
+      model(async (req) => {
+        if (!n++) return later;
+        assert.equal(req.messages.at(-1).text, "now");
+        assert.ok(req.tools.some((t) => t.name === "schedule_resume"));
+        return { text: "ok" };
+      }),
+  });
+  t.after(() => cli.close());
+  assert.equal((await cli.submit("start")).status, "waiting");
+  assert.equal((await cli.submit("now")).status, "completed");
+});
+test("CLI temporary session retains only local context until clear", async (t) => {
+  const seen = [];
+  const cli = session({
+    temporary: true,
+    agent: () => ({
+      ...model(async (r) => {
+        seen.push([r.messages.length, r.tools.length]);
+        return { text: "ok" };
+      }),
+      tools: [{ name: "memory" }],
+    }),
+  });
+  t.after(() => cli.close());
+  await cli.submit("one");
+  await cli.submit("two");
+  await cli.clear();
+  await cli.submit("new");
+  assert.deepEqual(seen, [
+    [1, 0],
+    [3, 0],
+    [1, 0],
+  ]);
+});
+const image = imageInput("secret.png", "image/png", Buffer.from("pixels"));
+for (const factory of [openai, openaiResponses, openrouter, gemini]) {
+  test(
+    "native image request and metadata-only mode: " + factory.name,
+    async () => {
+      const bodies = [];
+      const provider = factory({
+        apiKey: "test",
+        fetch: async (url, init) => {
+          bodies.push(JSON.parse(init.body));
+          return new Response("", { status: 400 });
+        },
+      });
+      for (const choice of ["vision", false])
+        await run("describe", {
+          provider,
+          model: "default",
+          images: [image],
+          vision: () => choice,
+        });
+      assert.equal(bodies.length, 2);
+      assert.ok(JSON.stringify(bodies[0]).includes(image.data));
+      assert.ok(!JSON.stringify(bodies[1]).includes(image.data));
+      assert.ok(JSON.stringify(bodies[1]).includes("secret.png"));
+    },
+  );
+}
+
+test("vision selection survives manual and automatic wakes, and denies revoked access", async () => {
+  for (const mode of ["auto", "manual", "revoked", "legacy"]) {
+    const t = turn("read image", { maxResumes: 2 });
+    const seen = [];
+    const agent = {
+      ...model(async (req) => {
+        seen.push(req.model);
+        return seen.length === 1 ? later : { text: "ok" };
+      }),
+      vision: (prompt) => (prompt === "read image" ? "vision" : false),
+    };
+    await advance(t, { ...agent, images: [image] }, () => 0);
+    const restored = JSON.parse(JSON.stringify(t));
+    assert.equal(restored.visionModel, "vision");
+    if (mode === "legacy") delete restored.visionModel;
+    if (mode === "manual") restored.instructions.push("inspect now");
+    if (mode === "revoked") agent.vision = () => false;
+    const res = await advance(restored, agent, () => 10000);
+    assert.equal(res.status, mode === "revoked" ? "failed" : "completed");
+    assert.deepEqual(
+      seen,
+      mode === "revoked" ? ["vision"] : ["vision", "vision"],
+    );
+  }
+});

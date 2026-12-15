@@ -1,0 +1,277 @@
+import { EventEmitter } from "node:events";
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createDiscordInterface,
+  toolCommand,
+} from "@hargeness/interface-discord";
+const client = () => Object.assign(new EventEmitter(), { user: { id: "42" } });
+function ask(id, channelId = "a", flags = {}) {
+  const sent = [],
+    record = (m) => sent.push(m);
+  return {
+    id,
+    channelId,
+    commandName: "ask",
+    user: { id: "me" },
+    sent,
+    options: {
+      getString: (k) => (k === "prompt" ? id : flags[k]),
+      getBoolean: (k) => !!flags[k],
+    },
+    reply: record,
+    editReply: record,
+    followUp: record,
+  };
+}
+const agent = (generate) => () => ({
+  model: "mock",
+  provider: { generate, capabilities: { streaming: true, tools: true } },
+});
+test("immediate acknowledgement, channel queues, global limit, cancellation and independent commands", async (t) => {
+  const seen = [],
+    gate = Promise.withResolvers(),
+    first = ask("first"),
+    second = ask("second"),
+    third = ask("third", "b");
+  const d = createDiscordInterface({
+    client: client(),
+    history: false,
+    commands: { custom: () => seen.push("custom") },
+    globalLimit: 2,
+    agent: agent(async (r) => {
+      seen.push(r.messages.at(-1).text);
+      await gate.promise;
+      return { text: "ok" };
+    }),
+  });
+  t.after(() => d.close());
+  const all = [first, second, third].map((s) => d.handle(s));
+  assert.match(second.sent[0].content, /順番待ち/);
+  await new Promise((resolve) => setImmediate(resolve));
+  await d.handle({ ...ask("other"), commandName: "custom" });
+  assert.deepEqual(seen, ["first", "third", "custom"]);
+  await d.handle({
+    ...ask("cancel", "a", { id: "second" }),
+    commandName: "cancel",
+  });
+  gate.resolve();
+  await Promise.all(all);
+  assert.match(second.sent.at(-1).content, /キャンセル/);
+  assert.equal(first.sent.at(-1).content, "ok");
+});
+test("temporary and ephemeral flags survive splitting without loading history or memory", async () => {
+  const s = ask("question", "a", { temporary: true, ephemeral: true });
+  let read = false;
+  s.channel = {
+    messages: {
+      fetch() {
+        read = true;
+      },
+    },
+  };
+  const d = createDiscordInterface({
+    client: client(),
+    agent: () => ({
+      ...agent(async (r) => {
+        assert.equal(r.tools.length, 0);
+        return { text: "😀".repeat(2200) };
+      })(),
+      tools: [{ name: "memory" }],
+    }),
+  });
+  await d.handle(s);
+  await d.close();
+  assert.equal(read, false);
+  assert.ok(s.sent.length >= 4);
+  for (const item of s.sent) {
+    assert.ok(item.content.length <= 2000);
+    assert.ok(item.content.startsWith("[一時チャット]"));
+  }
+  assert.equal(s.sent[0].flags, 64);
+  assert.equal(s.sent.at(-1).flags, 64);
+});
+test("ordinary mentions filter temporary history, stream, and cap history Tool", async () => {
+  const requests = [],
+    messages = [],
+    events = [];
+  const s = {
+    channelId: "a",
+    id: "20",
+    content: "<@42> hello",
+    author: { id: "1" },
+    guildId: "a",
+    mentions: { users: new Set(["42"]) },
+    channel: {
+      messages: {
+        async fetch({ before, limit }) {
+          events.push([before, limit]);
+          const result = new Map();
+          for (let i = +before - 1; i > 0 && result.size < limit; i--)
+            result.set(String(i), {
+              id: String(i),
+              author: { id: "2" },
+              content: i === 19 ? "[一時チャット] secret" : "public" + i,
+            });
+          return result;
+        },
+      },
+    },
+    async reply(body) {
+      messages.push(body.content);
+      return { edit: (item) => messages.push(item.content) };
+    },
+  };
+  const d = createDiscordInterface({
+    client: client(),
+    history: { additional: 2 },
+    response: { stream: true, interval: 0 },
+    agent: agent(async (r) => {
+      requests.push(r);
+      if (requests.length === 1)
+        return {
+          text: "",
+          calls: [{ id: "more", name: "discord_history", args: { limit: 50 } }],
+        };
+      r.onText("partial");
+      return { text: "complete" };
+    }),
+  });
+  await d.handle(s);
+  await d.close();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].messages.at(-1).text, "hello");
+  assert.ok(!JSON.stringify(requests).includes("secret"));
+  assert.equal(events.at(-1)[1], 2);
+  assert.ok(messages.some((m) => m.includes("partial")));
+  assert.equal(messages.at(-1), "complete");
+});
+test("direct tool command validates and authorizes without invoking a model", async () => {
+  let calls = 0;
+  const tool = {
+    name: "test",
+    description: "",
+    parameters: { type: "object", required: ["value"] },
+    execute() {
+      calls++;
+      return "ok";
+    },
+  };
+  const s = { ...ask("tool"), deferReply: async () => {} };
+  await assert.rejects(
+    toolCommand(
+      tool,
+      () => ({}),
+      () => ({}),
+    )(s),
+    /Invalid/,
+  );
+  await assert.rejects(
+    toolCommand(
+      tool,
+      () => ({ value: 0 }),
+      () => ({ authorize: () => false }),
+    )(s),
+    /denied/,
+  );
+  await toolCommand(
+    tool,
+    () => ({ value: 0 }),
+    () => ({}),
+  )(s);
+  assert.equal(calls, 1);
+  assert.equal(s.sent[0].content, "ok");
+});
+
+test("discord.js client and slash definitions compose with SQLite notifications without a login or model call", async (t) => {
+  const { Client } = await import("discord.js");
+  const { sqlite } = await import("@hargeness/storage-sqlite");
+  const { commands, attach } = await import("../examples/discord.mjs");
+  assert.deepEqual(
+    commands.map((c) => c.name),
+    ["ask", "cancel"],
+  );
+  const c = new Client({ intents: [] }),
+    db = sqlite(":memory:"),
+    sent = [];
+  c.channels.fetch = async () => ({
+    isSendable: () => true,
+    send: async (payload) => sent.push(payload),
+  });
+  const bot = attach({
+    client: c,
+    db,
+    userId: "me",
+    channelId: "room",
+    model: "mock",
+    provider: { generate: () => assert.fail() },
+  });
+  t.after(async () => {
+    await bot.close();
+    db.close();
+    await c.destroy();
+  });
+  bot.clock.schedule({ type: "notify", after: 0, data: "hello" });
+  bot.clock.tick();
+  await bot.clock.idle();
+  assert.deepEqual(sent, [
+    { content: "hello", allowedMentions: { parse: [] } },
+  ]);
+});
+
+for (const mode of ["match", "unrelated", "failure", "cancel"]) {
+  test(
+    "reply lookup keeps FIFO and releases reservation on " + mode,
+    { timeout: 3000 },
+    async (t) => {
+      const gate = Promise.withResolvers(),
+        seen = [],
+        sent = [];
+      const bot = createDiscordInterface({
+        client: client(),
+        globalLimit: 1,
+        history: false,
+        agent: agent(async (r) => {
+          seen.push(r.messages.at(-1).text);
+          return { text: "ok" };
+        }),
+      });
+      t.after(() => bot.close());
+      const first = bot.handle({
+        id: "first",
+        author: { id: "me" },
+        guildId: "g",
+        channelId: "a",
+        content: "first",
+        reference: { channelId: "a", messageId: "prior" },
+        mentions: { users: new Set() },
+        fetchReference: () => gate.promise,
+        reply: async (m) => {
+          sent.push(m);
+          return { edit: async () => {} };
+        },
+      });
+      const next = ask("second");
+      const second = bot.handle(next);
+      assert.match(next.sent[0].content, /順番待ち/);
+      await bot.handle(ask("other", "b"));
+      assert.deepEqual(seen, ["other"]);
+      if (mode === "cancel") {
+        await bot.handle({
+          ...ask("cancel", "a", { id: "first" }),
+          commandName: "cancel",
+        });
+        await second;
+      }
+      if (mode === "failure") gate.reject(Error("missing"));
+      else
+        gate.resolve({ author: { id: mode === "unrelated" ? "other" : "42" } });
+      await Promise.all([first, second]);
+      assert.deepEqual(
+        seen,
+        mode === "match" ? ["other", "first", "second"] : ["other", "second"],
+      );
+      assert.equal(sent.length, mode === "match" ? 1 : 0);
+    },
+  );
+}

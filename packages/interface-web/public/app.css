@@ -361,3 +361,17 @@ dialog::backdrop {
     font-size: 13px;
   }
 }
+
+#image {
+  max-width: 145px;
+}
+#temp,
+#forget {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 6px;
+  cursor: pointer;
+}
