@@ -12,14 +12,14 @@ import { accounting, type Charge } from "@hagent/accounting";
 import { memory, memoryTools, type MemoryEntry } from "@hagent/memory";
 import { sqlite } from "@hagent/storage-sqlite";
 
-import { identity, type State } from "@hagent/identity";
+import { identity, type State as IdentityState } from "@hagent/identity";
 import { scopes } from "@hagent/scope";
 import { instructions, compose, type Instruction } from "@hagent/instructions";
 export async function checkTypes() {
   const database = sqlite(":memory:");
   const accounts = identity({
     pepper: new Uint8Array(32),
-    store: database.table<State>("accounts"),
+    store: database.table<IdentityState>("accounts"),
   });
   const scope = accounts.single!.id;
   const notes = instructions(scope, database.table<Instruction>("notes"));
