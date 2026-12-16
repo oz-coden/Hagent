@@ -162,6 +162,7 @@ try {
           ? [
               "public/app.css",
               "public/app.js",
+              "public/workspace.js",
               "public/index.html",
               "public/admin.css",
               "public/admin.js",

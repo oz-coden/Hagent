@@ -1,3 +1,14 @@
+export type {
+  WorkspaceOptions,
+  Workspace,
+  Settings,
+  Catalog,
+  ResolvedSettings,
+  Field,
+  ChatSettings,
+  Group,
+  Value,
+} from "./workspace.js";
 export { webAdmin, type AdminOptions } from "./admin.js";
 import { describeImage, type ImageInput } from "@hagent/core";
 import { createServer, type ServerResponse } from "node:http";
@@ -39,6 +50,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
   }
   const pages = new Map([
     ["/", page("index.html", "text/html")],
+    ["/workspace.js", page("workspace.js", "text/javascript")],
     ["/app.js", page("app.js", "text/javascript")],
     ["/app.css", page("app.css", "text/css")],
   ]);
@@ -188,7 +200,9 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       }
       if (
         req.method !== "POST" ||
-        !["/tasks", "/cancel", "/forget", "/manage"].includes(path)
+        !["/tasks", "/cancel", "/forget", "/manage", "/workspace"].includes(
+          path,
+        )
       )
         return end(404);
       if (req.headers["content-type"] !== "application/json") return end(415);
@@ -208,6 +222,15 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         return end(400);
       if (accounts && accounts.resolve(credential)?.id !== userId)
         return end(401);
+      if (path === "/workspace") {
+        if (!options.workspace) return end(404);
+        try {
+          host.configure(userId, body);
+          return end(204);
+        } catch {
+          return end(409);
+        }
+      }
       if (path === "/manage") {
         if (!userId || !auth?.admin) return end(403);
         if (body.action === "remove" && options.store && !options.store.delete)
@@ -260,6 +283,8 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         body.follow === true,
         images,
         userId,
+        body.group,
+        body.once,
       );
       if (!result) return end(404);
       res.writeHead(202, { "Content-Type": "application/json" });

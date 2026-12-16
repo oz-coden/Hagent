@@ -16,8 +16,14 @@ if (!accounts.owner) {
 const ledger = accounting(db.table("usage"));
 const provider = {
   capabilities: { streaming: false, tools: false },
-  async generate({ messages }) {
-    return { text: "受信しました。" + messages.at(-1).text };
+  async generate({ messages, model }) {
+    return {
+      text:
+        "受信しました。" +
+        (model === "local-uppercase"
+          ? messages.at(-1).text.toUpperCase()
+          : messages.at(-1).text),
+    };
   },
 };
 const host = await serveWeb({
@@ -27,6 +33,16 @@ const host = await serveWeb({
     ledger,
   }),
   store: db.table("conversations"),
+  workspace: {
+    store: db.table("workspace"),
+    catalog: () => ({
+      models: [
+        { id: "local-echo", name: "Echo" },
+        { id: "local-uppercase", name: "Uppercase" },
+      ],
+      tools: [],
+    }),
+  },
   agent({ userId }) {
     return {
       model: "local-echo",
