@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/storage-sqlite",
-  "version": "0.2.0",
+  "name": "@hagent/storage-sqlite",
+  "version": "0.1.0",
+  "description": "SQLite document storage for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {

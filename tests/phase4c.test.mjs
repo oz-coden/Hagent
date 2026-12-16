@@ -1,19 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
-import { invokeTool, tryInvokeTool, run } from "@hargeness/core";
+import { invokeTool, tryInvokeTool, run } from "@hagent/core";
 import {
   webSearch,
   exa,
   brave,
   tavily,
   SearchError,
-} from "@hargeness/tool-web-search";
-import { weather, weatherApi } from "@hargeness/tool-weather";
-import { webFetch } from "@hargeness/tool-web-fetch";
-import { createFallback, retryAfter } from "@hargeness/fallback";
-import { createCache } from "@hargeness/cache";
-import { createBudget } from "@hargeness/accounting";
+} from "@hagent/tool-web-search";
+import { weather, weatherApi } from "@hagent/tool-weather";
+import { webFetch } from "@hagent/tool-web-fetch";
+import { createFallback, retryAfter } from "@hagent/fallback";
+import { createCache } from "@hagent/cache";
+import { createBudget } from "@hagent/accounting";
 
 const url = "https://example.org/news";
 const row = { url, title: "Item" };

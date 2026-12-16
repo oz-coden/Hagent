@@ -19,7 +19,7 @@ test("workspace imports use declared package roots and independent modules stay 
     const dir = join(root, name);
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
     const declared = Object.keys(pkg.dependencies ?? {}).filter((id) =>
-      id.startsWith("@hargeness/"),
+      id.startsWith("@hagent/"),
     );
     const used = new Set();
     for (const file of readdirSync(join(dir, "src"), { recursive: true })) {
@@ -33,8 +33,8 @@ test("workspace imports use declared package roots and independent modules stay 
             name + " crosses its source boundary: " + id,
           );
         }
-        if (!id.startsWith("@hargeness/")) continue;
-        assert.match(id, /^@hargeness\/[^/]+$/);
+        if (!id.startsWith("@hagent/")) continue;
+        assert.match(id, /^@hagent\/[^/]+$/);
         used.add(id);
       }
     }

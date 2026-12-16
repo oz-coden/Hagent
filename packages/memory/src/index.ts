@@ -1,4 +1,4 @@
-import type { Tool } from "@hargeness/core";
+import type { Tool } from "@hagent/core";
 
 export interface MemoryEntry {
   format: 1;

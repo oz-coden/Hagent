@@ -1,5 +1,5 @@
-import { notifyMeasurement, type Observer } from "@hargeness/core";
-import type { Provider, Usage } from "@hargeness/core";
+import { notifyMeasurement, type Observer } from "@hagent/core";
+import type { Provider, Usage } from "@hagent/core";
 
 export interface Limit {
   /** Identity of a shared budget, e.g. user, user/month or task. */

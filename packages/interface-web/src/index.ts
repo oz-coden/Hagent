@@ -1,4 +1,4 @@
-import { describeImage, type ImageInput } from "@hargeness/core";
+import { describeImage, type ImageInput } from "@hagent/core";
 import { createServer, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";

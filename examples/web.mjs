@@ -1,12 +1,12 @@
 // Offline demonstration for a trusted POSIX development host.
-import { serveWeb } from "@hargeness/interface-web";
-import { shell } from "@hargeness/tool-shell";
+import { serveWeb } from "@hagent/interface-web";
+import { shell } from "@hagent/tool-shell";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 
-const cwd = await mkdtemp(join(tmpdir(), "hargeness-web-"));
+const cwd = await mkdtemp(join(tmpdir(), "hagent-web-"));
 const terminal = shell({ cwd, env: { PATH: process.env.PATH } });
 const host = await serveWeb({
   onError: console.error,

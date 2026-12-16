@@ -1,4 +1,4 @@
-# Hargeness
+# Hagent
 
 TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI や Web、ホストでのコマンド実行、Agent Skills、永続化、会計、長期記憶を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
 
@@ -10,9 +10,19 @@ TypeScript でエージェントを組み立てるためのライブラリ群で
 - [Discord Interface](packages/interface-discord) は既存の discord.js Client に接続します。[接続例](examples/discord.mjs) は単一利用者の設定で、定型通知の配信にモデルを使いません。
 - [Web](packages/interface-web) と [CLI](packages/interface-cli) は一時チャット、追加指示、画像入力に対応します。CLI の単発実行では --temporary、--image、--vision-model を利用できます。画像対応は選択したモデルに依存します。
 
+## npm からの導入
+
+レジストリへの公開後は、利用するパッケージだけを選びます。たとえば OpenAI のモデルで実行するアプリでは次の組み合わせを使います。
+
+```sh
+npm install @hagent/core @hagent/provider-openai
+```
+
+0.x 系では API が変わることがあります。複数の公式パッケージを組み合わせる場合は同じバージョンに揃えてください。[配布物の検証と公開手順](docs/release.md)
+
 ## 通信なしで試す
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を使います。npm 公開前のため、リポジトリのルートでビルドします。
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を使います。サンプルを実行するには、リポジトリのルートでビルドします。
 
 ```sh
 npm ci --ignore-scripts
@@ -39,7 +49,7 @@ npm run cli -- --help
 
 [開発用ホスト](examples/web-develop.mjs) は OpenAI Responses と Shell を組み合わせます。**依頼を送ると外部 API の料金が発生し得ます。モデルは実行ユーザーの権限で任意のコマンドを確認なしで実行できます。** 信頼できる利用者 1 人の専用 VM と非特権ユーザーを使ってください。依頼、完了した会話、コマンド出力などがモデルに送られます。
 
-1. VM に上記の Node.js と npm、Git、作業に必要なツールを用意します。Hargeness のルートで `npm ci --ignore-scripts`、`npm run build` を実行します。
+1. VM に上記の Node.js と npm、Git、作業に必要なツールを用意します。Hagent のルートで `npm ci --ignore-scripts`、`npm run build` を実行します。
 2. VM の非公開の Bash 端末で次を実行します。ストリーミングと関数呼び出しに対応する Responses のモデル ID と、編集対象の既存ディレクトリを指定します。
 
 ```bash
@@ -102,9 +112,9 @@ unset OPENAI_API_KEY
 以下はビルド済みのワークスペースで動く ESM の例です。CLI に依存せず、Tool の採否や実行前の許可をアプリで決められます。
 
 ```js
-import { run } from "@hargeness/core";
-import { gemini } from "@hargeness/provider-gemini";
-import { discoverSkills, skillTool } from "@hargeness/skills";
+import { run } from "@hagent/core";
+import { gemini } from "@hagent/provider-gemini";
+import { discoverSkills, skillTool } from "@hagent/skills";
 
 const skills = await discoverSkills("examples/skills");
 const result = await run("レビューで確認する観点を教えて", {
@@ -124,25 +134,25 @@ else console.error(result.status, result.error?.message);
 
 | パッケージ | 公開機能 |
 | --- | --- |
-| `@hargeness/core` | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
-| `@hargeness/provider-openai`、`@hargeness/provider-openrouter`、`@hargeness/provider-gemini` | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 `@hargeness/provider-http` は依存として導入されます。 |
-| `@hargeness/interface-cli` | `cli(prompt, options, terminal?)` と継続会話用の `session`。任意の Provider を使い、出力先を差し替えられます。 |
-| `@hargeness/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
-| `@hargeness/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
-| [`@hargeness/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |
-| [`@hargeness/storage-sqlite`](packages/storage-sqlite/README.md) | `sqlite` で JSON データをローカルに永続化。 |
-| [`@hargeness/accounting`](packages/accounting/README.md) | `accounting` で利用実績を記録。`createBudget` で実行前の予約と実行後の精算を管理。 |
-| [`@hargeness/metrics`](packages/metrics/README.md) | Tool・モデル・検索先の試行結果を選択した単位で集計。履歴と SQLite 保存は任意。 |
-| [`@hargeness/memory`](packages/memory/README.md) | `memory` と `memoryTools` でホストと Agent が長期記憶を利用。 |
-| [`@hargeness/interface-discord`](packages/interface-discord/README.md) | `createDiscordInterface` で既存の Client に接続。`toolCommand` はモデルを使わずに Tool を実行。 |
-| [`@hargeness/scheduler`](packages/scheduler/README.md) | `scheduler` で任意の処理を予約。モデルや永続化は任意。 |
-| [`@hargeness/turns`](packages/turns/README.md) | `turn` と `advance` で再開時の上限と履歴を管理。`scheduleTools` は許可した予約操作を公開。 |
-| [`@hargeness/cache`](packages/cache/README.md) | `createCache` で範囲別の一時保存、強制更新、同時取得の共有を管理。 |
-| [`@hargeness/fallback`](packages/fallback/README.md) | `createFallback` で候補の順番と切り替え条件を指定。 |
-| [`@hargeness/tool-web-search`](packages/tool-web-search/README.md) | `webSearch` に Tavily、Brave、Exa または独自の検索処理を接続。 |
-| [`@hargeness/tool-web-fetch`](packages/tool-web-fetch/README.md) | `webFetch` で静的ページを取得し、保存した本文を範囲指定で参照。 |
-| [`@hargeness/tool-weather`](packages/tool-weather/README.md) | `weather` に WeatherAPI または独自の予報取得処理を接続。 |
-| [`@hargeness/sandbox`](packages/sandbox/README.md) | `execute` と `programs` でホストが提供する隔離環境を利用。 |
+| `@hagent/core` | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
+| `@hagent/provider-openai`、`@hagent/provider-openrouter`、`@hagent/provider-gemini` | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 `@hagent/provider-http` は依存として導入されます。 |
+| `@hagent/interface-cli` | `cli(prompt, options, terminal?)` と継続会話用の `session`。任意の Provider を使い、出力先を差し替えられます。 |
+| `@hagent/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
+| `@hagent/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
+| [`@hagent/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |
+| [`@hagent/storage-sqlite`](packages/storage-sqlite/README.md) | `sqlite` で JSON データをローカルに永続化。 |
+| [`@hagent/accounting`](packages/accounting/README.md) | `accounting` で利用実績を記録。`createBudget` で実行前の予約と実行後の精算を管理。 |
+| [`@hagent/metrics`](packages/metrics/README.md) | Tool・モデル・検索先の試行結果を選択した単位で集計。履歴と SQLite 保存は任意。 |
+| [`@hagent/memory`](packages/memory/README.md) | `memory` と `memoryTools` でホストと Agent が長期記憶を利用。 |
+| [`@hagent/interface-discord`](packages/interface-discord/README.md) | `createDiscordInterface` で既存の Client に接続。`toolCommand` はモデルを使わずに Tool を実行。 |
+| [`@hagent/scheduler`](packages/scheduler/README.md) | `scheduler` で任意の処理を予約。モデルや永続化は任意。 |
+| [`@hagent/turns`](packages/turns/README.md) | `turn` と `advance` で再開時の上限と履歴を管理。`scheduleTools` は許可した予約操作を公開。 |
+| [`@hagent/cache`](packages/cache/README.md) | `createCache` で範囲別の一時保存、強制更新、同時取得の共有を管理。 |
+| [`@hagent/fallback`](packages/fallback/README.md) | `createFallback` で候補の順番と切り替え条件を指定。 |
+| [`@hagent/tool-web-search`](packages/tool-web-search/README.md) | `webSearch` に Tavily、Brave、Exa または独自の検索処理を接続。 |
+| [`@hagent/tool-web-fetch`](packages/tool-web-fetch/README.md) | `webFetch` で静的ページを取得し、保存した本文を範囲指定で参照。 |
+| [`@hagent/tool-weather`](packages/tool-weather/README.md) | `weather` に WeatherAPI または独自の予報取得処理を接続。 |
+| [`@hagent/sandbox`](packages/sandbox/README.md) | `execute` と `programs` でホストが提供する隔離環境を利用。 |
 
 Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
@@ -155,8 +165,8 @@ HTTP エラーには接続先のホスト名、ステータス、分類、取得
 `openai({ apiKey })` は Chat Completions、`openaiResponses({ apiKey })` は Responses を使用します。次は外部 API に接続し、料金が発生し得る例です。
 
 ```js
-import { run } from "@hargeness/core";
-import { openaiResponses } from "@hargeness/provider-openai";
+import { run } from "@hagent/core";
+import { openaiResponses } from "@hagent/provider-openai";
 
 const options = {
   provider: openaiResponses({ apiKey: process.env.OPENAI_API_KEY }),

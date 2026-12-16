@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scheduler } from "@hargeness/scheduler";
-import { sqlite } from "@hargeness/storage-sqlite";
-import { scheduleTools } from "@hargeness/turns";
-import { invokeTool } from "@hargeness/core";
+import { scheduler } from "@hagent/scheduler";
+import { sqlite } from "@hagent/storage-sqlite";
+import { scheduleTools } from "@hagent/turns";
+import { invokeTool } from "@hagent/core";
 for (const [overlap, expected] of Object.entries({
   skip: [10],
   queue: [10, 20, 30],

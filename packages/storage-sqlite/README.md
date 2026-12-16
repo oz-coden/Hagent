@@ -1,9 +1,9 @@
-# @hargeness/storage-sqlite
+# @hagent/storage-sqlite
 
-Node.js の組み込み SQLite を使う同期的な JSON ストアです。他の Hargeness パッケージは不要です。
+Node.js の組み込み SQLite を使う同期的な JSON ストアです。他の Hagent パッケージは不要です。
 
 ```js
-import { sqlite } from "@hargeness/storage-sqlite";
+import { sqlite } from "@hagent/storage-sqlite";
 
 const db = sqlite("agent.sqlite");
 try {

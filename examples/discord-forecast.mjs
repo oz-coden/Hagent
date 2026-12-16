@@ -1,4 +1,4 @@
-import { run } from "@hargeness/core";
+import { run } from "@hagent/core";
 import { registerForecast } from "./scheduled-program.mjs";
 
 // One writer. Only a trusted host can populate the forecast schedule and routing data.

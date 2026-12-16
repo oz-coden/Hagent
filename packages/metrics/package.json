@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/metrics",
-  "version": "0.2.0",
+  "name": "@hagent/metrics",
+  "version": "0.1.0",
+  "description": "Configurable usage counters and event history for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {

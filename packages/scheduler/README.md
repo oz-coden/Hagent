@@ -1,9 +1,9 @@
-# @hargeness/scheduler
+# @hagent/scheduler
 
 Node.js 用の単一ホスト・単一書き込み元のスケジューラです。Core、Discord、モデルは不要です。
 
 ```js
-import { scheduler } from "@hargeness/scheduler";
+import { scheduler } from "@hagent/scheduler";
 const clock = scheduler({ onEvent: e => console.log(e.status), onError: console.error });
 clock.register("notify", ({ data }) => console.log(data));
 clock.schedule({ type: "notify", data: "休憩", after: 3000 });

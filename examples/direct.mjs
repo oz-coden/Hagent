@@ -1,4 +1,4 @@
-import { run } from "@hargeness/core";
+import { run } from "@hagent/core";
 
 // A deterministic provider and an application tool. No credentials or network.
 const provider = {

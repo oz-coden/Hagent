@@ -1,9 +1,9 @@
-# @hargeness/cache
+# @hagent/cache
 
 JSON 互換の値を有効期限付きで保存します。Core などの他パッケージを必要としません。
 
 ```ts
-import { createCache, toolKey } from "@hargeness/cache";
+import { createCache, toolKey } from "@hagent/cache";
 
 const cache = createCache<string>({ ttlMs: 60_000, maxEntries: 256 });
 const request = { scope: "public", key: "city=Yokohama", authorize: () => true };

@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/core",
-  "version": "0.2.0",
+  "name": "@hagent/core",
+  "version": "0.1.0",
+  "description": "Agent runtime with typed tools and streaming events for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {

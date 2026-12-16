@@ -1,11 +1,11 @@
-# @hargeness/sandbox
+# @hagent/sandbox
 
 ホストが用意した隔離環境でコードや Program を実行します。QuickJS 用の Unix ソケットクライアントと、独自 Runtime を組み込むための型を提供します。パッケージの導入だけでは隔離環境は起動しません。サービスが停止しても Shell やホスト上の JavaScript で再実行しません。
 
 ## 通常のコード実行
 
 ```ts
-import { quickJS, execute, sandboxTool } from "@hargeness/sandbox";
+import { quickJS, execute, sandboxTool } from "@hagent/sandbox";
 
 const runtime = quickJS("/run/example/sandbox.sock");
 const { value, logs } = await execute(runtime, "6 * 7");
@@ -17,7 +17,7 @@ const codeTool = sandboxTool(runtime);
 ## Program の登録と実行
 
 ```ts
-import { programs, quickJS } from "@hargeness/sandbox";
+import { programs, quickJS } from "@hagent/sandbox";
 
 const host = programs(quickJS("/run/example/sandbox.sock"));
 host.register("counter", `

@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { run } from "@hargeness/core";
-import { openai, openaiResponses } from "@hargeness/provider-openai";
-import { openrouter } from "@hargeness/provider-openrouter";
-import { gemini } from "@hargeness/provider-gemini";
+import { run } from "@hagent/core";
+import { openai, openaiResponses } from "@hagent/provider-openai";
+import { openrouter } from "@hagent/provider-openrouter";
+import { gemini } from "@hagent/provider-gemini";
 
 function response(...frames) {
   const source =
@@ -528,7 +528,7 @@ test("HTTP errors identify the service and request without echoing the error bod
 });
 
 test("custom Chat providers select stream usage and reasoning independently", async () => {
-  const { chat } = await import("@hargeness/provider-http");
+  const { chat } = await import("@hagent/provider-http");
   for (const streamUsage of [true, false])
     for (const reasoningDetails of [true, false]) {
       const details = [{ type: "reasoning.text", text: "state" }];

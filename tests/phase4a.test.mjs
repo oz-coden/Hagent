@@ -9,9 +9,9 @@ import {
   tryInvokeTool,
   run,
   ToolError,
-} from "@hargeness/core";
-import { createBudget } from "@hargeness/accounting";
-import { sqlite } from "@hargeness/storage-sqlite";
+} from "@hagent/core";
+import { createBudget } from "@hagent/accounting";
+import { sqlite } from "@hagent/storage-sqlite";
 const weather = defineTool({
   name: "weather",
   description: "forecast",

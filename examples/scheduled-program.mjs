@@ -1,4 +1,4 @@
-import { programs, quickJS } from "@hargeness/sandbox";
+import { programs, quickJS } from "@hagent/sandbox";
 
 // A trusted host owns the clock, state and selected capabilities.
 export function registerForecast({

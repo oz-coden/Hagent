@@ -1,8 +1,8 @@
 // Single trusted operator. Supply a Provider and a database path from the host.
-import { serveWeb } from "@hargeness/interface-web";
-import { sqlite } from "@hargeness/storage-sqlite";
-import { accounting } from "@hargeness/accounting";
-import { memory, memoryTools } from "@hargeness/memory";
+import { serveWeb } from "@hagent/interface-web";
+import { sqlite } from "@hagent/storage-sqlite";
+import { accounting } from "@hagent/accounting";
+import { memory, memoryTools } from "@hagent/memory";
 
 export async function start({ path, provider, model, price }) {
   const db = sqlite(path);

@@ -1,9 +1,9 @@
-# @hargeness/metrics
+# @hagent/metrics
 
 名前と実行結果を受け取り、必要な集計と履歴だけを保存します。単独で利用できます。既定ではメモリ上で種類別の累積件数だけを保持します。
 
 ```js
-import { createMetrics } from "@hargeness/metrics";
+import { createMetrics } from "@hagent/metrics";
 
 const stats = createMetrics({
   groups: [

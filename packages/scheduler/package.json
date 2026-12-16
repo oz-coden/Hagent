@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/scheduler",
-  "version": "0.2.0",
+  "name": "@hagent/scheduler",
+  "version": "0.1.0",
+  "description": "One-time and recurring task scheduler for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {

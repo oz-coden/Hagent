@@ -1,7 +1,7 @@
 import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { parse } from "yaml";
-import type { Tool } from "@hargeness/core";
+import type { Tool } from "@hagent/core";
 
 export interface Skill {
   name: string;

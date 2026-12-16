@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/tool-web-search",
-  "version": "0.2.0",
+  "name": "@hagent/tool-web-search",
+  "version": "0.1.0",
+  "description": "Web search with Tavily, Brave Search and Exa for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -22,6 +27,6 @@
     }
   },
   "dependencies": {
-    "@hargeness/core": "0.2.0"
+    "@hagent/core": "0.1.0"
   }
 }

@@ -1,9 +1,9 @@
-# @hargeness/memory
+# @hagent/memory
 
 長期記憶の保存・検索・更新・削除を提供します。保存先を省略するとそのインスタンス内だけで保持します。
 
 ```js
-import { memory, memoryTools } from "@hargeness/memory";
+import { memory, memoryTools } from "@hagent/memory";
 
 const store = new Map();
 const notes = memory({ scope: "user:42" }, store);

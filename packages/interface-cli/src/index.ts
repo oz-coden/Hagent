@@ -1,4 +1,4 @@
-import { run, type Options, type Result } from "@hargeness/core";
+import { run, type Options, type Result } from "@hagent/core";
 
 export interface Terminal {
   output?(text: string): void;
@@ -67,15 +67,15 @@ export async function cli(
   }
 }
 
-import { scheduler } from "@hargeness/scheduler";
+import { scheduler } from "@hagent/scheduler";
 import {
   advance,
   committedHistory,
   turn,
   type Limits,
   type Turn,
-} from "@hargeness/turns";
-import type { Message, ImageInput } from "@hargeness/core";
+} from "@hagent/turns";
+import type { Message, ImageInput } from "@hagent/core";
 
 export interface SessionOptions {
   agent: (ctx: {

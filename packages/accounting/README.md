@@ -1,9 +1,9 @@
-# @hargeness/accounting
+# @hagent/accounting
 
 モデル要求またはホストが明示した操作ごとに、使用量・原価・実行状態を記録します。標準ではメモリ上で動作します。
 
 ```js
-import { accounting } from "@hargeness/accounting";
+import { accounting } from "@hagent/accounting";
 
 const ledger = accounting();
 const metered = ledger.wrap(provider, (model) => ({
@@ -54,7 +54,7 @@ ledger.finish(id, "completed", { cost: 5 });
 ## 複数枠の予約
 
 ```js
-import { createBudget } from "@hargeness/accounting";
+import { createBudget } from "@hagent/accounting";
 
 const budget = createBudget([
   { key: "monthly", mode: "reserve", unit: "credits", limit: 1000,

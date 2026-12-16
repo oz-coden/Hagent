@@ -14,11 +14,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { shell } from "@hargeness/tool-shell";
-import { discoverSkills, skillTool } from "@hargeness/skills";
+import { shell } from "@hagent/tool-shell";
+import { discoverSkills, skillTool } from "@hagent/skills";
 
 async function temp(t) {
-  const dir = await mkdtemp(join(tmpdir(), "hargeness-"));
+  const dir = await mkdtemp(join(tmpdir(), "hagent-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }

@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { request as http, type IncomingMessage } from "node:http";
 import { request as https } from "node:https";
 import ipaddr from "ipaddr.js";
-import { ToolError } from "@hargeness/core";
+import { ToolError } from "@hagent/core";
 
 interface PageResponse extends AsyncIterable<Uint8Array> {
   statusCode?: number | undefined;

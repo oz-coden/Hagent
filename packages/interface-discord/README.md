@@ -1,9 +1,9 @@
-# @hargeness/interface-discord
+# @hagent/interface-discord
 
 discord.js の Client にメンション、返信、/ask、/cancel のハンドラーを接続します。ログイン、Intent、コマンド登録、Bot の終了はホストが管理します。
 
 ```js
-import { createDiscordInterface } from "@hargeness/interface-discord";
+import { createDiscordInterface } from "@hagent/interface-discord";
 const bot = createDiscordInterface({
   client,
   allow: ctx => ctx.channelId === allowedChannel,
@@ -29,8 +29,8 @@ const bot = createDiscordInterface({
 文字列以外を返す Tool には第4引数で表示用の変換関数を渡します。引数と結果の型は Tool から推論されます。コマンドの登録、権限、表示はホストが管理します。
 
 ```ts
-import { toolCommand } from "@hargeness/interface-discord";
-import { weather, weatherApi } from "@hargeness/tool-weather";
+import { toolCommand } from "@hagent/interface-discord";
+import { weather, weatherApi } from "@hagent/tool-weather";
 
 const command = toolCommand(
   weather(weatherApi({ apiKey })),

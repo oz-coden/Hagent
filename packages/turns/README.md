@@ -1,9 +1,9 @@
-# @hargeness/turns
+# @hagent/turns
 
 モデルと Tool を呼ぶ Run を、待機をまたぐ論理タスクとして管理します。
 
 ```js
-import { turn, advance } from "@hargeness/turns";
+import { turn, advance } from "@hagent/turns";
 const state = turn("CIを確認して", { maxResumes: 3, maxRequests: 20, maxCalls: 30 });
 const result = await advance(state, { provider, model, tools });
 ```

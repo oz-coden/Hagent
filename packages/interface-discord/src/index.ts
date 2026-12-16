@@ -7,7 +7,7 @@ import {
   type Tool,
   type Options,
   type ImageInput,
-} from "@hargeness/core";
+} from "@hagent/core";
 
 export type Source = Message | ChatInputCommandInteraction;
 export interface Context {

@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/fallback",
-  "version": "0.2.0",
+  "name": "@hagent/fallback",
+  "version": "0.1.0",
+  "description": "Service selection and fallback routing for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {

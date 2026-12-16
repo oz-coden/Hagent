@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-import { ToolError, invokeTool, tryInvokeTool, run } from "@hargeness/core";
+import { ToolError, invokeTool, tryInvokeTool, run } from "@hagent/core";
 const external = await import(pathToFileURL(process.argv[2]).href);
 assert.notEqual(external.ToolError, ToolError);
 const { sample } = external;

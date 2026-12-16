@@ -1,9 +1,9 @@
-# @hargeness/interface-web
+# @hagent/interface-web
 
 Node.js ホストが提供するエージェントを、単一の信頼できる利用者がブラウザから操作します。ホストが会話ごとの履歴・タスクと実行中の AbortController を所有します。永続化、会計、Shell は任意です。
 
 ```js
-import { serveWeb } from "@hargeness/interface-web";
+import { serveWeb } from "@hagent/interface-web";
 
 const host = await serveWeb({
   agent({ publish }) {

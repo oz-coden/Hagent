@@ -1,9 +1,9 @@
-# @hargeness/fallback
+# @hagent/fallback
 
 複数の処理から候補を選ぶ独立パッケージです。入力と出力の型は全候補で揃えます。Core、Accounting、Cache は任意です。
 
 ```ts
-import { createFallback, retryAfter } from "@hargeness/fallback";
+import { createFallback, retryAfter } from "@hagent/fallback";
 
 const lookup = createFallback<string, string>([
   { id: "primary", run: async () => { throw new Response(null, {

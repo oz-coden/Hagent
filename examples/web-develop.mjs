@@ -2,9 +2,9 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { serveWeb } from "@hargeness/interface-web";
-import { openaiResponses } from "@hargeness/provider-openai";
-import { shell } from "@hargeness/tool-shell";
+import { serveWeb } from "@hagent/interface-web";
+import { openaiResponses } from "@hagent/provider-openai";
+import { shell } from "@hagent/tool-shell";
 
 const { values } = parseArgs({
   options: {

@@ -30,7 +30,7 @@ const schema = `CREATE TABLE documents (
   PRIMARY KEY (bucket, id)
 ) STRICT`;
 
-const unsupported = "Unsupported Hargeness database format";
+const unsupported = "Unsupported Hagent database format";
 
 function checkSchema(db: DatabaseSync) {
   const objects = db

@@ -1,10 +1,10 @@
-# @hargeness/tool-weather
+# @hagent/tool-weather
 
 [WeatherAPI の予報 API](https://www.weatherapi.com/docs/forecast-api/) またはホスト独自の WeatherProvider を利用します。
 
 ```ts
-import { weather, weatherApi } from "@hargeness/tool-weather";
-import { invokeTool } from "@hargeness/core";
+import { weather, weatherApi } from "@hagent/tool-weather";
+import { invokeTool } from "@hagent/core";
 
 const tool = weather(weatherApi({ apiKey, language: "ja" }));
 const result = await invokeTool(tool, { location: "Yokohama", days: 1 });

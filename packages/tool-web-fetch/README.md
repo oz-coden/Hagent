@@ -1,10 +1,10 @@
-# @hargeness/tool-web-fetch
+# @hagent/tool-web-fetch
 
 `get_web_page` は HTTP(S) の静的な HTML、XHTML、プレーンテキストを読み取ります。JavaScript は実行しません。
 
 ```ts
-import { invokeTool } from "@hargeness/core";
-import { webFetch } from "@hargeness/tool-web-fetch";
+import { invokeTool } from "@hagent/core";
+import { webFetch } from "@hagent/tool-web-fetch";
 
 const permitted = new Set(["https://example.org/"]);
 const tool = webFetch({ allow: url => permitted.has(url) });

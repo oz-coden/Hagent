@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/interface-cli",
-  "version": "0.2.0",
+  "name": "@hagent/interface-cli",
+  "version": "0.1.0",
+  "description": "Command-line interface for Hagent agents",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -22,8 +27,8 @@
     }
   },
   "dependencies": {
-    "@hargeness/core": "0.2.0",
-    "@hargeness/scheduler": "0.2.0",
-    "@hargeness/turns": "0.2.0"
+    "@hagent/core": "0.1.0",
+    "@hagent/scheduler": "0.1.0",
+    "@hagent/turns": "0.1.0"
   }
 }

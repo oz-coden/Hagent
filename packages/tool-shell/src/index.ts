@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { Tool } from "@hargeness/core";
+import type { Tool } from "@hagent/core";
 
 export interface ShellOptions {
   cwd?: string;

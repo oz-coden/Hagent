@@ -6,8 +6,8 @@ import {
   type Result,
   type Tool,
   type Status,
-} from "@hargeness/core";
-import { scheduler, type Schedule, type Job } from "@hargeness/scheduler";
+} from "@hagent/core";
+import { scheduler, type Schedule, type Job } from "@hagent/scheduler";
 
 export interface Wake {
   at: number;

@@ -4,9 +4,9 @@ import { SlashCommandBuilder } from "discord.js";
 import {
   createDiscordInterface,
   discordImages,
-} from "@hargeness/interface-discord";
-import { scheduler } from "@hargeness/scheduler";
-import { scheduleTools } from "@hargeness/turns";
+} from "@hagent/interface-discord";
+import { scheduler } from "@hagent/scheduler";
+import { scheduleTools } from "@hagent/turns";
 
 export const commands = [
   new SlashCommandBuilder()
