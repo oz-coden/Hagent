@@ -8,7 +8,7 @@ import { shell } from "@hagent/tool-shell";
 import { discoverSkills, skillTool } from "@hagent/skills";
 
 import { serveWeb, type Conversation } from "@hagent/interface-web";
-import { accounting, type Charge } from "@hagent/accounting";
+import { accounting, userLimits, type Charge } from "@hagent/accounting";
 import { memory, memoryTools, type MemoryEntry } from "@hagent/memory";
 import { sqlite } from "@hagent/storage-sqlite";
 
@@ -25,6 +25,21 @@ export async function checkTypes() {
   const notes = instructions(scope, database.table<Instruction>("notes"));
   compose({ personal: notes.list() });
   scopes([{ id: scope }]).ancestors(scope);
+  const graph = scopes([{ id: scope }]);
+  const personal = memory({
+    scope,
+    ownerId: scope,
+    access: (q) => graph.allows(q, () => accounts.allowed(scope, q.operation)),
+  });
+  personal.list();
+  const members = accounts.memberIds(["staff"]);
+  const accountLedger = accounting();
+  accountLedger.begin(
+    "example",
+    userLimits({ userId: scope, allowance: accounts.allowance }),
+  );
+  accountLedger.totalsForUsers(members);
+  createMetrics({ groups: [{ by: ["user"] }] }).totalsForUsers("tool", members);
   database.close();
   const providers: Provider[] = [
     openai,

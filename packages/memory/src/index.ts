@@ -4,6 +4,9 @@ export interface MemoryEntry {
   format: 1;
   id: string;
   scope: string;
+  ownerId?: string;
+  conversationId?: string;
+  enabled?: boolean;
   text: string;
   createdAt: number;
   updatedAt: number;
@@ -19,6 +22,14 @@ export type Operation = keyof MemoryToolMap;
 export interface MemoryPolicy {
   /** Bound by the host. Tools cannot select a scope. */
   scope: string;
+  ownerId?: string;
+  conversationId?: string;
+  access?(request: {
+    from: string;
+    to: string;
+    resource: "memory";
+    operation: "read" | "create" | "update" | "delete";
+  }): boolean;
   allow?(
     operation: Operation,
     entry: Readonly<MemoryEntry>,
@@ -33,16 +44,22 @@ function required(value: unknown) {
 }
 
 export function memory(
-  { scope, allow }: MemoryPolicy,
+  { scope, allow, ownerId, conversationId, access }: MemoryPolicy,
   store: MemoryStore = new Map<string, MemoryEntry>(),
 ) {
   required(scope);
+  if (ownerId !== undefined) required(ownerId);
+  if (conversationId !== undefined) required(conversationId);
   for (const e of store.values()) {
     if (
       e.format !== 1 ||
       typeof e.id !== "string" ||
       typeof e.scope !== "string" ||
-      typeof e.text !== "string"
+      typeof e.text !== "string" ||
+      (e.enabled !== undefined && typeof e.enabled !== "boolean") ||
+      [e.ownerId, e.conversationId].some(
+        (id) => id !== undefined && (typeof id !== "string" || !id.trim()),
+      )
     )
       throw new Error("Unsupported memory record");
   }
@@ -52,13 +69,36 @@ export function memory(
     newText?: string,
   ) {
     return (
-      entry.scope === scope &&
+      entry.ownerId === ownerId &&
+      (access
+        ? access({
+            from: scope,
+            to: entry.scope,
+            resource: "memory",
+            operation:
+              operation === "search"
+                ? "read"
+                : operation === "save"
+                  ? "create"
+                  : operation,
+          }) === true
+        : entry.scope === scope) &&
       (!allow || allow(operation, { ...entry }, newText) === true)
     );
   }
-  function existing(id: string, operation: Operation, newText?: string) {
+  function existing(
+    id: string,
+    operation: Operation,
+    newText?: string,
+    includeDisabled = false,
+  ) {
     const entry = store.get(required(id));
-    if (!entry || entry.id !== id || !permitted(operation, entry, newText))
+    if (
+      !entry ||
+      (!includeDisabled && entry.enabled === false) ||
+      entry.id !== id ||
+      !permitted(operation, entry, newText)
+    )
       throw new Error("Memory unavailable");
     return entry;
   }
@@ -69,6 +109,8 @@ export function memory(
         format: 1,
         id: crypto.randomUUID(),
         scope,
+        ...(ownerId !== undefined ? { ownerId } : {}),
+        ...(conversationId !== undefined ? { conversationId } : {}),
         text: required(text),
         createdAt: now,
         updatedAt: now,
@@ -78,12 +120,42 @@ export function memory(
       store.set(entry.id, { ...entry });
       return entry;
     },
+    // Management operations are never exposed through memoryTools.
+    list() {
+      return Array.from(store.values())
+        .filter((e) => permitted("search", e))
+        .map((e) => ({ ...e }));
+    },
+    setEnabled(id: string, enabled: boolean) {
+      if (typeof enabled !== "boolean") throw Error("Expected boolean");
+      const entry = existing(id, "search", undefined, true);
+      if (!permitted("update", entry, entry.text))
+        throw Error("Memory unavailable");
+      store.set(id, { ...entry, enabled, updatedAt: Date.now() });
+    },
+    move(id: string, destination: string) {
+      const entry = existing(id, "search", undefined, true);
+      const next = {
+        ...entry,
+        scope: required(destination),
+        updatedAt: Date.now(),
+      };
+      if (!permitted("delete", entry) || !permitted("save", next, next.text))
+        throw Error("Memory unavailable");
+      store.set(id, next);
+    },
+    remove(id: string) {
+      existing(id, "delete", undefined, true);
+      return store.delete(id);
+    },
     search(query = "") {
       const needle = query.toLowerCase();
       return Array.from(store.values())
         .filter(
           (e) =>
-            permitted("search", e) && e.text.toLowerCase().includes(needle),
+            e.enabled !== false &&
+            permitted("search", e) &&
+            e.text.toLowerCase().includes(needle),
         )
         .map((e) => ({ ...e }));
     },
@@ -112,11 +184,11 @@ interface MemoryToolMap {
 
 /** Expose only the operations chosen by this host. */
 export function memoryTools<const Ops extends readonly Operation[]>(
-  view: ReturnType<typeof memory>,
+  view: Pick<ReturnType<typeof memory>, Operation>,
   operations: Ops,
 ): { [K in keyof Ops]: MemoryToolMap[Ops[K]] };
 export function memoryTools(
-  view: ReturnType<typeof memory>,
+  view: Pick<ReturnType<typeof memory>, Operation>,
   operations: readonly Operation[],
 ): Tool<Record<string, unknown>, unknown>[] {
   const definitions = {

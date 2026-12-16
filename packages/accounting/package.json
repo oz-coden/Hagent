@@ -1,6 +1,6 @@
 {
   "name": "@hagent/accounting",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Usage accounting and budget reservations for Hagent",
   "publishConfig": {
     "access": "public",
@@ -26,7 +26,7 @@
       "import": "./dist/index.js"
     }
   },
-  "dependencies": {
-    "@hagent/core": "0.1.1"
+  "peerDependencies": {
+    "@hagent/core": "^0.1.1"
   }
 }

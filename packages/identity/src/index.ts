@@ -289,6 +289,15 @@ export function identity(options: IdentityOptions) {
       return state.owner ? undefined : view(state.users[0]!);
     },
     users: () => state.users.map(view),
+    memberIds(roleIds: Iterable<string>) {
+      const selected = new Set(roleIds);
+      return state.users
+        .filter(
+          (u) =>
+            selected.has(everyone) || u.roles.some((id) => selected.has(id)),
+        )
+        .map((u) => u.id);
+    },
     roles: () => structuredClone(state.roles),
     allowed,
     setRole,
