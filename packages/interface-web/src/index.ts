@@ -1,3 +1,10 @@
+export {
+  webHistory,
+  linkedMemories,
+  type SharedItem,
+  type WebSharing,
+} from "./discovery.js";
+export type { WebUsage } from "./tasks.js";
 import { memories } from "./memories.js";
 export type { MemoryAccess } from "./memories.js";
 import { connections } from "./connections.js";
@@ -60,6 +67,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
     ["/", page("index.html", "text/html")],
     ["/memories.js", page("memories.js", "text/javascript")],
     ["/workspace.js", page("workspace.js", "text/javascript")],
+    ["/reports.js", page("reports.js", "text/javascript")],
     ["/commands.js", page("commands.js", "text/javascript")],
     ["/app.js", page("app.js", "text/javascript")],
     ["/app.css", page("app.css", "text/css")],

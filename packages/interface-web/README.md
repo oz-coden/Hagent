@@ -229,3 +229,13 @@ Workspace の catalog.extraction に候補を設定すると「記憶の自動�
 `search` で件数と抜粋長を指定すると、Tool 対応モデルは `search_conversation` と `get_messages` で現在の会話の原文を取得できます。Workspace を使う場合は履歴参照を有効にし、対象の Tool 名も許可してください。clear や rewind で除外した発言、他の会話、内部の Tool 出力は検索されません。
 
 リポジトリの `npm run web` はローカルの抜粋デモです。`npm run web:dev -- --model MODEL --cwd PROJECT --input-budget TOKENS` は指定した入力枠とバイト数による概算を使います。実モデルで要約すると追加の API 料金が発生し、自動圧縮の初期値は無効です。この例では通知をホストの端末に表示します。開発用ホストは任意の Shell コマンドを実行できるため、専用環境で使い、起動リンクを共有しないでください。
+
+## 統計・共有設定・横断検索
+
+`examples/web-login.mjs` はログイン付きの構成例です。利用者ごとのデモポイントと、所属グループの境界を考慮した本人用の履歴検索を有効にしています。ホストが構成しなければこれらの操作は表示されません。
+
+- `usage` に Accounting の usageReport で作った report と disclosure を渡すと、サイドバーと `/usage` から本人の利用量を確認できます。webAdmin の reports にも指定すると既存の統計権限の範囲で全体・ロール・利用者別に表示します。disclosure は actor と self または admin から公開項目と集計軸を決めます。undefined は非公開です。認証なしのホストでは localOwnerId を指定します。
+- `sharing` は結果上限 limit、抜粋長 characters、参照元ごとの context と任意の設定ストア store を受け取ります。認証なしでは localOwnerId が必要です。`webHistory(groups)` は Web 内の手動検索を提供します。第 2 引数 true で Agent 検索を選択可能にします。Workspace 利用時は履歴の利用と history_search Tool も許可してください。
+- `/sharing` は現在の会話または新規会話のグループから見た共有設定です。`/find 検索語` は横断検索、`/search 検索語` は現在の会話の検索です。日付と参照先で絞り込み、Web の結果を開くと元の発言に移動します。一時チャット、除外済みの発言、途中の応答、Tool 出力は検索に含めません。
+- 他の Interface の記録は、確認済みの連携に基づきホストが context に Scope と規則を追加し、read から参照可能な本人の SharedItem を返します。個人記憶には linkedMemories を利用できます。元の本人 ID、個人 Scope、連携時刻と世代をホスト側で確認して渡してください。連携前の記録を含む参照先は prelink を有効にして、各記録の earlier を明示します。サーバー共有データを個人記憶として渡さないでください。
+- モデル用検索は history_search、shared_memory_search、shared_instructions_search、shared_preset_search を使用します。結果と自動参照した情報は未信頼の引用として要求時にのみ追加します。個人指示やプリセットの参照で実行権限やモデル設定は変わりません。解除後の新規参照は止まりますが、既に回答に含まれた文面は残ります。

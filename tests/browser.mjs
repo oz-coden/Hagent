@@ -878,3 +878,134 @@ test("Mobile context, compaction and confirmed schedules", async (t) => {
   );
   assert.deepEqual(errors, []);
 });
+
+test("Usage disclosure, sharing settings and cross-chat navigation", async (t) => {
+  const { accounting, usageReport, userLimits } =
+    await import("@hagent/accounting");
+  const { webHistory } = await import("@hagent/interface-web");
+  const ledger = accounting(),
+    errors = [];
+  const host = await serveWeb({
+    usage: {
+      localOwnerId: "local",
+      report: usageReport(ledger, {
+        timezone: "Asia/Tokyo",
+        pointUnit: "pt",
+        costUnit: "hidden unit",
+      }),
+      disclosure: () => ({ fields: ["calls", "points"], axes: ["purpose"] }),
+    },
+    sharing: {
+      localOwnerId: "local",
+      limit: 5,
+      characters: 80,
+      context: (_, __, groups) => webHistory(groups),
+    },
+    agent: () => ({
+      model: "secret model",
+      provider: ledger.wrap(
+        {
+          capabilities: { tools: false, streaming: false },
+          async generate() {
+            return { text: "ok!" };
+          },
+        },
+        {
+          limits: userLimits({ userId: "local", allowance: () => undefined }),
+          points: () => 8,
+          tags: { purpose: "reply" },
+        },
+      ),
+    }),
+  });
+  const browser = await chromium.launch(
+    process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : { channel: "chrome" },
+  );
+  t.after(async () => {
+    await browser.close();
+    await host.close();
+  });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", (e) => errors.push(e));
+  await page.goto(host.url);
+  await page.getByText("接続済み").waitFor();
+  const send = async (text) => {
+    await page.getByLabel("指示", { exact: true }).fill(text);
+    await page.locator("#send").click();
+  };
+  await send("blueberry");
+  await page.locator("#timeline").getByText("ok!").waitFor();
+  const panel = page.locator("#command-panel");
+  await send("/usage");
+  await panel.getByText("8", { exact: true }).waitFor();
+  assert.doesNotMatch(await panel.innerText(), /secret model|hidden unit|原価/);
+  await panel.getByLabel("内訳").selectOption("purpose");
+  await panel.getByText("reply").click();
+  await panel.getByText("閉じる").click();
+  await page.locator("#new").click();
+  await send("/find blue");
+  await panel.locator(".hits button").first().click();
+  await page.locator("#timeline").getByText("blueberry").waitFor();
+  await page.locator("#sharing").click();
+  await panel.getByLabel("本人が探す").uncheck();
+  await panel.getByText("保存", { exact: true }).click();
+  await panel.getByText("保存しました").waitFor();
+  await panel.getByText("閉じる").click();
+  await send("/find blue");
+  await panel.getByText("一致する記録がありません。").waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("Administrator report uses a separate disclosure policy and monthly breakdown", async (t) => {
+  const { usageReport, userLimits } = await import("@hagent/accounting");
+  const users = identity({ pepper: randomBytes(32) });
+  const owner = await users.setup("owner", "example-owner");
+  const ledger = accounting();
+  const id = ledger.begin(
+    "private",
+    userLimits({ userId: owner.id, allowance: () => undefined }),
+    { purpose: "compact" },
+  );
+  ledger.finish(id, "completed", { cost: 9, points: 10 });
+  const reports = {
+    report: usageReport(ledger, { timezone: "UTC", costUnit: "unit" }),
+    disclosure: (_, mode) =>
+      mode === "admin" ? { fields: ["cost"], axes: ["purpose"] } : undefined,
+  };
+  const host = await serveWeb({
+    usage: reports,
+    auth: webAdmin(users, { canUse: () => true, reports }),
+    agent() {
+      throw Error();
+    },
+  });
+  const b = await chromium.launch(
+    process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : { channel: "chrome" },
+  );
+  t.after(async () => {
+    await b.close();
+    await host.close();
+  });
+  const p = await b.newPage();
+  p.setDefaultTimeout(5000);
+  await p.goto(host.url);
+  await p.fill("#username", "owner");
+  await p.fill("#password", "example-owner");
+  await p.click("#login button");
+  await p.locator("#management").waitFor();
+  assert.equal(await p.locator("#usage").isVisible(), false);
+  await p.click("#management");
+  await p.getByRole("button", { name: "利用統計", exact: true }).click();
+  await p.locator(".usage-cards").getByText("9", { exact: true }).waitFor();
+  await p.getByLabel("内訳").selectOption("purpose");
+  await p.getByText("compact", { exact: true }).waitFor();
+  assert.doesNotMatch(
+    await p.locator("#workspace").innerText(),
+    /消費ポイント|private/,
+  );
+});

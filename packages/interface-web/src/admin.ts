@@ -30,6 +30,7 @@ interface Usage {
   unknownCost: number;
 }
 export interface AdminOptions {
+  reports?: import("./tasks.js").WebUsage;
   canUse(id: string): boolean;
   permissions?: readonly string[];
   allowances?: readonly string[];
@@ -113,7 +114,10 @@ export function webAdmin(directory: Directory, options: AdminOptions): WebAuth {
               .filter(
                 ([key, permission]) =>
                   (key !== "remove" || options.purge) &&
-                  (key !== "usage" || options.ledger) &&
+                  (key !== "usage" ||
+                    (options.reports
+                      ? options.reports.disclosure(actor, "admin")
+                      : options.ledger)) &&
                   directory.allowed(actor, permission),
               )
               .map(([key]) => key);
@@ -152,7 +156,9 @@ export function webAdmin(directory: Directory, options: AdminOptions): WebAuth {
               ...(edit && { permissions, allowances }),
             }),
           ),
-          unit: options.costUnit ?? "原価単位",
+          ...(options.reports
+            ? { reports: true }
+            : { unit: options.costUnit ?? "原価単位" }),
         };
       }
       if (!actions.includes(action)) throw Error("Denied");
@@ -164,6 +170,19 @@ export function webAdmin(directory: Directory, options: AdminOptions): WebAuth {
         const selected = ids.length
           ? directory.memberIds(ids)
           : directory.users().map((u) => u.id);
+        if (options.reports) {
+          const policy = options.reports.disclosure(actor, "admin");
+          if (!policy) throw Error("Denied");
+          const query = body.query as import("@hagent/accounting").ReportQuery;
+          const report = options.reports.report;
+          return {
+            report: report(ids.length ? selected : undefined, policy, query),
+            rows: selected.map((id) => ({
+              id,
+              values: report([id], policy, query).total,
+            })),
+          };
+        }
         const report = (users?: string[]) => ({
           ...summary(users ? ledger.totalsForUsers(users) : ledger.totals()),
           ...(options.metrics && {

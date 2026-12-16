@@ -904,3 +904,155 @@ test("Discard a racing manual summary on rewind and release the queue after canc
   assert.equal(store.get(conversationId).summary, undefined);
   assert.equal(store.get(conversationId).history.at(-2).text, "queued");
 });
+
+test("Cross-chat search checks fresh grants, excludes transient data and does not persist hits", async (t) => {
+  const { webHistory } = await import("@hagent/interface-web");
+  const store = new Map(),
+    seen = [];
+  let link = "v1";
+  const web = await serveWeb({
+    store,
+    sharing: {
+      localOwnerId: "owner",
+      limit: 5,
+      characters: 100,
+      context(_, from, groups) {
+        const policy = webHistory(groups, true);
+        if (link) {
+          policy.nodes.push({ id: "external" });
+          policy.rules = [
+            {
+              from,
+              to: "external",
+              resource: "memory",
+              permissions: { read: true },
+            },
+          ];
+          policy.sources.push({
+            scope: "external",
+            binding: link,
+            interfaceId: "ext",
+            name: "external",
+            resources: { memory: ["manual", "agent", "automatic"] },
+            prelink: true,
+          });
+        }
+        return policy;
+      },
+      read: () => [
+        {
+          id: "m",
+          resource: "memory",
+          ownerId: "owner",
+          earlier: true,
+          scope: "external",
+          at: 1,
+          text: "earlier note",
+        },
+        {
+          id: "n",
+          ownerId: "other",
+          scope: "external",
+          resource: "memory",
+          text: "foreign",
+        },
+      ],
+    },
+    agent: () => ({
+      model: "m",
+      provider: {
+        capabilities,
+        async generate({ messages, tools }) {
+          seen.push({ messages, tools });
+          if (messages.at(-1).text === "look")
+            return {
+              text: "",
+              calls: [
+                { name: "history_search", id: "s", args: { query: "apple" } },
+              ],
+            };
+          return { text: "ok" };
+        },
+      },
+    }),
+  });
+  t.after(() => web.close());
+  const { request, submit, waitFor } = client(web);
+  const cmd = (action, body = {}) => request("/command", { action, ...body });
+  const share = (scope, resource, binding, uses, prelink = false) =>
+    cmd("sharing", {
+      from: "web",
+      scope,
+      binding,
+      resource,
+      value: { uses, prelink },
+    });
+  const first = await submit("apple pie");
+  await waitFor(done);
+  assert.equal(seen[0].tools.length, 0);
+  await request("/tasks", { prompt: "apple temp", temporary: true });
+  await waitFor(done);
+  const { hits } = await (await cmd("find", { query: "apple" })).json();
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].conversationId, first.conversationId);
+  assert.equal(
+    (await share("web", "history", "local", ["manual", "agent"])).status,
+    200,
+  );
+  assert.equal(
+    (await share("external", "memory", "v1", ["manual"])).status,
+    200,
+  );
+  assert.deepEqual(
+    (await (await cmd("find", { resource: "memory" })).json()).hits,
+    [],
+  );
+  await share(
+    "external",
+    "memory",
+    "v1",
+    ["manual", "agent", "automatic"],
+    true,
+  );
+  assert.equal(
+    (await (await cmd("find", { resource: "memory" })).json()).hits.length,
+    1,
+  );
+  const second = await submit("look");
+  await waitFor(done);
+  assert.match(JSON.stringify(seen.at(-1).messages), /apple pie/);
+  assert.match(JSON.stringify(seen.at(-1).messages), /earlier note/);
+  assert.doesNotMatch(
+    JSON.stringify(store.get(second.conversationId)),
+    /apple pie|earlier note/,
+  );
+  link = "";
+  assert.equal(
+    (await cmd("open-hit", { scope: "external", resource: "memory", id: "m" }))
+      .status,
+    409,
+  );
+  link = "v2";
+  await submit("again", second.conversationId);
+  await waitFor(done);
+  assert.doesNotMatch(JSON.stringify(seen.at(-1)), /earlier note|apple pie/);
+  assert.equal(
+    (await share("external", "memory", "v1", ["manual"], true)).status,
+    409,
+  );
+  await request("/history", {
+    ...first,
+    lastTaskId: first.taskId,
+    action: "clear",
+  });
+  assert.equal(
+    (
+      await cmd("open-hit", {
+        id: first.taskId,
+        conversation: first.conversationId,
+        scope: "web",
+      })
+    ).status,
+    409,
+  );
+});

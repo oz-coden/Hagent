@@ -258,3 +258,10 @@ th:first-child {
     font-size: 14px;
   }
 }
+.report-controls{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.report-controls :is(select,input){flex:1;min-width:9em}
+.usage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:12px 0}
+.usage-cards div{padding:12px;background:#f0f7f4;color:#144637;border-radius:10px}
+.usage-cards strong{display:block;font-size:1.2em;font-variant-numeric:tabular-nums}
+.usage-scroll{overflow:auto;max-height:40dvh;margin:12px 0}
+.usage-scroll :is(th,td){white-space:nowrap;text-align:right;padding:6px}

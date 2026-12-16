@@ -5,10 +5,10 @@
     "outDir": "dist",
     "tsBuildInfoFile": "dist/build.tsbuildinfo"
   },
-  "include": [
-    "src/**/*.ts"
-  ],
+  "include": ["src/**/*.ts"],
   "references": [
+    { "path": "../scope" },
+    { "path": "../accounting" },
     { "path": "../memory" },
     {
       "path": "../core"
