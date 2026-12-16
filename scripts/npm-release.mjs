@@ -84,18 +84,26 @@ export function published(p, data) {
   assert.equal(latest, p.version, p.name + " unexpected latest");
   return true;
 }
-export async function deliver(plan, mode, read, send, pause = wait) {
+export async function deliver(plan, mode, read, send) {
   const pending = [];
   for (const p of plan) {
     if (!published(p, await read(p.name))) pending.push(p);
   }
-  for (const p of pending) {
-    await send(p);
-    if (mode === "stage") continue;
-    for (let i = 0; !published(p, await read(p.name)); i++) {
-      if (i >= 10) throw Error("Check registry before retrying " + p.name);
-      await pause(3000);
+  for (const p of pending) await send(p);
+}
+export async function confirmPublished(plan, read, pause = wait) {
+  let pending = plan;
+  for (let attempt = 0; ; attempt++) {
+    const missing = [];
+    for (const p of pending) {
+      if (!published(p, await read(p.name))) missing.push(p);
     }
+    if (!missing.length) return;
+    const names = missing.map((p) => p.name).join(", ");
+    if (attempt >= 30) throw Error("Not visible on npm: " + names);
+    console.log("Waiting for npm: " + names);
+    pending = missing;
+    await pause(20000);
   }
 }
 if (
@@ -103,18 +111,20 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const [mode, tag, dir] = process.argv.slice(2);
-  const plan = validate(dir, tag, mode);
+  const plan = validate(dir, tag, mode === "confirm" ? "publish" : mode);
   if (mode === "check") console.log("Verified release plan", tag, plan.length);
+  else if (mode === "confirm") await confirmPublished(plan, lookup);
   else {
     const stage = mode === "stage";
     assert.equal(process.env.GITHUB_REPOSITORY, "oz-coden/Hagent");
+    const manual = stage || process.env.RELEASE_MODE === "resume";
     assert.equal(
       process.env.GITHUB_EVENT_NAME,
-      stage ? "workflow_dispatch" : "release",
+      manual ? "workflow_dispatch" : "release",
     );
     assert.equal(
       process.env.GITHUB_REF,
-      stage ? "refs/heads/main" : "refs/tags/" + tag,
+      manual ? "refs/heads/main" : "refs/tags/" + tag,
     );
     const start =
       stage && process.env.RESUME

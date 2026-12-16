@@ -4,10 +4,10 @@ on:
     inputs:
       mode:
         type: choice
-        options: [check, stage]
+        options: [check, stage, resume]
         default: check
         required: true
-        description: Verify only or stage the initial 0.1.0 release for npm approval
+        description: Check, stage 0.1.0, or resume the latest stable GitHub Release
       resume:
         type: string
         description: First package still missing from staging, including scope (optional)
@@ -50,6 +50,7 @@ jobs:
         name: Check main ancestry, tag, version and successful main CI
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ inputs.mode }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
@@ -62,6 +63,15 @@ jobs:
           fi
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
             --jq '.workflow_runs[0].conclusion' | grep -qx success
+          if [[ "$RELEASE_MODE" == resume ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$tag"
+            source_sha="$(git rev-parse "refs/tags/$tag^{commit}")"
+            git merge-base --is-ancestor "$source_sha" "$GITHUB_SHA"
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$source_sha&event=push&branch=main" \
+              --jq '.workflow_runs[0].conclusion' | grep -qx success
+            git diff --exit-code "$source_sha" "$GITHUB_SHA" -- packages package.json package-lock.json
+            git switch --detach "$source_sha"
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - run: npm ci --ignore-scripts --no-audit
       - run: npm run release:check
@@ -110,7 +120,7 @@ jobs:
 
   publish:
     needs: verify
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || inputs.mode == 'resume'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -132,4 +142,29 @@ jobs:
       - name: Publish verified archives with npm trusted publishing
         env:
           TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_MODE: ${{ inputs.mode }}
         run: node scripts/npm-release.mjs publish "$TAG" candidate
+
+  confirm:
+    needs: [verify, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          path: candidate
+          merge-multiple: true
+      - name: Confirm all versions, latest tags and archive integrity
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: node scripts/npm-release.mjs confirm "$TAG" candidate
