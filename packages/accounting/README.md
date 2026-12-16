@@ -2,7 +2,21 @@
 
 モデル要求またはホストが明示した操作ごとに、使用量・原価・実行状態を記録します。標準ではメモリ上で動作します。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/accounting` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/accounting
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { accounting } from '@hagent/accounting'; console.log(typeof accounting)"
+```
+
+## 使用例
 
 最初の例では、利用するモデルの Provider を `provider` として用意します。返された `metered` を Core の `run` に渡すと、モデルへの要求ごとに会計処理が走ります。
 

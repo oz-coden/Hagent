@@ -2,7 +2,21 @@
 
 モデルと Tool を呼ぶ Run を、待機をまたぐ論理タスクとして管理します。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/turns` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/turns
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { turn } from '@hagent/turns'; console.log(typeof turn)"
+```
+
+## 使用例
 
 次の例では、`provider` にモデル接続用のアダプター、`model` にモデル ID、`tools` にホストが許可した Tool の配列を渡します。CI の状態を調べるには、対象サービスを照会できる Tool をホストが用意します。
 

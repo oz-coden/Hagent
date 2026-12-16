@@ -2,7 +2,21 @@
 
 `get_web_page` は HTTP(S) の静的な HTML、XHTML、プレーンテキストを読み取ります。JavaScript は実行しません。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。以下の例で使うパッケージは `npm install @hagent/tool-web-fetch @hagent/core` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/tool-web-fetch @hagent/core
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { webFetch } from '@hagent/tool-web-fetch'; console.log(typeof webFetch)"
+```
+
+## 使用例
 
 次の例は example.org へ実際に HTTPS リクエストを送ります。ネットワーク接続が必要です。
 

@@ -2,7 +2,21 @@
 
 [WeatherAPI の予報 API](https://www.weatherapi.com/docs/forecast-api/) またはホスト独自の WeatherProvider を利用します。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。以下の例で使うパッケージは `npm install @hagent/tool-weather @hagent/core` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/tool-weather @hagent/core
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { weather } from '@hagent/tool-weather'; console.log(typeof weather)"
+```
+
+## 使用例
 
 環境変数 `WEATHERAPI_KEY` に API キーを設定します。次の例は外部サービスに接続し、契約に応じて利用枠を消費します。
 

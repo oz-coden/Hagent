@@ -2,7 +2,21 @@
 
 Node.js 用の単一ホスト・単一書き込み元のスケジューラです。Core、Discord、モデルは不要です。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/scheduler` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/scheduler
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { scheduler } from '@hagent/scheduler'; console.log(typeof scheduler)"
+```
+
+## 使用例
 
 ```js
 import { scheduler } from "@hagent/scheduler";

@@ -2,7 +2,21 @@
 
 `webSearch(provider)` は検索サービスの数にかかわらず、モデルに一つの `web_search` を提供します。入力は query、limit（1〜10、既定 5）、mode です。出力は source と results（url、title、snippet）です。検索結果は外部の参照情報として扱ってください。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。以下の例で使うパッケージは `npm install @hagent/tool-web-search @hagent/core` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/tool-web-search @hagent/core
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { webSearch } from '@hagent/tool-web-search'; console.log(typeof webSearch)"
+```
+
+## 使用例
 
 環境変数 `TAVILY_API_KEY` に API キーを設定します。次の例は外部サービスに接続し、契約に応じて利用枠を消費します。
 

@@ -14,7 +14,27 @@ TypeScript でエージェントを組み立てるためのライブラリ群で
 
 ## npm からの導入
 
-レジストリへの公開後は、利用するパッケージだけを選びます。たとえば OpenAI のモデルで実行するアプリでは次の組み合わせを使います。
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。まずは空のディレクトリで Core をインストールします。
+
+```sh
+npm init -y
+npm install @hagent/core
+```
+
+次のコードを `hello.mjs` に保存し、同じディレクトリで `node hello.mjs` を実行してください。固定の応答を返す Provider を使うので、API キーは不要です。
+
+```js
+import { run } from "@hagent/core";
+
+const provider = {
+  capabilities: { streaming: false, tools: false },
+  async generate() { return { text: "OK" }; },
+};
+const result = await run("確認", { provider, model: "local", maxTurns: 1 });
+console.log(result.status, result.text);
+```
+
+`completed OK` と表示されれば成功です。実際に  OpenAI のモデルで実行するアプリでは次の組み合わせを使います。
 
 ```sh
 npm install @hagent/core @hagent/provider-openai
@@ -22,7 +42,7 @@ npm install @hagent/core @hagent/provider-openai
 
 0.x 系では API が変わることがあります。複数の公式パッケージを組み合わせる場合は同じバージョンに揃えてください。[配布物の検証と公開手順](docs/release.md)
 
-## モデル API を使わずに試す
+## リポジトリのサンプルを試す
 
 Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を使います。[リポジトリ](https://github.com/oz-coden/Hagent) を取得し、ルートで以下を実行します。依存パッケージの取得には通信が必要です。
 

@@ -2,7 +2,21 @@
 
 JSON 互換の値を有効期限付きで保存します。Core などの他パッケージを必要としません。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/cache` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/cache
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { createCache } from '@hagent/cache'; console.log(typeof createCache)"
+```
+
+## 使用例
 
 ```ts
 import { createCache, toolKey } from "@hagent/cache";

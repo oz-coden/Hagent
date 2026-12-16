@@ -2,7 +2,21 @@
 
 OpenRouter Chat Completions に対応する Provider です。下の例は外部へ依頼を送信し、料金が発生する場合があります。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm からの導入コマンドは `npm install @hagent/provider-openrouter @hagent/core` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/provider-openrouter @hagent/core
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { openrouter } from '@hagent/provider-openrouter'; console.log(typeof openrouter)"
+```
+
+## 使用例
 
 環境変数 `OPENROUTER_API_KEY` に API キー、`MODEL` に利用可能なモデル ID を指定します。
 

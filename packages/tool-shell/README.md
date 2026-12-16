@@ -2,7 +2,21 @@
 
 POSIX ホストでコマンドを実行する Tool です。信頼できる専用環境でのみ登録してください。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm からの導入コマンドは `npm install @hagent/tool-shell` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/tool-shell
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { shell } from '@hagent/tool-shell'; console.log(typeof shell)"
+```
+
+## 使用例
 
 ```js
 import { shell } from "@hagent/tool-shell";

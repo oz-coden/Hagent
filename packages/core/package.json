@@ -1,6 +1,6 @@
 {
   "name": "@hagent/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Agent runtime with typed tools and streaming events for Hagent",
   "publishConfig": {
     "access": "public",

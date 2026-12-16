@@ -2,7 +2,23 @@
 
 discord.js の Client にメンション、返信、/ask、/cancel のハンドラーを接続します。ログイン、Intent、コマンド登録、Bot の終了はホストが管理します。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。基本構成は `npm install @hagent/interface-discord discord.js` で導入します。天気コマンドの例では `npm install @hagent/tool-weather` も実行します。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/interface-discord discord.js
+```
+
+天気コマンドの例も試す場合は、追加で `npm install @hagent/tool-weather` を実行してください。
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { createDiscordInterface } from '@hagent/interface-discord'; console.log(typeof createDiscordInterface)"
+```
+
+## 使用例
 
 接続例の `client` は discord.js の Client、`allowedChannel` は許可したチャンネル ID です。`provider` と `model` は接続するモデルのアダプターと ID、`tools` は公開する Tool の配列です。Tool が不要なら空配列にします。
 
