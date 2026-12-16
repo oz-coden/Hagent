@@ -94,3 +94,19 @@ export async function typedTools(store: ReturnType<typeof sqlite>) {
     toolErrors: "return",
   });
 }
+
+import { createFallback } from "@hargeness/fallback";
+import { createCache, type CacheEntry } from "@hargeness/cache";
+export async function cachedLookup(db: ReturnType<typeof sqlite>) {
+  const service = createFallback<string, number>([
+    { id: "local", run: (query) => query.length },
+  ]);
+  const cache = createCache<number>({
+    ttlMs: 5000,
+    store: db.table<CacheEntry<number>>("lookups"),
+  });
+  const length = await cache.load({ scope: "test", key: "abc" }, () =>
+    service.run("abc"),
+  );
+  return length.toFixed();
+}

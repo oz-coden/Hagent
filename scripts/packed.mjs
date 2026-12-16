@@ -3,6 +3,19 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hargeness/" + name);
 switch (name) {
+  case "cache": {
+    const cache = api.createCache({ ttlMs: 5000 });
+    const request = { scope: "local", key: "test" };
+    await cache.load(request, () => 7);
+    assert.equal(await cache.load(request, assert.fail), 7);
+    break;
+  }
+  case "fallback":
+    assert.equal(
+      await api.createFallback([{ id: "one", run: (x) => x }]).run(3),
+      3,
+    );
+    break;
   case "interface-cli":
     assert.equal(typeof api.session, "function");
     break;

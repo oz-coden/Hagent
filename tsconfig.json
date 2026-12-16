@@ -45,6 +45,12 @@
     },
     {
       "path": "packages/turns"
+    },
+    {
+      "path": "packages/fallback"
+    },
+    {
+      "path": "packages/cache"
     }
   ]
 }

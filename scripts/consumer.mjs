@@ -43,6 +43,8 @@ try {
   const archive = (name) =>
     join(root, packs.find((p) => p.name === "@hargeness/" + name).filename);
   for (const name of [
+    "cache",
+    "fallback",
     "scheduler",
     "turns",
     "interface-discord",
@@ -57,7 +59,9 @@ try {
       join(cwd, "package.json"),
       JSON.stringify({ private: true, type: "module" }),
     );
-    const files = ["scheduler", "storage-sqlite"].includes(name)
+    const files = ["cache", "fallback", "scheduler", "storage-sqlite"].includes(
+      name,
+    )
       ? [archive(name)]
       : [
           archive("core"),
@@ -76,7 +80,7 @@ try {
       stdio: "inherit",
     });
   }
-  console.log("Verified eight isolated extension installs");
+  console.log("Verified ten isolated extension installs");
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ private: true, type: "module" }),

@@ -177,3 +177,7 @@ Responses は `store: false` で動作します。ホストは同じモデルと
 Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。拡張 8 パッケージは個別の導入と実行も検査します。
 
 ビルド後の `npm run test:browser` はインストール済みの Google Chrome を使い、タブを閉じている間の Shell 実行、再接続、追加指示、成果物のダウンロードと取消を検証します。Chromium を使う場合は `CHROME_PATH` に実行ファイルの絶対パスを指定してください。CI は Node.js 24 と 26 で両方の手順を実行します。実サービスへの推論要求は送りません。
+
+## サービスの切り替えと一時保存
+
+[Fallback](packages/fallback) と [Cache](packages/cache) はそれぞれ単独で導入できます。[組み合わせ例](examples/lookup.mjs) は模擬検索に利用枠を設定し、キャッシュの強制更新時に別サービスへ切り替えます。ビルド後に `node examples/lookup.mjs` で実行できます。
