@@ -2,7 +2,21 @@
 
 公式 Provider が共用する HTTP・SSE 処理です。独自の Chat Completions 互換 Provider にも利用できます。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm からの導入コマンドは `npm install @hagent/provider-http` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/provider-http
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { chat } from '@hagent/provider-http'; console.log(typeof chat)"
+```
+
+## 使用例
 
 ```js
 import { chat } from "@hagent/provider-http";

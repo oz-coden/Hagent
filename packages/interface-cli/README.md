@@ -2,7 +2,21 @@
 
 任意の Provider を使って依頼を1件処理します。本文は標準出力、進捗は標準エラーに出力し、Ctrl+C で取消を要求します。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm からの導入コマンドは `npm install @hagent/interface-cli` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/interface-cli
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { cli } from '@hagent/interface-cli'; console.log(typeof cli)"
+```
+
+## 使用例
 
 ```js
 import { cli } from "@hagent/interface-cli";

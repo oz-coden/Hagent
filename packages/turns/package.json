@@ -1,6 +1,6 @@
 {
   "name": "@hagent/turns",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turn tracking and agent resumption limits for Hagent",
   "publishConfig": {
     "access": "public",
@@ -27,7 +27,7 @@
     }
   },
   "dependencies": {
-    "@hagent/core": "0.1.0",
-    "@hagent/scheduler": "0.1.0"
+    "@hagent/core": "0.1.1",
+    "@hagent/scheduler": "0.1.1"
   }
 }

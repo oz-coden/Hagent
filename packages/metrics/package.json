@@ -1,6 +1,6 @@
 {
   "name": "@hagent/metrics",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Configurable usage counters and event history for Hagent",
   "publishConfig": {
     "access": "public",

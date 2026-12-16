@@ -2,7 +2,21 @@
 
 複数の処理から候補を選ぶ独立パッケージです。入力と出力の型は全候補で揃えます。Core、Accounting、Cache は任意です。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/fallback` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/fallback
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { createFallback } from '@hagent/fallback'; console.log(typeof createFallback)"
+```
+
+## 使用例
 
 ```ts
 import { createFallback, retryAfter } from "@hagent/fallback";

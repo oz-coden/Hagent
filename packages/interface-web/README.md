@@ -2,7 +2,21 @@
 
 Node.js ホストが提供するエージェントを、単一の信頼できる利用者がブラウザから操作します。ホストが会話ごとの履歴・タスクと実行中の AbortController を所有します。永続化、会計、Shell は任意です。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/interface-web` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/interface-web
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { serveWeb } from '@hagent/interface-web'; console.log(typeof serveWeb)"
+```
+
+## 使用例
 
 ```js
 import { serveWeb } from "@hagent/interface-web";

@@ -2,7 +2,21 @@
 
 モデル要求、Tool の引数検査・順次実行、履歴、使用量、取消を扱います。自作 Provider だけで試せます。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm からの導入コマンドは `npm install @hagent/core` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/core
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { run } from '@hagent/core'; console.log(typeof run)"
+```
+
+## 使用例
 
 ```js
 import { run } from "@hagent/core";

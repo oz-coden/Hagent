@@ -2,7 +2,21 @@
 
 Agent Skills のメタデータを検出し、本文や資料を必要に応じて読む Tool を提供します。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm からの導入コマンドは `npm install @hagent/skills` です。
+## npm からのインストール
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系を使います。プロジェクトのルートで実行してください。
+
+```sh
+npm install @hagent/skills
+```
+
+次のコマンドで `function` と表示されれば、ES モジュールとして読み込めています。API キーや外部サービスへの接続は不要です。
+
+```sh
+node --input-type=module -e "import { discoverSkills } from '@hagent/skills'; console.log(typeof discoverSkills)"
+```
+
+## 使用例
 
 サンプルは実行ディレクトリの `skills/review-tests/SKILL.md` を読みます。リポジトリのルートから試す場合は、ディレクトリを `./examples/skills` に変更してください。
 

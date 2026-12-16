@@ -1,6 +1,6 @@
 {
   "name": "@hagent/cache",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Scoped TTL cache with shared in-flight requests for Hagent",
   "publishConfig": {
     "access": "public",
