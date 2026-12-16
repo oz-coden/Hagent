@@ -522,3 +522,28 @@ dialog::backdrop {
 #editor [role="alert"] {
   color: #aa351c;
 }
+#history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#history-controls button,
+.status select {
+  color: var(--deep);
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  background: white;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.status {
+  flex-wrap: wrap;
+}
+.status select {
+  margin-left: auto;
+  cursor: pointer;
+}
+#timeline > details summary {
+  overflow-wrap: anywhere;
+}

@@ -200,9 +200,14 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       }
       if (
         req.method !== "POST" ||
-        !["/tasks", "/cancel", "/forget", "/manage", "/workspace"].includes(
-          path,
-        )
+        ![
+          "/tasks",
+          "/cancel",
+          "/forget",
+          "/manage",
+          "/workspace",
+          "/history",
+        ].includes(path)
       )
         return end(404);
       if (req.headers["content-type"] !== "application/json") return end(415);
@@ -251,6 +256,19 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         !host.owns(conversationId, userId)
       )
         return end(404);
+      if (path === "/history") {
+        const result = host.history(
+          userId,
+          conversationId,
+          body.action,
+          taskId,
+          body.lastTaskId,
+        );
+        if (!result) return end(409);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
+        return;
+      }
       if (path === "/forget")
         return end(host.forget(conversationId) ? 204 : 409);
       if (path === "/cancel")

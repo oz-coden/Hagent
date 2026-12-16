@@ -110,10 +110,38 @@ export function organizer(request, selectChat, current) {
         ),
       );
     active.append(
-      button(once ? "今回の指定あり" : "今回のみ", () =>
+      button(once ? "今回の指定あり" : "モデル・実行設定", () =>
         edit("once", { settings: once ?? {} }),
       ),
     );
+    const pin = state().pinned;
+    if (pin) {
+      const name =
+        data.catalog.models.find((m) => m.id === pin.model)?.name ?? pin.model;
+      const values = Object.values(pin.values ?? {}).join(" · ");
+      active.append(
+        button(
+          [name, values, "維持を解除"].filter(Boolean).join(" · "),
+          async () => {
+            try {
+              if (
+                !(
+                  await request("/workspace", {
+                    kind: "pin",
+                    remove: true,
+                    revision: state().revision,
+                  })
+                ).ok
+              )
+                throw Error();
+            } catch {
+              $("#error").textContent =
+                "解除できません。再接続して再試行してください。";
+            }
+          },
+        ),
+      );
+    }
     if (once)
       active.append(
         button("解除", () => {
@@ -173,7 +201,7 @@ export function organizer(request, selectChat, current) {
       {
         group: "グループ",
         chat: "会話設定",
-        once: "今回のみ",
+        once: "モデル・実行設定",
         defaults: "個人の既定値",
         preset: "プリセット",
         instruction: "カスタム指示",
@@ -398,6 +426,17 @@ export function organizer(request, selectChat, current) {
         });
       });
     }
+    const keep =
+      kind === "once"
+        ? field(box, "解除するまで維持（推論設定を含む）", "checkbox", false)
+        : null;
+    if (keep)
+      box.append(
+        el(
+          "small",
+          "新しい会話にも適用します。Tool と指示の変更は今回だけです。",
+        ),
+      );
     const error = el("p");
     error.setAttribute("role", "alert");
     box.append(error);
@@ -415,7 +454,43 @@ export function organizer(request, selectChat, current) {
         return;
       if (!remove) for (const fn of read) fn(body);
       if (kind === "once") {
+        if (keep?.checked) {
+          const { model, values } = body.settings;
+          if (!model) {
+            error.textContent = "維持するモデルを選択してください。";
+            return;
+          }
+          try {
+            if (
+              !(
+                await request("/workspace", {
+                  revision,
+                  kind: "pin",
+                  settings: { model, values },
+                })
+              ).ok
+            )
+              throw Error();
+          } catch {
+            error.textContent =
+              "維持できません。選択内容を確認して設定を開き直してください。";
+            return;
+          }
+        }
         once = JSON.parse(JSON.stringify(body.settings));
+        if (keep?.checked) {
+          delete once.model;
+          delete once.values;
+          if (
+            !once.preset &&
+            !once.text &&
+            !Object.keys(once.tools).length &&
+            !Object.keys(once.instructions).length &&
+            once.history === undefined &&
+            once.memory === undefined
+          )
+            once = undefined;
+        }
         modal.close();
         render();
         return;

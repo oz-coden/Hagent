@@ -30,6 +30,7 @@ interface Turn {
   tools: { name: string; output?: string }[];
 }
 interface Task {
+  excluded?: boolean;
   once?: Settings;
   checkpoint?: LogicalTurn;
   images?: ImageInput[];
@@ -42,6 +43,7 @@ interface Task {
   artifacts: Artifact[];
 }
 export interface Conversation {
+  source?: { id: string; kind: "branch" | "side"; taskId: string };
   chat?: ChatSettings;
   userId?: string;
   temporary?: boolean;
@@ -118,6 +120,7 @@ function completedHistory(history: Message[]) {
 function visible(c: Conversation) {
   return {
     id: c.id,
+    ...(c.source && { source: c.source }),
     ...(c.chat && { chat: c.chat }),
     temporary: !!c.temporary,
     tasks: c.tasks.map(({ artifacts, checkpoint, images, once, ...task }) => ({
@@ -465,6 +468,63 @@ export function tasks(
         .map(visible),
       closed,
     }),
+    history(
+      userId: string | undefined,
+      id: string,
+      action: unknown,
+      taskId: unknown,
+      lastTaskId: unknown,
+    ) {
+      const c = conversations.get(id);
+      if (
+        !c ||
+        closed ||
+        c.userId !== userId ||
+        c.tasks.at(-1)?.id !== lastTaskId ||
+        active.has(id) ||
+        c.tasks.some((t) =>
+          ["queued", "running", "waiting", "cancelling"].includes(t.status),
+        )
+      )
+        return;
+      const completed = c.tasks.filter(
+        (t) => !t.excluded && t.status === "completed",
+      );
+      const index = completed.findIndex((t) => t.id === taskId);
+      if (action !== "clear" && index < 0) return;
+      const count = action === "clear" ? 0 : index + 1;
+      // Commit boundaries include every tool pair and continuation of a single task.
+      const ends: number[] = [];
+      for (const [i, m] of c.history.entries())
+        if (m.role === "assistant" && !m.calls?.length) ends.push(i + 1);
+      if (count && ends.length !== completed.length) return;
+      const history = c.history.slice(0, count ? ends[count - 1] : 0);
+      const retained = new Set(completed.slice(0, count));
+      let next: Conversation;
+      if (action === "clear" || action === "rewind") {
+        next = {
+          ...c,
+          history,
+          tasks: c.tasks.map((t) =>
+            retained.has(t) ? t : { ...t, excluded: true },
+          ),
+        };
+      } else if (action === "branch" || action === "side") {
+        next = structuredClone({
+          ...c,
+          id: crypto.randomUUID(),
+          history,
+          source: { id, kind: action, taskId: completed[index]!.id },
+          temporary: !!c.temporary || action === "side",
+          tasks: completed
+            .slice(0, count)
+            .map((t) => ({ ...t, id: crypto.randomUUID(), artifacts: [] })),
+        });
+      } else return;
+      save(next);
+      conversations.set(next.id, next);
+      return { conversationId: next.id };
+    },
     forget(id: string) {
       const c = conversations.get(id);
       if (!c?.temporary || active.has(id)) return false;

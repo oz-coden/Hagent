@@ -37,3 +37,31 @@ export function ask(provider, model, prompt) {
 session({ agent, limits, temporary, temporaryTools, terminal }) は同じ会話に対する submit、cancel、clear、close を提供します。実行中の submit は追加入力、再開待ちでの submit は手動再開になります。clear と close は非同期です。一時チャットの履歴はセッション内だけに残ります。画像は submit(prompt, images) の新規 Turn に渡します。
 
 一時セッションでも limits の maxRequests、maxCalls、deadline を適用します。自律再開は無効です。agent の準備が失敗した場合、submit の Promise は拒否され、次の依頼は直前に正常完了した履歴から開始します。
+
+## 履歴を分ける
+
+継続セッションでは完了したやり取りを単位として操作できます。以下はホストプログラムから呼ぶ API です。コマンド名や入力文字列の解釈はホストが決めます。
+
+```js
+const main = session({ agent });
+await main.submit("設計案を作ってください");
+const point = main.completed;
+const side = main.side();
+try {
+  await side.submit("この用語を説明してください");
+} finally {
+  await side.close();
+}
+const alternative = main.branch(point);
+try {
+  await alternative.submit("別の設計も検討してください");
+  await main.submit("実装手順を作ってください");
+  main.rewind(point);
+  await main.clear();
+} finally {
+  await alternative.close();
+  await main.close();
+}
+```
+
+rewind(n) は先頭から正常完了した n 件を残します。branch(n) と side(n) はその時点までの履歴を複製し、省略時は現在の完了分をすべて引き継ぎます。実行中と再開待ちの間はこの 3 操作を拒否します。side は一時モードで、元のセッションに結果を追加しません。一時モードからの分岐も一時モードです。子セッションごとに close を呼んでください。履歴操作はファイル変更や利用実績を取り消しません。

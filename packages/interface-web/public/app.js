@@ -176,6 +176,33 @@ async function preview(id, task, file) {
     $("#error").textContent = "ファイルを取得できませんでした。";
   }
 }
+async function changeHistory(action, taskId) {
+  const conversationId = selected;
+  if (
+    ["clear", "rewind"].includes(action) &&
+    !confirm(
+      (action === "clear"
+        ? "これまでの会話すべて"
+        : "この回答より後のやり取り") +
+        "を次のモデル要求から除外します。実行済みの操作と記録は残ります。続けますか？",
+    )
+  )
+    return;
+  try {
+    const response = await request("/history", {
+      action,
+      taskId,
+      conversationId,
+      lastTaskId: chats.get(conversationId)?.tasks.at(-1)?.id,
+    });
+    if (!response.ok) throw Error();
+    const result = await response.json();
+    if (selected === conversationId) select(result.conversationId);
+  } catch {
+    $("#error").textContent =
+      "履歴を切り替えられません。最新の状態と進行中のタスクを確認してください。";
+  }
+}
 function article(id, task) {
   const node = element("article");
   const row = element("div", undefined, "status");
@@ -191,6 +218,26 @@ function article(id, task) {
     const button = element("button", "取り消す");
     button.onclick = () => cancel(id, task.id);
     row.append(button);
+  }
+  if (
+    task.status === "completed" &&
+    !task.excluded &&
+    !chats.get(id).tasks.some(active)
+  ) {
+    const action = element("select");
+    action.setAttribute("aria-label", "この回答からの操作");
+    action.append(
+      new Option("この回答から…", ""),
+      new Option("ここまで巻き戻す", "rewind"),
+      new Option("チャットを分岐", "branch"),
+      new Option("サイドチャットを開く（一時）", "side"),
+    );
+    action.onchange = () => {
+      const key = action.value;
+      action.value = "";
+      if (key) changeHistory(key, task.id);
+    };
+    row.append(action);
   }
   node.append(
     element(
@@ -237,6 +284,14 @@ function article(id, task) {
     button.onclick = () => preview(id, task, file);
     node.append(button);
   }
+  if (task.excluded) {
+    const past = element("details");
+    past.append(
+      element("summary", "履歴から除外 · " + task.prompt.slice(0, 60)),
+      node,
+    );
+    return past;
+  }
   return node;
 }
 function bottom() {
@@ -250,11 +305,29 @@ function render(follow = bottom()) {
   $("#forget").hidden = !chat?.temporary;
   $("#welcome").hidden = !!chat;
   $("#title").textContent =
-    chat?.temporary || selected === "temp"
-      ? "一時チャット"
-      : (chat?.tasks[0].prompt ?? "新しい会話");
+    chat?.source?.kind === "side"
+      ? "サイドチャット"
+      : chat?.temporary || selected === "temp"
+        ? "一時チャット"
+        : (chat?.tasks.find((t) => !t.excluded)?.prompt ?? "新しい会話");
   input.placeholder = chat ? "追加の指示を入力…" : "作業内容を入力…";
   workspace.render();
+  const historyControls = $("#history-controls");
+  historyControls.replaceChildren();
+  if (chat?.source && chats.has(chat.source.id)) {
+    const back = element("button", "← 元の会話へ");
+    back.onclick = () => {
+      select(chat.source.id);
+      workspace.restore();
+      render();
+    };
+    historyControls.append(back);
+  }
+  if (chat && !chat.tasks.some(active) && chat.tasks.some((t) => !t.excluded)) {
+    const clear = element("button", "履歴をクリア");
+    clear.onclick = () => changeHistory("clear");
+    historyControls.append(clear);
+  }
   const byRecent = workspace
     .filter([...chats.values()])
     .sort((a, b) => b.tasks.at(-1).createdAt - a.tasks.at(-1).createdAt);
@@ -264,7 +337,17 @@ function render(follow = bottom()) {
       button.setAttribute("aria-current", String(selected === c.id));
       const count = c.tasks.filter(active).length;
       button.append(
-        element("span", (c.temporary ? "一時 · " : "") + c.tasks[0].prompt),
+        element(
+          "span",
+          (c.source?.kind === "side"
+            ? "サイド · "
+            : c.temporary
+              ? "一時 · "
+              : c.source
+                ? "分岐 · "
+                : "") +
+            (c.tasks.find((t) => !t.excluded)?.prompt ?? "新しい会話"),
+        ),
         element(
           "small",
           count ? String(count) : c.tasks.length,
