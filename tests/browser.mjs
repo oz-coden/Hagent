@@ -418,7 +418,7 @@ test(
         .waitFor();
     }
     await send(0, "b");
-    await click("今回のみ");
+    await click("モデル・実行設定");
     await p.getByLabel("モデル").selectOption("a");
     await click("適用");
     await send(1, "a");
@@ -440,5 +440,98 @@ test(
       (await p.locator(".text").first().textContent()).replace(/\s+/g, " "),
       "b - host A B C D",
     );
+  },
+);
+test(
+  "pin effort across new chats, fork, return and clear from the browser",
+  { timeout: 35000 },
+  async (t) => {
+    const log = [];
+    const host = await serveWeb({
+      workspace: {
+        catalog: () => ({
+          models: [
+            {
+              name: "Chat",
+              id: "chat",
+              fields: {
+                effort: {
+                  name: "推論強度",
+                  type: "select",
+                  choices: ["low", "high"],
+                  default: "high",
+                },
+              },
+            },
+          ],
+          tools: [],
+        }),
+      },
+      agent({ settings, temporary }) {
+        return {
+          model: "chat",
+          provider: {
+            capabilities: { tools: false, streaming: false },
+            async generate({ messages }) {
+              const text = messages
+                .filter((m) => m.role === "user")
+                .map((m) => m.text)
+                .join("/");
+              log.push([settings.values.effort, text, temporary]);
+              return { text: "reply " + text };
+            },
+          },
+        };
+      },
+    });
+    t.after(() => host.close());
+    const b = await chromium.launch(
+      process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: "chrome" },
+    );
+    t.after(() => b.close());
+    const p = await b.newPage();
+    p.setDefaultTimeout(6000);
+    await p.goto(host.url);
+    const click = (name) =>
+      p.getByRole("button", { name, exact: true }).click();
+    async function send(prompt, expected) {
+      await p.locator("footer textarea").fill(prompt);
+      await p.click("#send");
+      await p.getByText("reply " + expected, { exact: true }).waitFor();
+    }
+    await click("モデル・実行設定");
+    await p.getByLabel("モデル").selectOption("chat");
+    await p.getByLabel("推論強度").selectOption("low");
+    await p.getByLabel("解除するまで維持（推論設定を含む）").check();
+    await click("適用");
+    await p.locator("#preferences").waitFor({ state: "hidden" });
+    await send("A", "A");
+    await p.click("#new");
+    await send("B", "B");
+    await p.reload();
+    await p.locator(".status select").first().selectOption("side");
+    await p.getByText("サイドチャット", { exact: true }).waitFor();
+    await send("C", "B/C");
+    await click("← 元の会話へ");
+    await send("D", "B/D");
+    await click("Chat · low · 維持を解除");
+    await p.getByText("Chat · low · 維持を解除").waitFor({ state: "hidden" });
+    await p.locator(".status select").first().selectOption("branch");
+    await p.getByText("分岐 · B", { exact: true }).waitFor();
+    await send("E", "B/E");
+    p.once("dialog", (d) => d.accept());
+    await click("履歴をクリア");
+    await p.locator("#timeline > details").first().waitFor();
+    await send("F", "F");
+    assert.deepEqual(log, [
+      ["low", "A", false],
+      ["low", "B", false],
+      ["low", "B/C", true],
+      ["low", "B/D", false],
+      ["high", "B/E", false],
+      ["high", "F", false],
+    ]);
   },
 );

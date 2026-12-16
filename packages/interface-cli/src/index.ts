@@ -88,10 +88,46 @@ export interface SessionOptions {
   temporary?: boolean;
   temporaryTools?: readonly string[];
 }
-/** A session owns only in-memory history. Use close() before changing contexts. */
-export function session(settings: SessionOptions) {
-  let history: Message[] = [],
-    state: Turn | undefined,
+export interface Session {
+  submit(prompt: string, images?: ImageInput[]): Promise<Result>;
+  cancel(): void;
+  clear(): Promise<void>;
+  close(): Promise<void>;
+  readonly completed: number;
+  rewind(keep: number): void;
+  branch(keep?: number): Session;
+  side(keep?: number): Session;
+}
+/** Each child owns its own history, scheduler and cancellation scope. */
+export function session(settings: SessionOptions): Session {
+  return openSession(settings, [], []);
+}
+function openSession(
+  settings: SessionOptions,
+  history: Message[],
+  ends: number[],
+): Session {
+  function boundary(keep: number) {
+    if (
+      closed ||
+      state?.status === "running" ||
+      state?.status === "waiting" ||
+      !Number.isSafeInteger(keep) ||
+      keep < 0 ||
+      keep > ends.length
+    )
+      throw Error("Invalid or busy session");
+    return keep === 0 ? 0 : ends[keep - 1]!;
+  }
+  function fork(keep: number, temporary: boolean) {
+    const end = boundary(keep);
+    return openSession(
+      { ...settings, temporary },
+      structuredClone(history.slice(0, end)),
+      ends.slice(0, keep),
+    );
+  }
+  let state: Turn | undefined,
     abort: AbortController | undefined,
     timer: string | undefined;
   let running: Promise<Result> | undefined,
@@ -138,7 +174,10 @@ export function session(settings: SessionOptions) {
               settings.terminal?.output?.(plain(event.delta));
           },
         });
-        if (result.status === "completed") history = committedHistory(t);
+        if (result.status === "completed") {
+          history = committedHistory(t);
+          ends.push(history.length);
+        }
         if (!closed && result.status === "waiting")
           timer = clock.schedule({ type: "resume", at: t.wake!.at });
         return result;
@@ -187,11 +226,27 @@ export function session(settings: SessionOptions) {
       return dispatch(images);
     },
     cancel,
+    get completed() {
+      return ends.length;
+    },
+    rewind(keep) {
+      history = history.slice(0, boundary(keep));
+      ends.length = keep;
+      state = undefined;
+      running = undefined;
+    },
+    branch(keep = ends.length) {
+      return fork(keep, !!settings.temporary);
+    },
+    side(keep = ends.length) {
+      return fork(keep, true);
+    },
     async clear() {
       cancel();
       await running;
       state = undefined;
       history = [];
+      ends.length = 0;
       running = undefined;
     },
     async close() {
@@ -201,6 +256,7 @@ export function session(settings: SessionOptions) {
       await running;
       state = undefined;
       history = [];
+      ends.length = 0;
       running = undefined;
     },
   };

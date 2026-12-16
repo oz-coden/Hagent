@@ -1,6 +1,6 @@
 {
   "name": "@hagent/interface-cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Command-line interface for Hagent agents",
   "publishConfig": {
     "access": "public",
@@ -27,8 +27,10 @@
     }
   },
   "dependencies": {
-    "@hagent/core": "0.1.1",
-    "@hagent/scheduler": "0.1.1",
-    "@hagent/turns": "0.1.1"
+    "@hagent/scheduler": "^0.1.1",
+    "@hagent/turns": "^0.1.1"
+  },
+  "peerDependencies": {
+    "@hagent/core": "^0.1.1"
   }
 }

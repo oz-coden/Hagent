@@ -42,6 +42,7 @@ export interface Catalog {
   defaults?: Settings;
 }
 export interface Workspace {
+  pinned?: Pick<Settings, "model" | "values">;
   revision: number;
   groups: Group[];
   presets: Preset[];
@@ -189,11 +190,12 @@ export function workspace(options: WorkspaceOptions) {
   ) {
     const { state, catalog } = read(user);
     const groups = path(state, chat.group);
-    const layers = [
+    const layers: Settings[] = [
       catalog.defaults ?? {},
       state.defaults,
       ...groups.map((g) => g.settings),
       chat.settings,
+      state.pinned ?? {},
       once,
     ];
     const presets: string[] = [],
@@ -302,7 +304,18 @@ export function workspace(options: WorkspaceOptions) {
     } else {
       const settings = (input.settings ?? {}) as Settings;
       validate(settings, catalog, state, kind === "preset");
-      if (kind === "defaults") state.defaults = settings;
+      if (kind === "pin") {
+        if (remove === true) delete state.pinned;
+        else {
+          check(
+            settings.model &&
+              Object.keys(settings).every(
+                (k) => k === "model" || k === "values",
+              ),
+          );
+          state.pinned = settings;
+        }
+      } else if (kind === "defaults") state.defaults = settings;
       else if (kind === "group") {
         const old = state.groups.find((g) => g.id === id);
         check(old || id === undefined);
