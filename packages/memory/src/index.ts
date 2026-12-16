@@ -240,3 +240,59 @@ export function memoryTools(
     };
   });
 }
+
+export interface MemoryContextOptions {
+  recall?: {
+    limit: number;
+    /** Positive finite scores are ranked highest first. */
+    score(entry: Readonly<MemoryEntry>): number;
+  };
+  capture?: {
+    /** Return a candidate only. Writes happen after reauthorization. */
+    extract(answer: string, signal: AbortSignal): Promise<string | undefined>;
+    /** Recheck consent, source validity and any host limits at commit time. */
+    accept(candidate: string): boolean;
+  };
+}
+
+/** Prepare one request using an already scoped view. No model or store is implicit. */
+export function memoryContext(
+  view: Pick<ReturnType<typeof memory>, "search" | "save">,
+  { recall, capture }: MemoryContextOptions,
+) {
+  const items: string[] = [];
+  if (recall) {
+    if (!Number.isSafeInteger(recall.limit) || recall.limit < 0)
+      throw Error("Invalid memory limit");
+    if (recall.limit > 0) {
+      const ranked = view
+        .search()
+        .map((entry) => ({ text: entry.text, score: recall.score(entry) }))
+        .filter(({ score }) => Number.isFinite(score) && score > 0)
+        .sort((a, b) => b.score - a.score);
+      for (const item of ranked.slice(0, recall.limit)) items.push(item.text);
+    }
+  }
+  if (!capture) return { items };
+  return {
+    items,
+    async afterReply(
+      answer: string,
+      signal: AbortSignal,
+      current: () => Promise<boolean>,
+    ) {
+      if (signal.aborted || !(await current()) || signal.aborted) return;
+      const candidate = await capture.extract(answer, signal);
+      if (
+        typeof candidate !== "string" ||
+        !candidate.trim() ||
+        signal.aborted ||
+        !(await current()) ||
+        signal.aborted ||
+        capture.accept(candidate) !== true
+      )
+        return;
+      view.save(candidate);
+    },
+  };
+}

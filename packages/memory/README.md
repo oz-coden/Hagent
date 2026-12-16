@@ -57,3 +57,28 @@ function personal(store, accounts, ownerId, scope, conversationId) {
 ホストが所有者・所属・取得元を決めます。ownerId は未指定同士を含めて完全一致が必要です。既存の所有者なしの記憶は自動移管しません。access は同一 scope 判定を置き換え、同じ場所での操作にも適用します。allow は追加条件です。外部連携やチャンネル権限も操作ごとに確認してください。識別子は Tool 結果に含まれます。
 
 管理用の list は無効な項目も含め、setEnabled は閲覧と更新、move は移動元の閲覧・削除と移動先の作成を要求します。移動しても所有者と取得元は維持します。remove は無効な項目も削除できます。これらの操作は Tool に公開されず、無効な項目はすべての Tool から除外されます。
+
+## 要求ごとに記憶を選ぶ
+
+`memoryContext(view, options)` は権限を設定済みのビューから、モデルへ渡す本文の配列 `items` と任意の回答後処理 `afterReply` を作ります。参照と抽出は独立して省略できます。既存の `memoryTools` や利用者による直接保存にも影響しません。
+
+```js
+import { memoryContext } from "@hagent/memory";
+
+export function prepare(view, request, policy) {
+  return memoryContext(view, {
+    recall: {
+      limit: policy.limit,
+      score: entry => policy.relevance(request, entry),
+    },
+    capture: {
+      extract: (answer, signal) => policy.extract(request, answer, signal),
+      accept: text => policy.canSave(request, text),
+    },
+  });
+}
+```
+
+- 参照する場合は上限件数を非負の安全な整数で指定します。0 なら読み取りません。閲覧できる有効な項目を全件評価し、正の有限スコアを持つ本文を降順で選びます。同点ではビューの順序を保ちます。対象が多い場合はホストの検索処理で直接 items を用意できます。
+- 抽出を行う場合だけ capture を指定します。モデル、入力範囲、時間、費用はホストが管理します。extract は保存せず、候補の文字列または undefined を返します。accept は保存直前に現在の設定、出所、長さ、重複、保持件数などを同期判定し、許可する場合のみ true を返します。削除や設定変更の前に開始した抽出を無効にする場合は、開始時の世代番号と現在値も照合してください。
+- ホストから直接使う場合、正常に回答した後に `await context.afterReply?.(answer, signal, current)` を呼びます。current は現在の利用権限を確認する非同期関数です。抽出前後に検査し、中止時や拒否時には保存しません。最後に view.save が作成権限を検査します。保存済みの内容を無断で上書きしたり、古い項目を自動削除したりしません。
