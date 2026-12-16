@@ -243,3 +243,18 @@ Ubuntu で `npm run check` を実行すると、型検査とビルド、合成�
 対応する QuickJS 管理サービスを用意したホストでは、ビルド後に `node examples/check-sandbox.mjs /run/example/sandbox.sock` を実行して接続を確認できます。パスはホストの設定に合わせてください。実際の Worker と模擬の天気・推論・通知を使い、通常実行の初期化、Program の呼び出しと重複通知の抑制を確認します。OS の隔離設定は別途検証してください。
 
 [Discord Bot の移行確認](docs/discord-migration.md) では、定期通知の組み立て、天気データの形式変換、送信途中の停止と切り戻しを扱います。
+
+## ログイン付き Web のローカル例
+
+[起動例](examples/web-login.mjs) は入力をそのまま返す合成 Provider と SQLite を使います。ビルド後、Bash で次を実行します。Pepper は DB と分けてホームディレクトリに保存します。初回のみ Owner のパスワードを設定します。
+
+```bash
+umask 077
+node -e 'const fs=require("node:fs"), path=process.env.HOME+"/.hagent-pepper"; if(!fs.existsSync(path)) fs.writeFileSync(path,crypto.randomBytes(32).toString("hex"),{flag:"wx",mode:0o600})'
+export HAGENT_PEPPER="$(cat "$HOME/.hagent-pepper")"
+read -rsp 'Owner password: ' HAGENT_OWNER_PASSWORD && echo
+HAGENT_OWNER_PASSWORD="$HAGENT_OWNER_PASSWORD" node examples/web-login.mjs
+unset HAGENT_OWNER_PASSWORD
+```
+
+表示された URL で owner と指定したパスワードを入力します。再起動は同じ作業ディレクトリで `export HAGENT_PEPPER="$(cat "$HOME/.hagent-pepper")"` を実行し、 `node examples/web-login.mjs` を実行します。既定の保存先は web-login.sqlite です。複数利用者、旧会話の移行、HTTPS 経由の利用条件は [Web の認証設定](packages/interface-web/README.md) を参照してください。

@@ -1,6 +1,6 @@
 # @hagent/interface-web
 
-Node.js ホストが提供するエージェントを、単一の信頼できる利用者がブラウザから操作します。ホストが会話ごとの履歴・タスクと実行中の AbortController を所有します。永続化、会計、Shell は任意です。
+Node.js ホストが提供するエージェントを、ブラウザから操作します。既定の単独利用に加え、認証を設定して利用者ごとに会話を分離できます。ホストが会話ごとの履歴・タスクと実行中の AbortController を所有します。永続化、会計、Shell は任意です。
 
 ## npm からのインストール
 
@@ -42,7 +42,7 @@ console.log(host.url); // 私用の端末でのみ表示
 process.once("SIGINT", () => host.close());
 ```
 
-- `serveWeb({agent, port?, store?, onError?})` は 127.0.0.1 で待ち受けます。既定は空きポートです。**起動リンクを知る人は全会話・成果物・設定された Tool を利用できます。** URL のフラグメントにある鍵をタブ内に保持し、API の Authorization ヘッダーに使用します。リンクの共有やログへの保存、外部公開は避けてください。VM 内なら同じ番号のローカルポートを SSH で転送し、発行された URL をそのまま開きます。
+- 認証を設定しない場合、`serveWeb({agent, port?, store?, onError?})` は 127.0.0.1 で待ち受けます。既定は空きポートです。**起動リンクを知る人は全会話・成果物・設定された Tool を利用できます。** URL のフラグメントにある鍵をタブ内に保持し、API の Authorization ヘッダーに使用します。リンクの共有やログへの保存、外部公開は避けてください。VM 内なら同じ番号のローカルポートを SSH で転送し、発行された URL をそのまま開きます。
 - `agent({conversationId, taskId, prompt, signal, publish})` はタスク開始時に同期で Core の実行設定を返します。履歴は自動で渡されます。設定の signal があればブラウザからの取消と合成します。設定の onEvent は同期観測用です。例外の詳細はホストの onError に渡します。観測関数からは例外を投げないでください。
 - 画面から実行中に送ったテキストは同一タスクへの追加指示です。画像付きの依頼や API で follow を指定しない依頼は新しいタスクになります。同じ会話は順番に実行し、追加指示は正常完了した Run の履歴だけを引き継ぎます。取消・失敗・上限到達したタスクは依頼、観測済みの Tool 結果、成果物とともに画面に残ります。復元時も最終回答のない依頼はモデルに渡しません。別の会話は並行して進みます。取消は指定タスクだけに適用します。待機中の別の依頼は個別に取り消してください。既に発生した副作用は残り得ます。
 - 本文は差分で表示し、完了時に最終回答を反映します。Tool 名・結果も表示します。履歴の Provider 固有情報や使用量は画面に送信しません。モデル出力や Tool 結果自体に含まれる秘密は除去しません。
@@ -57,3 +57,23 @@ process.once("SIGINT", () => host.close());
 turnLimits から maxResumes、maxRequests、maxCalls、deadline を返すと論理タスク単位の上限を指定できます。自律再開の既定は0回です。再開待ちだけが復旧対象で、再開時に agent が受け取る resumeData は予約の追加データです。
 
 一時チャットでも turnLimits の maxRequests、maxCalls、deadline を適用します。自律再開は無効です。
+
+## ログインと複数利用者
+
+Identity を使う場合は次のように接続します。accounts は初期設定済みの identity インスタンスです。agent は認証済み userId を受け取ります。
+
+```js
+const host = await serveWeb({
+  auth: { ...accounts, canUse: id => accounts.allowed(id, "web.use") },
+  store: db.table("conversations"),
+  agent: ({ userId }) => createAgentFor(userId),
+  port: 8787,
+});
+```
+
+- Owner 以外の一般利用者には web.use を許可するロールを割り当てます。自己登録はありません。モデル、Tool、記憶、利用枠、Shell の分離は createAgentFor で行います。Web の管理権限があっても他人の会話を取得する経路はありません。
+- auth は login、session、logout、canUse と任意の exchange、onDisabled を受け取ります。追加認証欄の値は login の第 3 引数です。認証試行はサーバー全体で毎分20回、同時2回までです。セッション用 Bearer はタブの sessionStorage に保存します。同じオリジンに別のアプリを置かないでください。ログアウトは当該セッションを終了します。別タブやオフライン端末で既に表示した情報の回収はできません。
+- Identity の onDisabled を接続すると無効化・削除時に予約と待機を取り消し、実行中の処理に中止を要求します。既に発生した副作用は残ります。保存データの削除はホストが別途行います。canUse は再開時にも検査されるため、無効・削除済みの ID には false を返してください。
+- 所有者のない旧形式の保存先は legacyOwnerId を明示した場合のみ、その ID に割り当てて書き戻します。バックアップ後、旧利用者の ID を指定して一度起動してください。所有者付きの会話を認証なしで開くことはできません。
+- ローカル接続では、ホスト管理者が `host.url + "#link=" + accounts.localLink()` を生成できます。5分以内に一度だけログインできる秘密です。SSH で同一ポートを転送し、ログに残さず利用してください。
+- ドメインで利用する場合は `publicOrigin: "https://chat.example.com"` のように末尾のスラッシュなしで指定します。待受は 127.0.0.1 のままです。専用の HTTPS リバースプロキシで公開 Host・Origin・Authorization を維持し、HTTP の平文アクセスを禁止し、応答のキャッシュ・ストリームのバッファリングを無効にしてください。POST には正しい Origin が必要です。公開用サーバーはローカルリンクを交換できません。認証なしのサーバーをプロキシで公開しないでください。

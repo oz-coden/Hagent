@@ -97,6 +97,7 @@ export function identity(options: IdentityOptions) {
     string,
     { id: string; expires: number; kind: "local" | "session" }
   >();
+  const disabled = new Set<(id: string) => void>();
   function revoke(id: string) {
     for (const [k, v] of tokens) if (v.id === id) tokens.delete(k);
   }
@@ -367,6 +368,12 @@ export function identity(options: IdentityOptions) {
       u.roles = [...new Set(roles)];
       commit(s);
     },
+    onDisabled(callback: (id: string) => void) {
+      disabled.add(callback);
+      return () => {
+        disabled.delete(callback);
+      };
+    },
     setEnabled(actor: string, id: string, enabled: boolean) {
       manage(actor, "identity.users.manage", id);
       check(typeof enabled === "boolean");
@@ -374,11 +381,13 @@ export function identity(options: IdentityOptions) {
       account(id, s).enabled = enabled;
       commit(s);
       revoke(id);
+      if (!enabled) for (const callback of disabled) callback(id);
     },
     deleteUser(actor: string, id: string) {
       manage(actor, "identity.users.delete", id);
       commit({ ...state, users: state.users.filter((u) => u.id !== id) });
       revoke(id);
+      for (const callback of disabled) callback(id);
     },
     async transfer(actor: string, id: string, password: string) {
       check(

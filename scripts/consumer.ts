@@ -22,6 +22,11 @@ export async function checkTypes() {
     store: database.table<IdentityState>("accounts"),
   });
   const scope = accounts.single!.id;
+  const webAuth: import("@hagent/interface-web").WebAuth = {
+    ...accounts,
+    canUse: (id) => accounts.allowed(id, "web.use"),
+  };
+  void webAuth;
   const notes = instructions(scope, database.table<Instruction>("notes"));
   compose({ personal: notes.list() });
   scopes([{ id: scope }]).ancestors(scope);
