@@ -535,3 +535,63 @@ test(
     ]);
   },
 );
+
+import { accountLinks } from "@hagent/identity";
+import { instructions, workspace } from "@hagent/instructions";
+test(
+  "Web issues a Discord code and refreshes shared instructions",
+  { timeout: 30000 },
+  async (t) => {
+    const users = identity({ pepper: randomBytes(32) });
+    const owner = await users.setup("owner", "example-owner");
+    const links = accountLinks(users, "discord", () => true);
+    const shared = workspace({
+      catalog: () => ({ models: [{ id: "demo", name: "Demo" }], tools: [] }),
+    });
+    const items = instructions("thread");
+    const host = await serveWeb({
+      workspace: shared,
+      auth: webAdmin(users, { canUse: () => true }),
+      discord: {
+        links,
+        targets: async () => [{ id: "thread", name: "テスト" }],
+        open: async () => items,
+      },
+      agent() {
+        throw Error();
+      },
+    });
+    t.after(() => host.close());
+    t.after(() => links.close());
+    const b = await chromium.launch(
+      process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: "chrome" },
+    );
+    t.after(() => b.close());
+    const p = await b.newPage();
+    p.setDefaultTimeout(6000);
+    await p.goto(host.url);
+    await p.fill("#username", "owner");
+    await p.fill("#password", "example-owner");
+    await p.click("#login button");
+    await p.click("#discord");
+    await p.getByLabel("自分の Discord ユーザー ID").fill("1234");
+    await p.getByText("確認コードを発行").click();
+    await p.getByText(/account link code:/).waitFor();
+    const code = (await p.locator("#connections pre").textContent()).split(
+      "code:",
+    )[1];
+    links.redeem("1234", code);
+    assert.equal(users.resolve("discord", "1234").id, owner.id);
+    await p.getByText("指示を表示").click();
+    await p.getByLabel("指示の本文").fill("brief");
+    await p.getByText("指示を追加", { exact: true }).click();
+    await p.locator("#connections").getByText("無効化").waitFor();
+    assert.equal(items.list()[0].text, "brief");
+    await p.locator("#connections").getByText("閉じる").click();
+    shared.personal(owner.id).add("style", { title: "personal item" });
+    await p.getByRole("button", { name: "設定", exact: true }).click();
+    await p.getByText("personal item", { exact: true }).waitFor();
+  },
+);

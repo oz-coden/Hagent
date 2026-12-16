@@ -4,7 +4,7 @@ import {
   type ChatSettings,
   type Settings,
   type ResolvedSettings,
-} from "./workspace.js";
+} from "@hagent/instructions";
 import { scheduler } from "@hagent/scheduler";
 import {
   advance,
@@ -87,7 +87,8 @@ export interface WebAuth {
 }
 
 export interface WebOptions {
-  workspace?: WorkspaceOptions;
+  discord?: import("./connections.js").DiscordAccess;
+  workspace?: WorkspaceOptions | import("@hagent/instructions").SharedWorkspace;
   auth?: WebAuth;
   publicOrigin?: string;
   legacyOwnerId?: string;
@@ -138,7 +139,11 @@ export function tasks(
   options: WebOptions,
   notify: (event: unknown, userId?: string) => void,
 ) {
-  const ws = options.workspace && workspace(options.workspace);
+  const ws =
+    options.workspace &&
+    ("resolve" in options.workspace
+      ? options.workspace
+      : workspace(options.workspace));
   const emptyChat = (): ChatSettings => ({ group: null, settings: {} });
   const conversations = new Map<string, Conversation>();
   const active = new Map<
@@ -236,6 +241,20 @@ export function tasks(
     if (changed) save(c);
   }
 
+  const detach = ws?.attach(
+    (user) =>
+      Array.from(conversations.values())
+        .filter((c) => c.userId === user)
+        .map((c) => c.chat ?? emptyChat()),
+    (user) => {
+      if (!!options.auth !== !!user) return;
+      try {
+        notify({ workspace: ws.read(user) }, user);
+      } catch (error) {
+        options.onError?.(error);
+      }
+    },
+  );
   clock.start();
   async function execute(
     c: Conversation,
@@ -419,7 +438,6 @@ export function tasks(
           body,
           owned.map((c) => c.chat ?? emptyChat()),
         );
-        notify({ workspace: ws.read(userId) }, userId);
       }
     },
     async purge(userId: string) {
@@ -634,6 +652,7 @@ export function tasks(
         ?.artifacts.find((f) => f.id === fileId);
     },
     async stop() {
+      detach?.();
       closed = true;
       await clock.stop();
       for (const { controller } of active.values()) controller.abort();

@@ -1,3 +1,8 @@
+import {
+  resolveProfile,
+  type Profile,
+  type ResolvedSettings,
+} from "@hagent/instructions";
 import { run, type Options, type Result } from "@hagent/core";
 
 export interface Terminal {
@@ -14,6 +19,7 @@ function plain(text: string) {
 export async function cli(
   prompt: string,
   options: Options & {
+    profile?: Profile;
     temporary?: boolean;
     temporaryTools?: readonly string[];
   },
@@ -31,12 +37,23 @@ export async function cli(
   let newline = false;
   process.on("SIGINT", cancel);
   try {
+    const resolved =
+      options.profile && resolveProfile(options.profile, !!options.temporary);
     const result = await run(prompt, {
       ...options,
+      ...(resolved && {
+        model: resolved.model,
+        system: [options.system, resolved.text].filter(Boolean).join("\n\n"),
+        tools: (options.tools ?? []).filter((t) =>
+          resolved.tools.includes(t.name),
+        ),
+      }),
       ...(options.temporary && {
         history: [],
-        tools: (options.tools ?? []).filter((t) =>
-          options.temporaryTools?.includes(t.name),
+        tools: (options.tools ?? []).filter(
+          (t) =>
+            options.temporaryTools?.includes(t.name) &&
+            (!resolved || resolved.tools.includes(t.name)),
         ),
       }),
       signal,
@@ -78,8 +95,11 @@ import {
 import type { Message, ImageInput } from "@hagent/core";
 
 export interface SessionOptions {
+  profile?: Omit<Profile, "once">;
   agent: (ctx: {
     temporary: boolean;
+    userId?: string;
+    settings?: ResolvedSettings;
     turnId: string;
     data?: unknown;
   }) => Options;
@@ -107,8 +127,10 @@ function openSession(
   history: Message[],
   ends: number[],
 ): Session {
+  const bound = settings.profile?.userId;
   function boundary(keep: number) {
     if (
+      settings.profile?.userId !== bound ||
       closed ||
       state?.status === "running" ||
       state?.status === "waiting" ||
@@ -152,20 +174,38 @@ function openSession(
     // Publish the in-flight promise before calling any host callbacks.
     running = Promise.resolve()
       .then(async () => {
+        const profile = settings.profile;
+        if (profile?.userId !== bound) throw Error("Profile changed");
+        const resolved =
+          profile && resolveProfile(profile, !!settings.temporary);
         const agent = settings.agent({
+          ...(profile &&
+            resolved && {
+              userId: profile.userId,
+              settings: structuredClone(resolved),
+            }),
           temporary: !!settings.temporary,
           turnId: t.id,
           data: t.wake?.data,
         });
         const result = await advance(t, {
           ...agent,
+          ...(resolved && {
+            model: resolved.model,
+            system: [agent.system, resolved.text].filter(Boolean).join("\n\n"),
+            tools: (agent.tools ?? []).filter((t) =>
+              resolved.tools.includes(t.name),
+            ),
+          }),
           ...(images && { images }),
           signal: agent.signal
             ? AbortSignal.any([agent.signal, control.signal])
             : control.signal,
           ...(settings.temporary && {
-            tools: (agent.tools ?? []).filter((tool) =>
-              settings.temporaryTools?.includes(tool.name),
+            tools: (agent.tools ?? []).filter(
+              (tool) =>
+                settings.temporaryTools?.includes(tool.name) &&
+                (!resolved || resolved.tools.includes(tool.name)),
             ),
           }),
           onEvent(event) {

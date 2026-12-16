@@ -12,9 +12,18 @@ import { accounting, userLimits, type Charge } from "@hagent/accounting";
 import { memory, memoryTools, type MemoryEntry } from "@hagent/memory";
 import { sqlite } from "@hagent/storage-sqlite";
 
-import { identity, type State as IdentityState } from "@hagent/identity";
+import {
+  accountLinks,
+  identity,
+  type State as IdentityState,
+} from "@hagent/identity";
 import { scopes } from "@hagent/scope";
-import { instructions, compose, type Instruction } from "@hagent/instructions";
+import {
+  workspace,
+  instructions,
+  compose,
+  type Instruction,
+} from "@hagent/instructions";
 export async function checkTypes() {
   const database = sqlite(":memory:");
   const accounts = identity({
@@ -22,6 +31,27 @@ export async function checkTypes() {
     store: database.table<IdentityState>("accounts"),
   });
   const scope = accounts.single!.id;
+  const shared = workspace({
+    catalog: () => ({ models: [{ id: "test", name: "Test" }], tools: [] }),
+  });
+  const links = accountLinks(accounts, "discord", () => true);
+  const profile = {
+    workspace: shared,
+    userId: scope,
+    authorize: (id: string) => accounts.allowed(id, "cli.use"),
+  };
+  const management = managementCommands({
+    links,
+    profile: () => profile,
+    instructions: () => shared.personal(scope),
+  });
+  const linkedWeb: import("@hagent/interface-web").WebOptions["discord"] = {
+    links,
+    open: async () => shared.personal(scope),
+  };
+  void linkedWeb;
+  void management;
+  links.close();
   const webAuth: import("@hagent/interface-web").WebAuth = {
     ...accounts,
     canUse: (id) => accounts.allowed(id, "web.use"),
@@ -94,7 +124,10 @@ export async function extensions(provider: Provider) {
 
 import { scheduler, type Job } from "@hagent/scheduler";
 import { turn, scheduleTools } from "@hagent/turns";
-import { createDiscordInterface } from "@hagent/interface-discord";
+import {
+  managementCommands,
+  createDiscordInterface,
+} from "@hagent/interface-discord";
 import { session } from "@hagent/interface-cli";
 export function phaseThree(agent: Parameters<typeof session>[0]["agent"]) {
   const db = sqlite(":memory:");

@@ -30,3 +30,9 @@ console.log(accounts.allowed(id, "chat"), accounts.allowance(id, "requests"));
 `accounts.memberIds(["staff", "support"])` はいずれかのロールに現在所属する利用者 ID を重複なく返します。everyone を指定すると全員です。過去の利用量を集計できるよう無効な利用者も含み、削除済みの利用者は含みません。呼び出し元で集計の閲覧権限を確認してください。
 
 `accounts.onDisabled(id => ...)` は無効化・削除の保存とセッション失効の後に呼ばれます。登録解除関数を返します。コールバック内の処理はホストがエラー処理してください。
+
+## 外部アカウント連携
+
+`accountLinks(accounts, "discord", id => accounts.allowed(id, "discord.link"))` は、認証済みの利用者向けの確認コードを発行します。issue(id, externalId) は前回のコードを失効させます。5分以内に外部サービスで本人確認した ID とコードを redeem(externalId, code) に渡します。ID の入力だけでは連携されません。コードをログや公開チャンネルに残さないでください。
+
+コードの照合情報はプロセス内だけに保持します。unlink(id, externalId) は本人の連携を解除し、その利用者のセッションも失効させます。終了時には close() を呼んでください。

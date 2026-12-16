@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { sqlite } from "@hagent/storage-sqlite";
-import { workspace } from "../packages/interface-web/dist/workspace.js";
+import { workspace } from "@hagent/instructions";
 const catalog = () => ({
   models: [
     {

@@ -383,6 +383,7 @@ function receive(event) {
   }
   if (event.conversations) {
     if (event.username) {
+      $("#discord").hidden = !event.discord;
       $("#management").hidden = !event.admin;
       $("#logout").hidden = false;
       $("#logout").textContent = event.username + " · ログアウト";
@@ -503,3 +504,135 @@ if (localLink) {
     showLogin();
   }
 } else watch();
+
+$("#discord").onclick = async () => {
+  const modal = element("dialog"),
+    error = element("p"),
+    panel = element("div");
+  modal.id = "connections";
+  error.setAttribute("role", "alert");
+  function button(name, action) {
+    const b = element("button", name);
+    b.onclick = async () => {
+      b.disabled = true;
+      error.textContent = "";
+      try {
+        await action();
+      } catch {
+        error.textContent =
+          "操作できません。連携状態と権限を確認してください。";
+      } finally {
+        b.disabled = false;
+      }
+    };
+    return b;
+  }
+  async function send(action, values = {}) {
+    const result = await request("/discord", { action, ...values });
+    if (!result.ok) throw Error();
+    return result.json();
+  }
+  modal.append(
+    button("閉じる", () => modal.close()),
+    element("h2", "Discord 連携"),
+    error,
+    panel,
+  );
+  modal.onclose = () => modal.remove();
+  document.body.append(modal);
+  modal.showModal();
+  try {
+    const { link, items } = await send("targets");
+    if (link) {
+      const input = element("input"),
+        label = element("label", "自分の Discord ユーザー ID"),
+        output = element("pre");
+      input.inputMode = "numeric";
+      input.oninput = () => (output.textContent = "");
+      label.append(input);
+      panel.append(
+        label,
+        button("確認コードを発行", async () => {
+          output.textContent = "";
+          const { code } = await send("issue", { discordId: input.value });
+          output.textContent =
+            "5分以内に Discord で実行してください。\nコードは他人に共有しないでください。\n/account link code:" +
+            code;
+        }),
+        button("連携を解除", async () => {
+          if (confirm("連携を解除し、ログアウトしますか？")) {
+            await send("unlink", { discordId: input.value });
+            clearSession();
+          }
+        }),
+        output,
+      );
+    }
+    const list = element("div");
+    async function load(target) {
+      list.replaceChildren();
+      const { items } = await send("list", { target });
+      function edit(item) {
+        const title = element("input"),
+          text = element("textarea"),
+          form = element("section");
+        title.value = item?.title ?? "";
+        text.value = item?.text ?? "";
+        title.placeholder = "タイトル";
+        text.placeholder = "指示の本文";
+        title.setAttribute("aria-label", "タイトル");
+        text.setAttribute("aria-label", "指示の本文");
+        async function apply(action) {
+          await send(action, {
+            target,
+            id: item?.id,
+            title: title.value,
+            text: text.value,
+          });
+          await load(target);
+        }
+        form.append(
+          title,
+          text,
+          button(item ? "保存" : "指示を追加", () =>
+            apply(item ? "edit" : "add"),
+          ),
+        );
+        if (item)
+          form.append(
+            button(item.enabled ? "無効化" : "有効化", () =>
+              apply(item.enabled ? "disable" : "enable"),
+            ),
+            button(
+              "削除",
+              () => confirm("指示を削除しますか？") && apply("delete"),
+            ),
+          );
+        list.append(form);
+      }
+      for (const item of items) edit(item);
+      edit();
+    }
+    if (items.length) {
+      const select = element("select");
+      select.setAttribute("aria-label", "適用先");
+      for (const item of items) select.add(new Option(item.name, item.id));
+      select.onchange = () => list.replaceChildren();
+      panel.append(
+        element("h3", "カスタム指示"),
+        select,
+        button("指示を表示", async () => {
+          select.disabled = true;
+          try {
+            await load(select.value);
+          } finally {
+            select.disabled = false;
+          }
+        }),
+        list,
+      );
+    }
+  } catch {
+    error.textContent = "設定を取得できません。";
+  }
+};

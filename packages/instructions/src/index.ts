@@ -113,3 +113,4 @@ export function compose(layers: Layers) {
     )
     .join("\n\n");
 }
+export * from "./workspace.js";

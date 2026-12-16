@@ -460,3 +460,71 @@ export function identity(options: IdentityOptions) {
     },
   };
 }
+
+/** A host issues a code for an authenticated account, then redeems it from a verified external event. */
+export function accountLinks(
+  accounts: Pick<
+    ReturnType<typeof identity>,
+    "resolve" | "linkVerified" | "unlink" | "users" | "onDisabled"
+  >,
+  provider: string,
+  authorize: (id: string) => boolean,
+  now = Date.now,
+) {
+  if (!provider.trim()) throw Error("Missing provider");
+  const pending = new Map<
+    string,
+    { id: string; external: string; expires: number }
+  >();
+  function revoke(id: string) {
+    for (const [hash, entry] of pending)
+      if (entry.id === id) pending.delete(hash);
+  }
+  const detach = accounts.onDisabled(revoke);
+  let closed = false;
+  function permitted(id: string) {
+    if (
+      closed ||
+      !accounts.users().some((u) => u.id === id && u.enabled) ||
+      authorize(id) !== true
+    )
+      throw Error("Link unavailable");
+  }
+  return {
+    issue(id: string, external: string) {
+      permitted(id);
+      if (
+        !external.trim() ||
+        external.length > 128 ||
+        accounts.resolve(provider, external)
+      )
+        throw Error("Link unavailable");
+      const time = now();
+      for (const [key, item] of pending)
+        if (item.expires <= time) pending.delete(key);
+      revoke(id);
+      const code = randomBytes(24).toString("base64url");
+      pending.set(digest(code), { id, external, expires: time + 300000 });
+      return code;
+    },
+    redeem(external: string, code: string) {
+      const hash = digest(code),
+        item = pending.get(hash);
+      if (!item || item.external !== external || item.expires <= now())
+        throw Error("Link unavailable");
+      pending.delete(hash);
+      permitted(item.id);
+      accounts.linkVerified(item.id, provider, external);
+    },
+    unlink(id: string, external: string) {
+      if (closed) throw Error("Link unavailable");
+      accounts.unlink(id, provider, external);
+      revoke(id);
+    },
+    close() {
+      closed = true;
+      detach();
+      pending.clear();
+    },
+  };
+}

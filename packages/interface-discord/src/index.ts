@@ -1,3 +1,8 @@
+import {
+  resolveProfile,
+  type Profile,
+  type ResolvedSettings,
+} from "@hagent/instructions";
 import type { Client, Message, ChatInputCommandInteraction } from "discord.js";
 import {
   run,
@@ -11,6 +16,8 @@ import {
 
 export type Source = Message | ChatInputCommandInteraction;
 export interface Context {
+  accountId?: string;
+  settings?: ResolvedSettings;
   source: Source;
   userId: string;
   channelId: string;
@@ -64,6 +71,7 @@ export function toolCommand<I extends object, O>(
   };
 }
 export interface DiscordOptions {
+  profile?(ctx: Context): Profile | undefined | Promise<Profile | undefined>;
   client: Client;
   agent: (ctx: Context) => Options;
   commands?: Record<string, Command>;
@@ -318,10 +326,28 @@ export function createDiscordInterface(options: DiscordOptions) {
       if (e.queued)
         await e.edit(progress + label("generating", "回答を生成しています…"));
       ctx.signal.throwIfAborted();
-      const agent = options.agent(ctx);
-      const history = await context(ctx, options.history);
+      const profile = await options.profile?.(ctx);
+      if (options.profile && !profile) {
+        final = "この操作は許可されていません。";
+        return;
+      }
+      const resolved = profile && resolveProfile(profile, ctx.temporary);
+      if (profile && resolved) {
+        ctx.accountId = profile.userId;
+        ctx.settings = structuredClone(resolved);
+      }
+      const history =
+        resolved && !resolved.history
+          ? undefined
+          : await context(ctx, options.history);
       ctx.signal.throwIfAborted();
       const images = await options.images?.(ctx);
+      ctx.signal.throwIfAborted();
+      if (profile && profile.authorize(profile.userId) !== true) {
+        final = "この操作は許可されていません。";
+        return;
+      }
+      const agent = options.agent(ctx);
       const tools = ctx.temporary
         ? (agent.tools ?? []).filter((t) =>
             options.temporaryTools?.includes(t.name),
@@ -334,7 +360,13 @@ export function createDiscordInterface(options: DiscordOptions) {
           ];
       const result = await run(ctx.prompt, {
         ...agent,
-        tools,
+        ...(resolved && {
+          model: resolved.model,
+          system: [agent.system, resolved.text].filter(Boolean).join("\n\n"),
+        }),
+        tools: resolved
+          ? tools.filter((t) => resolved.tools.includes(t.name))
+          : tools,
         history: history?.initial.length
           ? [
               {
@@ -620,3 +652,4 @@ export function createDiscordInterface(options: DiscordOptions) {
     },
   };
 }
+export * from "./commands.js";

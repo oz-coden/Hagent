@@ -1,6 +1,6 @@
 {
   "name": "@hagent/interface-discord",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Discord interface for Hagent agents and tool commands",
   "publishConfig": {
     "access": "public",
@@ -27,8 +27,11 @@
     }
   },
   "dependencies": {
-    "@hagent/core": "0.1.1",
     "@types/node": "24.19.4",
-    "discord.js": "14.22.1"
+    "discord.js": "14.22.1",
+    "@hagent/instructions": "^0.1.1"
+  },
+  "peerDependencies": {
+    "@hagent/core": "^0.1.1"
   }
 }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { session } from "@hagent/interface-cli";
 import { serveWeb } from "@hagent/interface-web";
-import { workspace } from "../packages/interface-web/dist/workspace.js";
+import { workspace } from "@hagent/instructions";
 import { sqlite } from "@hagent/storage-sqlite";
 function agent(log) {
   return ({ temporary }) => ({
