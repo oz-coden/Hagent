@@ -119,14 +119,14 @@ test(
     const page = await open();
     await page.locator("nav button").click();
     await page.getByText("実行中", { exact: true }).waitFor();
-    await page.locator("summary").click();
+    await page.locator("#timeline summary").click();
     await page.getByText(/created/).waitFor();
     await send(page, "テストして");
     await page.getByText(/テストして/).waitFor();
     assert.equal(await page.locator("article").count(), 1);
     ready.resolve();
     await page.getByText("検証完了").waitFor();
-    await page.locator("summary").last().click();
+    await page.locator("#timeline summary").last().click();
     await page.getByText(/PASS/).waitFor();
     await page.locator(".file").click();
     await page.locator("dialog").waitFor();
@@ -188,13 +188,11 @@ test("temporary image chat never persists and can be discarded", async (t) => {
   page.setDefaultTimeout(5000);
   await page.goto(host.url);
   await page.locator("#temp").click();
-  await page
-    .locator("#image")
-    .setInputFiles({
-      name: "test.png",
-      mimeType: "image/png",
-      buffer: Buffer.from("test"),
-    });
+  await page.locator("#image").setInputFiles({
+    name: "test.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("test"),
+  });
   await page.getByRole("textbox").fill("説明して");
   await page.locator("#send").click();
   await page.getByText("画像を確認しました").waitFor();
@@ -207,3 +205,66 @@ test("temporary image chat never persists and can be discarded", async (t) => {
   await page.getByText("何を依頼しますか？").waitFor();
   assert.equal(await page.locator("nav button").count(), 0);
 });
+
+import { identity } from "@hagent/identity";
+import { randomBytes } from "node:crypto";
+test(
+  "password sessions isolate two browsers, logout and local exchange",
+  { timeout: 45000 },
+  async (t) => {
+    const users = identity({ pepper: randomBytes(32) });
+    const owner = await users.setup("owner", "example-owner");
+    const other = await users.create(owner.id, "guest", "example-guest");
+    const host = await serveWeb({
+      auth: { ...users, canUse: () => true },
+      agent: ({ userId }) => ({
+        model: "offline",
+        provider: {
+          capabilities: { streaming: false, tools: false },
+          async generate() {
+            return {
+              text: userId === owner.id ? "owner reply" : "guest reply",
+            };
+          },
+        },
+      }),
+    });
+    t.after(() => host.close());
+    const browser = await chromium.launch(
+      process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: "chrome" },
+    );
+    t.after(() => browser.close());
+    const a = await browser.newPage(),
+      b = await browser.newPage({ viewport: { width: 390, height: 780 } });
+    for (const [page, name] of [
+      [a, "owner"],
+      [b, "guest"],
+    ]) {
+      await page.goto(host.url);
+      await page.fill("#username", name);
+      await page.fill("#password", "example-" + name);
+      await page.click("#login button");
+      await page.fill("textarea", name + " private");
+      await page.click("#send");
+      await page
+        .getByText(name + " reply", { exact: true })
+        .waitFor({ timeout: 6000 });
+    }
+    assert.ok(!(await b.locator("body").innerText()).includes("owner private"));
+    assert.ok(!(await a.locator("body").innerText()).includes("guest private"));
+    await a.click("#logout");
+    await a.locator("#username").waitFor();
+    await a.goto("about:blank");
+    await a.goto(host.url + "#link=" + users.localLink());
+    await a
+      .getByText("owner private")
+      .first()
+      .waitFor({ timeout: 6000, state: "attached" });
+    assert.equal(a.url(), host.url);
+    users.setEnabled(owner.id, other.id, false);
+    await b.locator("#username").waitFor({ timeout: 6000 });
+    assert.ok(!(await b.locator("body").innerText()).includes("guest private"));
+  },
+);

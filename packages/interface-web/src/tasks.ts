@@ -34,6 +34,7 @@ interface Task {
   artifacts: Artifact[];
 }
 export interface Conversation {
+  userId?: string;
   temporary?: boolean;
   format: 1;
   id: string;
@@ -47,6 +48,7 @@ export interface WebStore {
 }
 
 export interface TaskContext {
+  userId?: string;
   temporary: boolean;
   resumeData?: unknown;
   conversationId: string;
@@ -57,8 +59,28 @@ export interface TaskContext {
   publish(name: string, data: string | Uint8Array): void;
 }
 
+export interface WebAuth {
+  login(
+    name: string,
+    password: string,
+    proof?: unknown,
+  ): Promise<string | undefined>;
+  session(token: string): { id: string; name: string } | undefined;
+  logout(token: string): unknown;
+  exchange?(token: string): string | undefined;
+  canUse(userId: string): boolean;
+  onDisabled?(callback: (id: string) => void): () => void;
+}
+
 export interface WebOptions {
-  turnLimits?: (context: { conversationId: string; taskId: string }) => Limits;
+  auth?: WebAuth;
+  publicOrigin?: string;
+  legacyOwnerId?: string;
+  turnLimits?: (context: {
+    userId?: string;
+    conversationId: string;
+    taskId: string;
+  }) => Limits;
   temporaryTools?: readonly string[];
   agent(context: TaskContext): Omit<Options, "history">;
   store?: WebStore;
@@ -95,7 +117,10 @@ function visible(c: Conversation) {
   };
 }
 
-export function tasks(options: WebOptions, notify: (event: unknown) => void) {
+export function tasks(
+  options: WebOptions,
+  notify: (event: unknown, userId?: string) => void,
+) {
   const conversations = new Map<string, Conversation>();
   const active = new Map<
     string,
@@ -143,10 +168,11 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
   }
   function save(c: Conversation) {
     if (!c.temporary) options.store?.set(c.id, structuredClone(c));
-    notify({ conversation: visible(c) });
+    notify({ conversation: visible(c) }, c.userId);
   }
 
   // A new host never redispatches a previously accepted operation.
+  const migrated = new Set<string>();
   for (const c of options.store?.values() ?? []) {
     if (
       c.format !== 1 ||
@@ -156,15 +182,31 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       conversations.has(c.id)
     )
       throw new Error("Unsupported conversation");
-    conversations.set(
-      c.id,
-      structuredClone({ ...c, history: completedHistory(c.history) }),
-    );
+    const restored = structuredClone({
+      ...c,
+      history: completedHistory(c.history),
+    });
+    if (options.auth) {
+      if (c.userId === undefined && options.legacyOwnerId) {
+        restored.userId = options.legacyOwnerId;
+        migrated.add(c.id);
+      }
+      if (typeof restored.userId !== "string" || !restored.userId.trim())
+        throw Error("Missing conversation owner");
+    } else if (c.userId !== undefined)
+      throw Error("Authentication required for owned conversations");
+    conversations.set(c.id, restored);
   }
   for (const c of conversations.values()) {
-    let changed = false;
+    let changed = migrated.has(c.id);
     for (const task of c.tasks) {
-      if (task.status === "waiting") wait(c, task);
+      if (task.status === "waiting") {
+        if (options.auth && options.auth.canUse(c.userId!) !== true) {
+          task.status = "cancelled";
+          delete task.checkpoint;
+          changed = true;
+        } else wait(c, task);
+      }
       if (["queued", "running", "cancelling"].includes(task.status)) {
         task.status = "interrupted";
         changed = true;
@@ -183,7 +225,13 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
     save(c);
     let open = true;
     try {
-      const ids = { conversationId: c.id, taskId: t.id };
+      if (options.auth && options.auth.canUse(c.userId!) !== true)
+        throw Error("Web access revoked");
+      const ids = {
+        ...(c.userId && { userId: c.userId }),
+        conversationId: c.id,
+        taskId: t.id,
+      };
       const state = (t.checkpoint ??= turn(
         t.prompt,
         c.temporary
@@ -198,8 +246,7 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       const agent = options.agent({
         temporary: !!c.temporary,
         resumeData: state.wake?.data,
-        conversationId: c.id,
-        taskId: t.id,
+        ...ids,
         prompt: t.prompt,
         signal: controller.signal,
         publish(name, data) {
@@ -241,7 +288,7 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
           }
           if (event.type === "text") {
             t.turns.at(-1)!.text += event.delta;
-            notify({ id: c.id, task: t.id, delta: event.delta });
+            notify({ id: c.id, task: t.id, delta: event.delta }, c.userId);
           }
           if (event.type === "tool-start") {
             t.turns.at(-1)!.tools.push({ name: event.call.name });
@@ -305,15 +352,43 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
   }
 
   return {
-    snapshot: () => ({
-      conversations: Array.from(conversations.values(), visible),
+    disable(userId: string) {
+      for (const c of conversations.values()) {
+        if (c.userId !== userId) continue;
+        let changed = false;
+        for (const t of c.tasks) {
+          if (t.status === "waiting" || t.status === "queued") {
+            unschedule(t);
+            delete t.checkpoint;
+            t.status = "cancelled";
+            changed = true;
+          }
+        }
+        active.get(c.id)?.controller.abort();
+        if (changed) {
+          try {
+            save(c);
+          } catch (error) {
+            closed = true;
+            options.onError?.(error);
+            notify({ error: "storage" });
+          }
+        }
+      }
+    },
+    owns: (id: string, userId: string | undefined) =>
+      conversations.has(id) && conversations.get(id)?.userId === userId,
+    snapshot: (userId?: string) => ({
+      conversations: Array.from(conversations.values())
+        .filter((c) => c.userId === userId)
+        .map(visible),
       closed,
     }),
     forget(id: string) {
       const c = conversations.get(id);
       if (!c?.temporary || active.has(id)) return false;
       conversations.delete(id);
-      notify({ removed: id });
+      notify({ removed: id }, c.userId);
       return true;
     },
     submit(
@@ -322,19 +397,21 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       temporary = false,
       follow = false,
       images?: ImageInput[],
+      userId?: string,
     ) {
       if (closed) throw new Error("Host stopped");
       const c: Conversation | undefined =
         id === undefined
           ? {
               format: 1,
+              ...(userId && { userId }),
               ...(temporary && { temporary: true }),
               id: crypto.randomUUID(),
               tasks: [],
               history: [],
             }
           : conversations.get(id);
-      if (!c || (temporary && !c.temporary)) return;
+      if (!c || c.userId !== userId || (temporary && !c.temporary)) return;
       const current = c.tasks.find(
         (t) => t.status === "running" || t.status === "waiting",
       );

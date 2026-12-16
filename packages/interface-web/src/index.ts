@@ -2,21 +2,34 @@ import { describeImage, type ImageInput } from "@hagent/core";
 import { createServer, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { sessions } from "./auth.js";
 import { tasks, type WebOptions } from "./tasks.js";
 export type {
   Conversation,
   TaskContext,
+  WebAuth,
   WebOptions,
   WebStore,
 } from "./tasks.js";
 
 export interface WebHost {
-  /** Secret launch link for one trusted operator. */
+  /** Login URL, or secret launch link when authentication is omitted. */
   url: string;
   close(): Promise<void>;
 }
 
 export async function serveWeb(options: WebOptions): Promise<WebHost> {
+  const { auth, publicOrigin } = options;
+  if (
+    publicOrigin !== undefined &&
+    (!auth ||
+      new URL(publicOrigin).origin !== publicOrigin ||
+      !publicOrigin.startsWith("https://"))
+  )
+    throw Error("Public access requires authentication and an HTTPS origin");
+  if (auth !== undefined && (!auth || typeof auth.canUse !== "function"))
+    throw Error("Invalid Web authentication policy");
+  const accounts = auth ? sessions(auth, !publicOrigin) : undefined;
   function page(file: string, type: string) {
     return {
       type,
@@ -29,25 +42,47 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
     ["/app.css", page("app.css", "text/css")],
   ]);
   const token = randomBytes(32).toString("hex");
-  const streams = new Set<ServerResponse>();
+  const streams = new Map<
+    ServerResponse,
+    { userId: string | undefined; credential: string }
+  >();
+  function valid(res: ServerResponse) {
+    const stream = streams.get(res);
+    if (!stream) return false;
+    try {
+      if (
+        !accounts ||
+        accounts.resolve(stream.credential)?.id === stream.userId
+      )
+        return true;
+    } catch {
+      /* fail closed */
+    }
+    streams.delete(res);
+    res.end();
+    return false;
+  }
   const waiting = new Set<ServerResponse>();
-  const host = tasks(options, (event) => {
+  const host = tasks(options, (event, owner) => {
     if (!streams.size) return;
     const line = JSON.stringify(event) + "\n";
-    for (const res of streams) {
+    for (const [res, { userId }] of streams) {
+      if ((owner !== undefined && userId !== owner) || !valid(res)) continue;
       // A slow reader can rejoin from a fresh snapshot.
       if (res.writableNeedDrain) {
         if (!waiting.has(res)) {
           waiting.add(res);
           res.once("drain", () => {
             waiting.delete(res);
-            res.write(JSON.stringify(host.snapshot()) + "\n");
+            if (valid(res))
+              res.write(JSON.stringify(host.snapshot(userId)) + "\n");
           });
         }
       } else res.write(line);
     }
   });
-  let authority = "";
+  let authority = "",
+    origin = "";
   const server = createServer(async (req, res) => {
     const end = (status: number) => {
       res.writeHead(status);
@@ -63,8 +98,8 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
     if (
       !authority ||
       req.headers.host !== authority ||
-      (req.headers.origin !== undefined &&
-        req.headers.origin !== "http://" + authority)
+      (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+      (auth && req.method === "POST" && req.headers.origin !== origin)
     )
       return end(403);
     const path = req.url ?? "";
@@ -74,12 +109,54 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       res.end(page.data);
       return;
     }
-    if (req.headers.authorization !== "Bearer " + token) return end(401);
     try {
+      const credential =
+        req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? "";
+      if (
+        accounts &&
+        req.method === "POST" &&
+        (path === "/login" || path === "/exchange")
+      ) {
+        if (req.headers["content-type"] !== "application/json") return end(415);
+        let input = "";
+        for await (const chunk of req.setEncoding("utf8")) {
+          input += chunk;
+          if (input.length > 8192) return end(413);
+        }
+        let body;
+        try {
+          body = JSON.parse(input);
+        } catch {
+          return end(400);
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body))
+          return end(400);
+        const result = await accounts.login(body, path === "/exchange");
+        if (!result.token) return end(result.status);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ token: result.token }));
+        return;
+      }
+      const user = accounts?.resolve(credential);
+      if (accounts ? !user : credential !== token) {
+        if (accounts) res.setHeader("X-Hagent-Login", "password");
+        return end(401);
+      }
+      const userId = user?.id;
+      if (accounts && req.method === "POST" && path === "/logout") {
+        accounts.logout(credential);
+        for (const stream of streams.keys()) valid(stream);
+        return end(204);
+      }
       if (req.method === "GET" && path === "/events") {
         res.writeHead(200, { "Content-Type": "application/x-ndjson" });
-        res.write(JSON.stringify(host.snapshot()) + "\n");
-        streams.add(res);
+        res.write(
+          JSON.stringify({
+            ...host.snapshot(userId),
+            ...(user && { username: user.name }),
+          }) + "\n",
+        );
+        streams.set(res, { userId, credential });
         res.once("close", () => {
           streams.delete(res);
           waiting.delete(res);
@@ -88,6 +165,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       }
       const file = /^\/files\/([\w-]+)\/([\w-]+)\/([\w-]+)$/.exec(path);
       if (req.method === "GET" && file) {
+        if (!host.owns(file[1]!, userId)) return end(404);
         const artifact = host.artifact(file[1]!, file[2]!, file[3]!);
         if (!artifact) return end(404);
         res.writeHead(200, {
@@ -118,7 +196,15 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       }
       if (!body || typeof body !== "object" || Array.isArray(body))
         return end(400);
+      if (accounts && accounts.resolve(credential)?.id !== userId)
+        return end(401);
       const { conversationId, taskId, prompt } = body;
+      if (
+        accounts &&
+        conversationId !== undefined &&
+        !host.owns(conversationId, userId)
+      )
+        return end(404);
       if (path === "/forget")
         return end(host.forget(conversationId) ? 204 : 409);
       if (path === "/cancel")
@@ -150,6 +236,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         body.temporary === true,
         body.follow === true,
         images,
+        userId,
       );
       if (!result) return end(404);
       res.writeHead(202, { "Content-Type": "application/json" });
@@ -166,14 +253,30 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       server.off("error", reject);
       resolve();
     });
+  }).catch(async (error) => {
+    await host.stop();
+    throw error;
   });
   const address = server.address();
   if (!address || typeof address === "string")
     throw new Error("No HTTP address");
-  authority = "127.0.0.1:" + address.port;
+  origin = publicOrigin ?? "http://127.0.0.1:" + address.port;
+  authority = new URL(origin).host;
+  const unsubscribe = auth?.onDisabled?.((id) => {
+    for (const stream of streams.keys()) valid(stream);
+    host.disable(id);
+  });
+  const expiry = accounts
+    ? setInterval(() => {
+        for (const stream of streams.keys()) valid(stream);
+      }, 1000)
+    : undefined;
+  expiry?.unref();
   return {
-    url: "http://" + authority + "/#" + token,
+    url: accounts ? origin + "/" : origin + "/#" + token,
     async close() {
+      clearInterval(expiry);
+      unsubscribe?.();
       const stopped = new Promise<void>((resolve) =>
         server.close(() => resolve()),
       );

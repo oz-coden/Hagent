@@ -375,3 +375,64 @@ dialog::backdrop {
   padding: 6px;
   cursor: pointer;
 }
+
+.signed-out > aside,
+.signed-out > main {
+  display: none;
+}
+#signin:not([hidden]) {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: var(--side);
+  width: 100%;
+  padding: 20px;
+}
+#login {
+  width: min(100%, 380px);
+  padding: 30px;
+  background: white;
+  box-shadow: 0 12px 38px #163c3010;
+  display: grid;
+  gap: 16px;
+}
+#login h1,
+#login .brand {
+  margin: 0;
+  padding: 0;
+}
+#login label {
+  display: grid;
+  gap: 5px;
+  font-weight: 550;
+}
+#login input {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  background: white;
+  border: 1px solid #c5d4ce;
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+#login button {
+  background: var(--deep);
+  color: white;
+}
+#login summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--muted);
+}
+#login-error {
+  color: #a8322e;
+  font-size: 14px;
+  margin: 0;
+}
+#login-error:empty {
+  display: none;
+}
+#logout {
+  margin-top: auto;
+  overflow-wrap: anywhere;
+}

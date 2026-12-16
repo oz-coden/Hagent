@@ -28,3 +28,5 @@ console.log(accounts.allowed(id, "chat"), accounts.allowance(id, "requests"));
 - linkVerified は外部サービスで本人確認済みの ID だけを登録します。unlink も本人確認後に呼びます。アカウント削除・停止に伴う他ストアの削除、実行取消、予約停止はホストで処理します。
 
 `accounts.memberIds(["staff", "support"])` はいずれかのロールに現在所属する利用者 ID を重複なく返します。everyone を指定すると全員です。過去の利用量を集計できるよう無効な利用者も含み、削除済みの利用者は含みません。呼び出し元で集計の閲覧権限を確認してください。
+
+`accounts.onDisabled(id => ...)` は無効化・削除の保存とセッション失効の後に呼ばれます。登録解除関数を返します。コールバック内の処理はホストがエラー処理してください。

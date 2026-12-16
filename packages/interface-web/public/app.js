@@ -1,9 +1,19 @@
 const $ = (selector) => document.querySelector(selector);
-if (location.hash) {
+const localLink =
+  location.protocol === "http:" && location.hash.startsWith("#link=")
+    ? location.hash.slice(6)
+    : "";
+if (localLink) history.replaceState(null, "", "/");
+if (
+  location.hash &&
+  location.protocol === "http:" &&
+  /^#[0-9a-f]{64}$/.test(location.hash)
+) {
   sessionStorage.setItem("token", location.hash.slice(1));
   history.replaceState(null, "", "/");
 }
-const authorization = "Bearer " + sessionStorage.getItem("token");
+if (location.hash) history.replaceState(null, "", "/");
+let authorization = "Bearer " + sessionStorage.getItem("token");
 const chats = new Map(),
   drafts = new Map(),
   expanded = new Set();
@@ -279,6 +289,10 @@ function receive(event) {
     return;
   }
   if (event.conversations) {
+    if (event.username) {
+      $("#logout").hidden = false;
+      $("#logout").textContent = event.username + " · ログアウト";
+    }
     chats.clear();
     for (const c of event.conversations) chats.set(c.id, c);
     if (!chats.has(selected)) selected = "";
@@ -307,6 +321,14 @@ async function watch() {
     try {
       const res = await request("/events");
       if (res.status === 401) {
+        if (res.headers.has("X-Hagent-Login")) {
+          if ($("#logout").hidden === false) {
+            clearSession();
+            return;
+          }
+          showLogin();
+          return;
+        }
         connection("未認証", false);
         $("#error").textContent = "ホストが発行したリンクから開いてください。";
         return;
@@ -323,4 +345,66 @@ async function watch() {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 }
-watch();
+function clearSession() {
+  document.body.replaceChildren();
+  sessionStorage.removeItem("token");
+  sessionStorage.removeItem("conversation");
+  location.replace("/");
+}
+function showLogin() {
+  document.body.classList.add("signed-out");
+  $("#signin").hidden = false;
+  $("#username").focus();
+}
+async function authenticate(path, body) {
+  const response = await request(path, body);
+  if (!response.ok) {
+    $("#login-error").textContent =
+      response.status === 429
+        ? "しばらく待ってから再試行してください。"
+        : "ログインできませんでした。認証情報を確認してください。";
+    return false;
+  }
+  const { token } = await response.json();
+  sessionStorage.setItem("token", token);
+  authorization = "Bearer " + token;
+  $("#signin").hidden = true;
+  document.body.classList.remove("signed-out");
+  return true;
+}
+$("#login").onsubmit = async (event) => {
+  event.preventDefault();
+  const button = $("#login button");
+  button.disabled = true;
+  try {
+    if (
+      await authenticate("/login", {
+        name: $("#username").value,
+        password: $("#password").value,
+        proof: $("#proof").value || undefined,
+      })
+    )
+      watch();
+  } catch {
+    $("#login-error").textContent = "接続に失敗しました。";
+  } finally {
+    button.disabled = false;
+    $("#password").value = "";
+    $("#proof").value = "";
+  }
+};
+$("#logout").onclick = async () => {
+  try {
+    await request("/logout", {});
+  } finally {
+    clearSession();
+  }
+};
+if (localLink) {
+  try {
+    if (await authenticate("/exchange", { link: localLink })) watch();
+    else showLogin();
+  } catch {
+    showLogin();
+  }
+} else watch();
