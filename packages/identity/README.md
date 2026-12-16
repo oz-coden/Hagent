@@ -1,0 +1,28 @@
+# @hagent/identity
+
+信頼されたホスト向けの利用者・認証・権限管理です。Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。
+
+```sh
+npm install @hagent/identity
+```
+
+```js
+import { identity, everyone } from "@hagent/identity";
+import { randomBytes } from "node:crypto";
+
+const accounts = identity({ pepper: randomBytes(32) }); // メモリだけで試す例
+const id = accounts.single.id;
+accounts.setRole(id, everyone, {
+  id: everyone, name: "Everyone", priority: 0,
+  permissions: { chat: "allow" }, allowances: { requests: 20 }
+});
+console.log(accounts.allowed(id, "chat"), accounts.allowance(id, "requests"));
+```
+
+初期登録は信頼された管理経路で一度だけ `await accounts.setup(name, password)` を呼びます。第3引数が false なら単独利用を維持し、後から `enable(password)` で同じ ID のまま Owner に移行できます。パスワードの強度検査、ログイン試行制限、TLS、Cookie、CSRF 対策はホストが担当します。API をそのまま外部に公開しないでください。
+
+- `login(name, password, proof)` は成功時にセッショントークンを返します。任意の secondFactor で追加の証明を検査できます。session、logout、revoke で照合、個別終了、利用者単位の失効を行います。既定は8時間です。localLink は単独利用者か Owner 用の使い捨てトークンを返し、exchange で5分以内に交換します。パスワードと追加認証を省略するため、発行と交換はローカル専用の信頼された経路に限定してください。
+- SQLite では store に `db.table<State>("accounts")` を指定します。DB とは別に固定のランダムな Pepper（32バイト以上）を保管してください。Argon2id と HMAC-SHA256 を使用します。セッションはメモリ上でのみハッシュを保持し、再起動で失効します。単一の管理インスタンスで使用し、変更時にアカウント一覧全体を保存します。
+- 操作者 ID はホストがセッションから解決します。管理操作には identity.users.create、identity.users.manage、identity.users.delete、identity.users.reset、identity.roles.manage を使用します。setRole に null を渡すと削除します。assign は追加ロール一覧を置き換えます。非管理者は利用枠付きのロールを変更できません。
+- 権限は高い順位から最初の明示設定を採用し、未設定は拒否します。Owner と identity.administrator もホスト制限や予算の対象です。実行直前に再判定してください。transfer は現 Owner のパスワードを要求します。追加認証が必要な管理操作はホストで確認してください。
+- linkVerified は外部サービスで本人確認済みの ID だけを登録します。unlink も本人確認後に呼びます。アカウント削除・停止に伴う他ストアの削除、実行取消、予約停止はホストで処理します。
