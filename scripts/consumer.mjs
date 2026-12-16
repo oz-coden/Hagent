@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
+import semver from "semver";
+import { internal } from "./version.mjs";
 const root = mkdtempSync(join(tmpdir(), "hagent-consumer-"));
 const npm = (args, cwd) =>
   execFileSync(
@@ -60,15 +62,21 @@ try {
       readFileSync("packages/" + short + "/package.json", "utf8"),
     );
     assert.equal(manifest.name, name);
-    assert.equal(pack.version, packs[0].version);
+    assert.equal(pack.version, manifest.version);
     const result = new Set([join(root, pack.filename)]);
-    for (const [dep, version] of Object.entries(manifest.dependencies ?? {})) {
-      if (!dep.startsWith("@hagent/")) continue;
-      assert.equal(
-        version,
-        byName.get(dep)?.version,
-        name + " dependency: " + dep,
-      );
+    for (const [dep, range] of internal(manifest)) {
+      const target = byName.get(dep);
+      assert.ok(target, "Unknown dependency: " + dep);
+      if (!semver.satisfies(target.version, range)) {
+        assert.ok(
+          !manifest.peerDependencies?.[dep] &&
+            semver.valid(range) &&
+            semver.lt(range, target.version),
+          name + " incompatible dependency: " + dep,
+        );
+        // A legacy exact dependency is resolved from npm, not the workspace.
+        continue;
+      }
       for (const path of dependencies(dep, visiting)) result.add(path);
     }
     visiting.delete(name);
@@ -168,6 +176,8 @@ try {
             "publish",
             "./" + filename,
             "--dry-run",
+            "--cache",
+            join(root, "publish-cache"),
             "--offline",
             "--access=public",
             "--json",
@@ -184,7 +194,10 @@ try {
     assert.equal(plan.length, packs.length);
     mkdirSync("artifacts", { recursive: true });
     const output = mkdtempSync(
-      join("artifacts", "npm-" + packs[0].version + "-"),
+      join(
+        "artifacts",
+        "npm-" + JSON.parse(readFileSync("package.json", "utf8")).version + "-",
+      ),
     );
     for (const { filename } of plan)
       copyFileSync(join(root, filename), join(output, filename));

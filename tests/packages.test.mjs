@@ -18,9 +18,10 @@ test("workspace imports use declared package roots and independent modules stay 
   for (const name of readdirSync(root)) {
     const dir = join(root, name);
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    const declared = Object.keys(pkg.dependencies ?? {}).filter((id) =>
-      id.startsWith("@hagent/"),
-    );
+    const declared = Object.keys({
+      ...pkg.dependencies,
+      ...pkg.peerDependencies,
+    }).filter((id) => id.startsWith("@hagent/"));
     const used = new Set();
     for (const file of readdirSync(join(dir, "src"), { recursive: true })) {
       if (!file.endsWith(".ts")) continue;

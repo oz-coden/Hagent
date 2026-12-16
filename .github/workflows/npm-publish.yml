@@ -55,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
-          tag="v$(node -p 'require("./packages/core/package.json").version')"
+          tag="v$(node -p 'require("./package.json").version')"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$GITHUB_EVENT_NAME" == release ]]; then
             test "$tag" = "$RELEASE_TAG"

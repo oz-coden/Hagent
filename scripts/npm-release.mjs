@@ -33,6 +33,7 @@ export function validate(dir, tag, mode) {
     }),
   );
   assert.ok(["publish", "stage", "check"].includes(mode));
+  assert.equal(tag, "v" + json("package.json").version);
   assert.equal(plan.length, expected.size);
   assert.ok(plan.length);
   for (const { name, filename, version, integrity } of plan) {
@@ -40,7 +41,7 @@ export function validate(dir, tag, mode) {
     assert.ok(pkg && !pkg.private, name);
     assert.match(version, stable);
     assert.equal(pkg.version, version);
-    assert.equal(tag, "v" + version);
+
     if (mode === "publish") assert.ok(compare(version, "0.1.0") > 0);
     if (mode === "stage") assert.equal(version, "0.1.0");
     assert.equal(
@@ -48,9 +49,18 @@ export function validate(dir, tag, mode) {
       "hagent-" + name.split("/")[1] + "-" + version + ".tgz",
     );
     assert.equal(digest(join(dir, filename)), integrity);
-    for (const [key, v] of Object.entries(pkg.dependencies ?? {})) {
+    for (const [key, v] of Object.entries({
+      ...pkg.dependencies,
+      ...pkg.peerDependencies,
+    })) {
       if (!key.startsWith("@hagent/")) continue;
-      assert.equal(v, version);
+      if (
+        stable.test(v) &&
+        expected.has(key) &&
+        compare(v, expected.get(key).version) < 0 &&
+        !pkg.peerDependencies?.[key]
+      )
+        continue;
       assert.ok(!expected.has(key), "Dependency out of order: " + key);
     }
     expected.delete(name);

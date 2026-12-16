@@ -40,7 +40,7 @@ console.log(result.status, result.text);
 npm install @hagent/core @hagent/provider-openai
 ```
 
-0.x 系では API が変わることがあります。複数の公式パッケージを組み合わせる場合は同じバージョンに揃えてください。[配布物の検証と公開手順](docs/release.md)
+各パッケージは独立してバージョンを管理します。0.x 系では同じマイナー内のパッチ更新で後方互換性を保ちます。マイナー更新時は各パッケージの対応範囲を確認してください。[配布物の検証と公開手順](docs/release.md)
 
 ## リポジトリのサンプルを試す
 
