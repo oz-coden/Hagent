@@ -1,3 +1,4 @@
+import { commands } from "./commands.js";
 import { manageMemory } from "./memories.js";
 import { organizer } from "./workspace.js";
 const $ = (selector) => document.querySelector(selector);
@@ -53,7 +54,20 @@ function controls() {
   $("#send").disabled = !online || sending || !input.value.trim();
 }
 const workspace = organizer(request, select, () => chats.get(selected));
+const slash = commands({
+  $,
+  element,
+  input,
+  request,
+  chats,
+  current: () => selected,
+  workspace,
+  cancel,
+  active,
+  changeHistory,
+});
 function select(id) {
+  slash.reset();
   if (id !== selected) workspace.reset();
   drafts.set(selected, input.value);
   selected = id;
@@ -105,6 +119,18 @@ $("form").onsubmit = async (e) => {
   controls();
   $("#error").textContent = "";
   try {
+    if (slash.matches()) {
+      if (
+        (await slash.run(prompt)) &&
+        selected === id &&
+        input.value === prompt
+      ) {
+        input.value = "";
+        slash.reset();
+        slash.refresh();
+      }
+      return;
+    }
     const file = $("#image").files[0];
     const images = [];
     if (file) {
@@ -237,8 +263,7 @@ function article(id, task) {
     if (!$("#memories").hidden && !chats.get(id).temporary) {
       if (task.prompt.trim())
         action.add(new Option("質問を記憶に保存…", "prompt"));
-      if (answer?.trim())
-        action.add(new Option("回答を記憶に保存…", "answer"));
+      if (answer?.trim()) action.add(new Option("回答を記憶に保存…", "answer"));
     }
     action.onchange = () => {
       const key = action.value;
@@ -326,6 +351,8 @@ function render(follow = bottom()) {
         : (chat?.tasks.find((t) => !t.excluded)?.prompt ?? "新しい会話");
   input.placeholder = chat ? "追加の指示を入力…" : "作業内容を入力…";
   workspace.render();
+  slash.refresh();
+  slash.updateSide();
   const historyControls = $("#history-controls");
   historyControls.replaceChildren();
   if (chat?.source && chats.has(chat.source.id)) {
@@ -384,6 +411,7 @@ function connection(label, connected) {
   controls();
 }
 function receive(event) {
+  slash.receive(event);
   if (event.workspace) {
     workspace.update(event.workspace);
     if (!event.conversations) render();
@@ -417,6 +445,7 @@ function receive(event) {
     const index = chat.tasks.findIndex((t) => t.id === event.task);
     const turn = chat.tasks[index].turns.at(-1);
     turn.text += event.delta;
+    slash.updateSide();
     if (selected === event.id) {
       const follow = bottom();
       const article = $("#timeline").children[index];

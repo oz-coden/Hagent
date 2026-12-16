@@ -555,3 +555,18 @@ dialog::backdrop {
 #memory-panel fieldset {min-width:0;padding:0;border:none}
 #memory-panel textarea {min-height:5em;resize:vertical}
 #memory-panel [role=status] {font-size:14px;color:var(--deep)}
+#slash-menu:not(:empty){max-height:24dvh;overflow:auto;margin-bottom:6px;border-bottom:1px solid var(--line)}
+#slash-menu button,#command-panel section{display:block;text-align:left;width:100%;overflow-wrap:anywhere}
+#slash-menu button[aria-current=true],#command-panel button,#side-panel button{background:var(--mint);color:var(--deep)}
+#context-window{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+#context-window canvas{height:22px;width:22px}
+#command-panel{width:min(94vw,520px);max-height:84dvh}
+#command-panel button{margin:4px;overflow-wrap:anywhere}
+#command-panel>button:first-child,#side-panel>button:first-child{float:right}
+#command-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:2}
+#command-panel :is(input,textarea,select),#side-panel textarea{display:block;padding:10px;margin:8px 0;border:1px solid var(--line);border-radius:8px;font:inherit;width:100%}
+#command-panel section{margin-top:12px;border-top:1px solid var(--line);padding:12px}
+#side-panel{width:min(34vw,420px);padding:20px;background:var(--side);border-left:1px solid var(--line);overflow:auto}
+#side-panel>div{overflow:auto;max-height:58dvh;white-space:pre-wrap;overflow-wrap:anywhere}
+.signed-out #side-panel{display:none}
+@media(max-width:940px){#side-panel{position:fixed;inset:0;width:100%;z-index:5}}

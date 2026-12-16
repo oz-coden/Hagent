@@ -1,6 +1,6 @@
 {
   "name": "@hagent/interface-web",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local web interface for Hagent agent conversations",
   "publishConfig": {
     "access": "public",
@@ -30,7 +30,7 @@
   "dependencies": {
     "@hagent/memory": "^0.2.0",
     "@hagent/scheduler": "^0.1.1",
-    "@hagent/turns": "^0.1.1",
+    "@hagent/turns": "^0.1.2",
     "@hagent/instructions": "^0.2.0"
   },
   "peerDependencies": {

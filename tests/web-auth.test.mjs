@@ -34,6 +34,12 @@ test("owner checks apply to all routes, pending execution and restored data", as
   const options = {
     store,
     auth: { ...users, canUse: () => true },
+    schedules: {
+      allowed: () => ({ notify: "test" }),
+      execute() {
+        throw Error();
+      },
+    },
     agent({ userId, publish, signal }) {
       assert.equal(userId, guest.id);
       executed++;
@@ -80,6 +86,25 @@ test("owner checks apply to all routes, pending execution and restored data", as
   await started.promise;
   const c = store.get(ids.conversationId);
   assert.equal(c.userId, guest.id);
+  const schedule = (credential, op, body = {}) =>
+    api("/command", credential, { action: "schedule", op, ...body });
+  const saved = await (
+    await schedule(token, "save", {
+      key: "once",
+      kind: "notify",
+      at: Date.now() + 60000,
+      text: "private",
+      userId: owner.id,
+    })
+  ).json();
+  const id = saved.jobs[0].id;
+  assert.deepEqual((await (await schedule(root, "list")).json()).jobs, []);
+  assert.equal((await schedule(root, "delete", { id })).status, 409);
+  for (const action of ["context", "btw", "compact", "custom"])
+    assert.equal(
+      (await api("/command", root, { action, ...ids, args: "other" })).status,
+      404,
+    );
   const file =
     "/files/" + c.id + "/" + ids.taskId + "/" + c.tasks[0].artifacts[0].id;
   assert.equal(await (await api(file, token)).text(), "guest only");
