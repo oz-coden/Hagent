@@ -57,12 +57,39 @@ export function turn(
 export function expired(t: Turn, now = Date.now()) {
   return now >= (t.limits.deadline ?? Infinity);
 }
+/** Copy only committed history for another turn. Image bytes belong to this turn. */
+export function committedHistory(t: Turn): Message[] {
+  if (t.status !== "completed") throw Error("Incomplete turn");
+  return structuredClone(
+    t.messages.map((message) => {
+      if (message.role !== "user" || !message.images) return message;
+      const { images, ...rest } = message;
+      return rest;
+    }),
+  );
+}
+
+const advancing = new WeakSet<Turn>();
 /** Call once for the initial run, then only after claiming a saved wake.
  * State belongs to the host. Persist it before releasing a waiting turn. */
 export async function advance(
   t: Turn,
   options: Options,
   now: () => number = Date.now,
+): Promise<Result> {
+  if (advancing.has(t)) throw Error("Turn already in progress");
+  advancing.add(t);
+  try {
+    return await step(t, options, now);
+  } finally {
+    advancing.delete(t);
+  }
+}
+
+async function step(
+  t: Turn,
+  options: Options,
+  now: () => number,
 ): Promise<Result> {
   const wake = t.wake,
     manual = t.instructions.length > 0;
@@ -211,22 +238,35 @@ export async function advance(
 }
 
 type Clock = ReturnType<typeof scheduler>;
+interface ScheduleToolMap {
+  list: Tool<Record<string, never>, Job[]>;
+  get: Tool<{ id: string }, Job>;
+  create: Tool<{ schedule: Schedule }, string>;
+  update: Tool<{ id: string; schedule: Schedule }, "updated">;
+  cancel: Tool<{ id: string }, boolean>;
+  pause: Tool<{ id: string }, boolean>;
+  resume: Tool<{ id: string }, boolean>;
+  history: Tool<{ id: string }, Job["history"]>;
+  run: Tool<{ id: string }, "started">;
+}
+export type ScheduleOperation = keyof ScheduleToolMap;
+type Allow = (
+  operation: ScheduleOperation,
+  current?: Job,
+  spec?: Schedule,
+) => boolean;
+
 /** Expose only the operations granted by the host. Always check the current target. */
+export function scheduleTools<const Ops extends readonly ScheduleOperation[]>(
+  clock: Clock,
+  operations: Ops,
+  allow: Allow,
+): { [K in keyof Ops]: ScheduleToolMap[Ops[K]] };
 export function scheduleTools(
   clock: Clock,
-  operations: readonly (
-    | "get"
-    | "list"
-    | "create"
-    | "cancel"
-    | "update"
-    | "pause"
-    | "resume"
-    | "history"
-    | "run"
-  )[],
-  allow: (operation: string, current?: Job, spec?: Schedule) => boolean,
-): Tool[] {
+  operations: readonly ScheduleOperation[],
+  allow: Allow,
+): Tool<Record<string, unknown>, unknown>[] {
   return operations.map((op) => {
     const id = op !== "list" && op !== "create",
       spec = op === "create" || op === "update";
@@ -267,8 +307,7 @@ export function scheduleTools(
       execute(args) {
         const key = String(args.id),
           input = args.schedule as Schedule | undefined;
-        if (op === "list")
-          return JSON.stringify(clock.list((j) => allow(op, j) === true));
+        if (op === "list") return clock.list((j) => allow(op, j) === true);
         const current = id ? clock.get(key) : undefined;
         if (allow(op, current, input) !== true) throw Error("Denied");
         if (op === "create") return clock.schedule(input!);
@@ -280,7 +319,7 @@ export function scheduleTools(
           clock.runNow(key);
           return "started";
         }
-        return JSON.stringify(clock[op](key));
+        return clock[op](key);
       },
     };
   });

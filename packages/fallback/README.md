@@ -1,0 +1,31 @@
+# @hargeness/fallback
+
+複数の処理から候補を選ぶ独立パッケージです。入力と出力の型は全候補で揃えます。Core、Accounting、Cache は任意です。
+
+```ts
+import { createFallback, retryAfter } from "@hargeness/fallback";
+
+const lookup = createFallback<string, string>([
+  { id: "primary", run: async () => { throw new Response(null, {
+    status: 429, headers: { "Retry-After": "30" }
+  }) } },
+  { id: "backup", run: query => query.toUpperCase() }
+], {
+  strategy: "priority",
+  decide(error) {
+    if (error instanceof Response && error.status === 429) {
+      const until = retryAfter(error.headers.get("Retry-After"));
+      return { next: true, reason: "rate-limit",
+        ...(until !== undefined && { unavailableUntil: until }) };
+    }
+    return { next: false, reason: "failed" };
+  }
+});
+await lookup.run("example");
+```
+
+- priority は登録順、round-robin は毎回先頭候補を次へ進めます。独自関数には利用可能な ID 配列と入力を渡し、試す順の ID 配列を受け取ります。重複や対象外の ID は実行前に拒否します。
+- run の第2引数は AbortSignal です。候補も同じシグナルを受け取り、協調して停止します。取消時は後続候補に進みません。
+- decide の省略時は最初の実行例外をそのまま送出します。明示的に next を true にした場合だけ別候補を試します。同じ候補を一度の run で繰り返しません。副作用の有無や費用の精算は候補側で扱います。
+- unavailableUntil と defer(id, timestamp) はインスタンス全体に適用されます。時刻は Unix ミリ秒です。個人の利用枠不足には retryAt だけを指定します。disable(id) は手動停止、enable(id) は停止と待機の解除、status() は状態一覧です。待機と巡回位置はメモリ上に保持します。
+- 候補が尽きたときの FallbackError.attempts は失敗・除外の理由、retryAt は判明した再開候補時刻の最小値です。実行の再予約は行いません。reason には公開可能な情報だけを指定してください。

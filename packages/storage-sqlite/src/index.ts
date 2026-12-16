@@ -14,6 +14,7 @@ export interface Table<T> {
   set(key: string, value: T): void;
   delete(key: string): boolean;
   values(): T[];
+  batch(changes: readonly { id: string; value: T | undefined }[]): void;
 }
 
 export interface Storage {
@@ -136,6 +137,19 @@ export function sqlite(filename: string): Storage {
           },
           delete(id: string) {
             return remove.run(bucket, key(id)).changes === 1;
+          },
+          batch(changes) {
+            db.exec("BEGIN IMMEDIATE");
+            try {
+              for (const { id, value } of changes) {
+                if (value === undefined) remove.run(bucket, key(id));
+                else upsert.run(bucket, key(id), encode(value));
+              }
+              db.exec("COMMIT");
+            } catch (error) {
+              db.exec("ROLLBACK");
+              throw error;
+            }
           },
           values() {
             return all

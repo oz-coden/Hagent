@@ -68,7 +68,13 @@ export async function cli(
 }
 
 import { scheduler } from "@hargeness/scheduler";
-import { advance, turn, type Limits, type Turn } from "@hargeness/turns";
+import {
+  advance,
+  committedHistory,
+  turn,
+  type Limits,
+  type Turn,
+} from "@hargeness/turns";
 import type { Message, ImageInput } from "@hargeness/core";
 
 export interface SessionOptions {
@@ -105,38 +111,44 @@ export function session(settings: SessionOptions) {
   function dispatch(images?: ImageInput[]) {
     const t = state!,
       control = (abort = new AbortController());
-    const agent = settings.agent({
-      temporary: !!settings.temporary,
-      turnId: t.id,
-      data: t.wake?.data,
-    });
-    running = advance(t, {
-      ...agent,
-      ...(images && { images }),
-      signal: agent.signal
-        ? AbortSignal.any([agent.signal, control.signal])
-        : control.signal,
-      ...(settings.temporary && {
-        tools: (agent.tools ?? []).filter((tool) =>
-          settings.temporaryTools?.includes(tool.name),
-        ),
-      }),
-      onEvent(event) {
-        agent.onEvent?.(event);
-        if (event.type === "text")
-          settings.terminal?.output?.(plain(event.delta));
-      },
-    }).then((result) => {
-      if (result.status === "completed")
-        history = t.messages.map((m) => {
-          if (m.role !== "user" || !m.images) return m;
-          const { images, ...rest } = m;
-          return rest;
+    // Claim a saved wake before another synchronous submit can claim it.
+    t.status = "running";
+    // Publish the in-flight promise before calling any host callbacks.
+    running = Promise.resolve()
+      .then(async () => {
+        const agent = settings.agent({
+          temporary: !!settings.temporary,
+          turnId: t.id,
+          data: t.wake?.data,
         });
-      if (!closed && result.status === "waiting")
-        timer = clock.schedule({ type: "resume", at: t.wake!.at });
-      return result;
-    });
+        const result = await advance(t, {
+          ...agent,
+          ...(images && { images }),
+          signal: agent.signal
+            ? AbortSignal.any([agent.signal, control.signal])
+            : control.signal,
+          ...(settings.temporary && {
+            tools: (agent.tools ?? []).filter((tool) =>
+              settings.temporaryTools?.includes(tool.name),
+            ),
+          }),
+          onEvent(event) {
+            agent.onEvent?.(event);
+            if (event.type === "text")
+              settings.terminal?.output?.(plain(event.delta));
+          },
+        });
+        if (result.status === "completed") history = committedHistory(t);
+        if (!closed && result.status === "waiting")
+          timer = clock.schedule({ type: "resume", at: t.wake!.at });
+        return result;
+      })
+      .catch((error) => {
+        t.status = "failed";
+        delete t.wake;
+        if (state === t) running = undefined;
+        throw error;
+      });
     return running;
   }
   function cancel() {
@@ -168,7 +180,7 @@ export function session(settings: SessionOptions) {
         state = turn(
           prompt,
           settings.temporary
-            ? { maxResumes: 0 }
+            ? { ...settings.limits, maxResumes: 0 }
             : (settings.limits ?? { maxResumes: 0 }),
           history,
         );

@@ -3,6 +3,82 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hargeness/" + name);
 switch (name) {
+  case "core":
+    assert.equal(
+      await api.invokeTool(
+        { name: "echo", description: "", parameters: {}, execute: () => 5 },
+        {},
+      ),
+      5,
+    );
+    break;
+  case "provider-http":
+    assert.equal(
+      api.chat({ apiKey: "stub" }, "https://example.org").capabilities.tools,
+      true,
+    );
+    break;
+  case "provider-gemini":
+  case "provider-openai":
+  case "provider-openrouter":
+    assert.equal(
+      api[name.slice("provider-".length)]({ apiKey: "stub" }).capabilities
+        .streaming,
+      true,
+    );
+    break;
+  case "skills":
+    assert.equal(
+      await api
+        .skillTool([
+          { name: "demo", description: "demo", read: async () => "text" },
+        ])
+        .execute({ name: "demo" }, { signal: new AbortController().signal }),
+      "text",
+    );
+    break;
+  case "tool-shell":
+    assert.equal(api.shell().name, "shell");
+    break;
+  case "sandbox": {
+    const host = api.programs({
+      execute: async ({ code }) => ({ value: code, logs: [] }),
+    });
+    host.register("test", "ok");
+    assert.equal((await host.run({ id: "test" })).value, "ok");
+    break;
+  }
+  case "tool-web-search":
+    assert.equal(api.webSearch(api.exa({ apiKey: "test" })).name, "web_search");
+    break;
+  case "tool-weather":
+    assert.equal(
+      api.weather(api.weatherApi({ apiKey: "test" })).name,
+      "get_weather",
+    );
+    break;
+  case "tool-web-fetch":
+    assert.equal(api.webFetch({ allow: () => false }).name, "get_web_page");
+    break;
+  case "metrics": {
+    const stats = api.createMetrics();
+    stats.record({ kind: "tool", name: "echo", status: "completed" });
+    assert.equal(stats.totals("tool").count, 1);
+    break;
+  }
+  case "cache": {
+    const cache = api.createCache({ ttlMs: 5000 });
+    const request = { scope: "local", key: "test" };
+    await cache.load(request, () => 7);
+    assert.equal(await cache.load(request, assert.fail), 7);
+    break;
+  }
+  case "fallback":
+    assert.equal(
+      await api.createFallback([{ id: "one", run: (x) => x }]).run(3),
+      3,
+    );
+    break;
   case "interface-cli":
     assert.equal(typeof api.session, "function");
     break;

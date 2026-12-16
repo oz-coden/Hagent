@@ -9,6 +9,15 @@ export interface ShellOptions {
   maxBytes?: number;
 }
 
+export interface ShellResult {
+  code: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+}
+
 function capture(limit: number) {
   const buffers: Buffer[] = [];
   let bytes = 0;
@@ -27,7 +36,9 @@ function capture(limit: number) {
 }
 
 /** Unrestricted POSIX host execution. Only install in a trusted host. */
-export function shell(options: ShellOptions = {}): Tool {
+export function shell(
+  options: ShellOptions = {},
+): Tool<{ command: string }, ShellResult> {
   const {
     cwd = process.cwd(),
     executable = "/bin/sh",
@@ -59,7 +70,7 @@ export function shell(options: ShellOptions = {}): Tool {
       signal.throwIfAborted();
       if (typeof command !== "string" || !command.trim())
         throw new Error("Missing command");
-      return new Promise<string>((resolve, reject) => {
+      return new Promise<ShellResult>((resolve, reject) => {
         const child = spawn(executable, ["-c", command], {
           cwd,
           env,
@@ -97,16 +108,14 @@ export function shell(options: ShellOptions = {}): Tool {
             reject(signal.reason);
             return;
           }
-          resolve(
-            JSON.stringify({
-              code,
-              signal: exitSignal,
-              timedOut,
-              stdout: stdout.read(),
-              stderr: stderr.read(),
-              truncated: stdout.truncated() || stderr.truncated(),
-            }),
-          );
+          resolve({
+            code,
+            signal: exitSignal,
+            timedOut,
+            stdout: stdout.read(),
+            stderr: stderr.read(),
+            truncated: stdout.truncated() || stderr.truncated(),
+          });
         });
       });
     },

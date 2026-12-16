@@ -15,3 +15,7 @@ waiting の場合だけ state を保存し、state.wake.at に次の advance を
 scheduleTools(clock, operations, allow) は公開する予約操作を選択します。allow は同期で対象と新しい設定を検査します。公開する処理名、データ、頻度、件数、所有者はホスト側で制限してください。予約の一時停止解除は schedule_unpause です。
 
 画像を送る場合は選択モデルを Turn に記録します。再開時に元の依頼と画像情報で vision を再評価し、許可されなくなった場合や選択結果が変わった場合は Provider への送信前に失敗します。新しい Turn では改めてモデルを選択します。
+
+同じ Turn オブジェクトへの並行した advance は拒否されます。別プロセスや復元した別オブジェクトの排他はホストが行います。`committedHistory(state)` は正常完了した Turn から画像データを除いた履歴の独立したコピーを返します。
+
+`scheduleTools` の直接実行では list と history は配列、get は Job、cancel、pause、resume は真偽値、create は予約 ID、update と run は処理結果を示す文字列を返します。

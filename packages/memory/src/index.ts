@@ -14,7 +14,7 @@ export interface MemoryStore {
   values(): Iterable<MemoryEntry>;
   delete(id: string): boolean;
 }
-export type Operation = "save" | "search" | "update" | "delete";
+export type Operation = keyof MemoryToolMap;
 
 export interface MemoryPolicy {
   /** Bound by the host. Tools cannot select a scope. */
@@ -103,11 +103,22 @@ export function memory(
   };
 }
 
+interface MemoryToolMap {
+  save: Tool<{ text: string }, MemoryEntry>;
+  search: Tool<{ query: string }, MemoryEntry[]>;
+  update: Tool<{ id: string; text: string }, MemoryEntry>;
+  delete: Tool<{ id: string }, boolean>;
+}
+
 /** Expose only the operations chosen by this host. */
+export function memoryTools<const Ops extends readonly Operation[]>(
+  view: ReturnType<typeof memory>,
+  operations: Ops,
+): { [K in keyof Ops]: MemoryToolMap[Ops[K]] };
 export function memoryTools(
   view: ReturnType<typeof memory>,
   operations: readonly Operation[],
-): Tool[] {
+): Tool<Record<string, unknown>, unknown>[] {
   const definitions = {
     search: [
       "Search visible memories by substring. An empty query lists all.",
@@ -139,15 +150,13 @@ export function memoryTools(
           case "search":
             if (typeof args.query !== "string")
               throw new Error("Missing query");
-            return JSON.stringify(view.search(args.query));
+            return view.search(args.query);
           case "save":
-            return JSON.stringify(view.save(required(args.text)));
+            return view.save(required(args.text));
           case "update":
-            return JSON.stringify(
-              view.update(required(args.id), required(args.text)),
-            );
+            return view.update(required(args.id), required(args.text));
           case "delete":
-            return JSON.stringify(view.delete(required(args.id)));
+            return view.delete(required(args.id));
         }
       },
     };

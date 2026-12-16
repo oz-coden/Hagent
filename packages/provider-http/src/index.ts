@@ -7,10 +7,8 @@ import type {
   Message,
 } from "@hargeness/core";
 
-export interface Connection {
-  apiKey: string;
-  fetch?: typeof fetch;
-}
+import { prepareConnection, type Connection } from "./options.js";
+export { prepareConnection, type Connection } from "./options.js";
 export function object(value: unknown): Fields {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Expected an object from model");
@@ -61,6 +59,7 @@ export async function* events(
   const response = await (connection.fetch ?? fetch)(url, {
     method: "POST",
     headers: {
+      ...connection.headers,
       "content-type": "application/json",
       accept: "text/event-stream",
       ...headers,
@@ -114,7 +113,7 @@ export async function* events(
   }
 }
 
-function message(m: Message, router: boolean) {
+function message(m: Message, reasoningDetails: boolean) {
   if (m.role === "user")
     return {
       role: m.role,
@@ -133,7 +132,9 @@ function message(m: Message, router: boolean) {
   return {
     role: m.role,
     content: m.text || null,
-    reasoning_details: router ? m.metadata?.reasoning_details : undefined,
+    reasoning_details: reasoningDetails
+      ? m.metadata?.reasoning_details
+      : undefined,
     tool_calls: m.calls?.length
       ? m.calls.map((call) => ({
           type: "function",
@@ -169,23 +170,41 @@ function collect(chunks: Map<number, Fragment>, delta: Fields) {
   chunks.set(index, item);
 }
 
+export interface ChatOptions {
+  /** Request usage snapshots through stream_options. Defaults to true. */
+  streamUsage?: boolean;
+  /** Round-trip reasoning_details in assistant messages. Defaults to false. */
+  reasoningDetails?: boolean;
+  outputTokenField?: "max_tokens" | "max_completion_tokens";
+}
+
 /** Shared Chat Completions wire format. No automatic request retries. */
 export function chat(
   connection: Connection,
   url: string,
-  router: boolean,
+  {
+    streamUsage = true,
+    reasoningDetails = false,
+    outputTokenField = "max_completion_tokens",
+  }: ChatOptions = {},
 ): Provider {
+  connection = prepareConnection(
+    { ...connection, endpoint: connection.endpoint ?? url },
+    outputTokenField,
+  );
+  url = connection.endpoint!;
   return {
     capabilities: { streaming: true, tools: true },
     async generate(req: Request) {
       const { system, model, tools, signal } = req;
       const body = {
+        ...connection.parameters,
         model,
         stream: true,
-        stream_options: router ? undefined : { include_usage: true },
+        stream_options: streamUsage ? { include_usage: true } : undefined,
         messages: [
           ...(system ? [{ role: "system", content: system }] : []),
-          ...req.messages.map((m) => message(m, router)),
+          ...req.messages.map((m) => message(m, reasoningDetails)),
         ],
         tools: tools.length
           ? tools.map((def) => ({ type: "function", function: def }))
@@ -221,7 +240,7 @@ export function chat(
           const delta = object(choice.delta ?? {});
           const parts = list(delta.tool_calls);
           const content = string(delta.content ?? delta.refusal ?? "");
-          // OpenRouter may repeat the terminal reason in its final usage chunk.
+          // Some services repeat the terminal reason in its final usage chunk.
           if (
             finish &&
             (parts.length ||
@@ -233,7 +252,7 @@ export function chat(
             text += content;
             req.onText(content);
           }
-          if (router) details.push(...list(delta.reasoning_details));
+          if (reasoningDetails) details.push(...list(delta.reasoning_details));
           for (const part of parts) collect(chunks, part);
           if (choice.finish_reason != null)
             finish = string(choice.finish_reason);

@@ -2,10 +2,10 @@ import type { Client, Message, ChatInputCommandInteraction } from "discord.js";
 import {
   run,
   invokeTool,
+  isToolError,
   imageInput,
   type Tool,
   type Options,
-  type Fields,
   type ImageInput,
 } from "@hargeness/core";
 
@@ -20,21 +20,47 @@ export interface Context {
   signal: AbortSignal;
 }
 type Command = (source: ChatInputCommandInteraction) => unknown;
-export function toolCommand(
-  tool: Tool,
-  args: (s: ChatInputCommandInteraction) => Fields,
+export function toolCommand<I extends object, O>(
+  tool: Tool<I, O>,
+  args: (s: ChatInputCommandInteraction) => NoInfer<I>,
   policy: (
     s: ChatInputCommandInteraction,
-  ) => Pick<Options, "authorize" | "signal">,
-  format: (output: string) => string = (text) => text,
+  ) => Pick<Options, "authorize" | "signal" | "onMeasure">,
+  ...format: [O] extends [string]
+    ? [format?: (output: O) => string]
+    : [format: (output: O) => string]
 ): Command {
   return async (s) => {
     await s.deferReply();
-    const result = await invokeTool(tool, args(s), policy(s));
-    await s.editReply({
-      content: format(result),
-      allowedMentions: { parse: [] },
-    });
+    let content: string;
+    try {
+      const result = await invokeTool(tool, args(s), policy(s));
+      const text = format[0] ? format[0](result) : result;
+      if (typeof text !== "string" || !text.trim())
+        throw Error("Expected non-empty Discord text");
+      content = text;
+    } catch (error) {
+      const code = isToolError(error) ? error.failure.code : undefined;
+      const message =
+        code === "DENIED"
+          ? "この操作は許可されていません。"
+          : code === "INVALID_ARGUMENTS"
+            ? "入力内容を確認してください。"
+            : code === "TIMEOUT"
+              ? "処理がタイムアウトしました。"
+              : "コマンドの実行に失敗しました。";
+      try {
+        await s.editReply({ content: message, allowedMentions: safe });
+      } catch (delivery) {
+        throw new AggregateError([error, delivery], "Command and reply failed");
+      }
+      throw error;
+    }
+    // Delivery may already have succeeded. Do not retry a failed send.
+    const parts = split(content, 2000);
+    await s.editReply({ content: parts.shift()!, allowedMentions: safe });
+    for (const part of parts)
+      await s.followUp({ content: part, allowedMentions: safe });
   };
 }
 export interface DiscordOptions {

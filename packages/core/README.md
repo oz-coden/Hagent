@@ -20,3 +20,49 @@ Tool.parameters は同期の draft-07 オブジェクトです。Ajv と ajv-for
 [公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
 
 invokeTool(tool, args, { authorize, signal }) はモデルを介さず検証と認可を経て Tool を直接実行します。画像入力は imageInput(name, mimeType, bytes) で作成し、run の images に渡します。vision(prompt, files) で true（現在のモデル）、モデル名（今回の切り替え）、false（メタデータだけ）を選択します。選択先が実際に画像に対応していることはホストが確認してください。
+
+## 型付き Tool と失敗時の制御
+
+```ts
+import { defineTool, tryInvokeTool } from "@hargeness/core";
+
+const double = defineTool<{ n: number }, { value: number }>({
+  name: "double",
+  description: "整数を2倍にする",
+  parameters: {
+    type: "object", required: ["n"],
+    properties: { n: { type: "integer" } }, additionalProperties: false
+  },
+  execute: ({ n }) => ({ value: n * 2 }),
+  toModel: ({ value }) => String(value)
+});
+const result = await tryInvokeTool(double, { n: 3 });
+if (result.ok) console.log(result.value.value);
+```
+
+型引数から JSON Schema は生成されません。入力は parameters、出力は任意の outputSchema で検証します。invokeTool は成功値を直接返し、失敗時は例外を投げます。tryInvokeTool は成功値か公開用エラーを返します。取消は両方とも例外です。toModel の省略時は文字列をそのまま、それ以外の JSON 互換値を JSON 文字列でモデルに渡します。
+
+run の既定は `toolErrors: "stop"` です。`"return"` では未登録、引数不正、認可拒否、タイムアウト、実行・出力変換の失敗を呼び出し ID ごとに返し、後続の呼び出しを順に処理します。失敗も maxCalls に含めます。モデルが繰り返す可能性があるため maxTurns と maxCalls を設定してください。重複 ID、認可処理自体の例外、Run の取消、上限到達は継続対象外です。
+
+公開する理由は `throw new ToolError({ code: "UNAVAILABLE", message: "Service unavailable", retryable: true })` のように指定します。通常の例外の詳細は継続時にモデルへ渡しません。timeoutMs は待機を打ち切り、Tool の signal に取消を伝えます。外部操作の完了は不明な場合があります。自動再実行はありません。sideEffect、cacheable、concurrencyKey、progressLabel はホスト向けの情報で、Core は排他制御、重複排除、キャッシュを行いません。
+
+## 別パッケージで Tool を開発する
+
+Tool 側で入力と戻り値を指定し、モデル向けの表現は必要に応じて `toModel` で定義します。Discord の表示や利用者の認可はホスト側で設定できます。異なる戻り値をまとめる場合は `ToolList` を使います。具体的な型を個々の要素にも残すには `satisfies` を使います。
+
+```ts
+import { defineTool, type ToolList } from "@hargeness/core";
+
+export const label = defineTool<{ n: number }, string>({
+  name: "label",
+  description: "Format a number",
+  parameters: {
+    type: "object", required: ["n"],
+    properties: { n: { type: "number" } }, additionalProperties: false
+  },
+  execute: ({ n }) => String(n)
+});
+export const tools = [label] as const satisfies ToolList;
+```
+
+Core をホストと共有する拡張では、対応する Core を peerDependencies と開発用の devDependencies に指定できます。同じ公開エラー形式に対応する Core が複数インストールされた場合も、`isToolError(error)` で判定できます。公開する code と message に秘密情報を含めないでください。通常の例外はモデルに詳細を公開しません。

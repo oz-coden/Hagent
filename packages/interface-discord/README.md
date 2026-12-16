@@ -23,3 +23,21 @@ const bot = createDiscordInterface({
 - commands の独自処理は Agent の待機列を経由しません。権限は独自処理でも必ず検査してください。toolCommand は引数変換・Core の検証・ホストの認可・結果整形を経てモデルを呼ばず実行できます。
 
 返信元の照会中も同じキーの受付順を保持します。照会自体は Bot 全体の実行枠を消費しません。Bot 宛てでない返信、照会失敗、照会中の取消の場合は順番を解放します。
+
+## 構造化された Tool の直接実行
+
+文字列以外を返す Tool には第4引数で表示用の変換関数を渡します。引数と結果の型は Tool から推論されます。コマンドの登録、権限、表示はホストが管理します。
+
+```ts
+import { toolCommand } from "@hargeness/interface-discord";
+import { weather, weatherApi } from "@hargeness/tool-weather";
+
+const command = toolCommand(
+  weather(weatherApi({ apiKey })),
+  interaction => ({ location: interaction.options.getString("city", true) }),
+  interaction => ({ authorize: () => interaction.channelId === allowedChannel }),
+  result => result.location + " " + result.temperature + " °C",
+);
+```
+
+`toolCommand` は受付後に最初の返信を編集し、2,000 文字を超える分を順番に追加送信します。全ての返信でメンション通知を抑止します。引数変換、認可、実行、整形に失敗すると定型文で応答し、元の例外をホストに返します。イベント経由では `onError` で記録できます。エラーの返信にも失敗した場合は両方の例外を AggregateError に格納します。送信済みか不明な返信は自動再送しません。

@@ -1,6 +1,12 @@
 // Install real distribution archives away from workspace links.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync, copyFileSync } from "node:fs";
+import {
+  readFileSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  copyFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,43 +46,55 @@ try {
   }
   // Run before installing the combined set, so missing dependencies cannot
   // resolve through an ancestor node_modules directory.
-  const archive = (name) =>
-    join(root, packs.find((p) => p.name === "@hargeness/" + name).filename);
-  for (const name of [
-    "scheduler",
-    "turns",
-    "interface-discord",
-    "interface-cli",
-    "interface-web",
-    "storage-sqlite",
-    "accounting",
-    "memory",
-  ]) {
+  const byName = new Map(packs.map((pack) => [pack.name, pack]));
+  const archives = new Map();
+  function dependencies(name, visiting = new Set()) {
+    if (archives.has(name)) return archives.get(name);
+    assert.ok(!visiting.has(name), "Cyclic workspace dependency: " + name);
+    visiting.add(name);
+    const pack = byName.get(name);
+    assert.ok(pack, "Missing workspace: " + name);
+    const short = name.slice("@hargeness/".length);
+    const manifest = JSON.parse(
+      readFileSync("packages/" + short + "/package.json", "utf8"),
+    );
+    assert.equal(manifest.name, name);
+    assert.equal(pack.version, packs[0].version);
+    const result = new Set([join(root, pack.filename)]);
+    for (const [dep, version] of Object.entries(manifest.dependencies ?? {})) {
+      if (!dep.startsWith("@hargeness/")) continue;
+      assert.equal(
+        version,
+        byName.get(dep)?.version,
+        name + " dependency: " + dep,
+      );
+      for (const path of dependencies(dep, visiting)) result.add(path);
+    }
+    visiting.delete(name);
+    archives.set(name, result);
+    return result;
+  }
+  let extension;
+  for (const pack of packs) {
+    const name = pack.name.slice("@hargeness/".length);
     const cwd = mkdtempSync(join(root, "isolated-"));
     writeFileSync(
       join(cwd, "package.json"),
       JSON.stringify({ private: true, type: "module" }),
     );
-    const files = ["scheduler", "storage-sqlite"].includes(name)
-      ? [archive(name)]
-      : [
-          archive("core"),
-          ...(["turns", "interface-cli", "interface-web"].includes(name)
-            ? [archive("scheduler")]
-            : []),
-          ...(["interface-cli", "interface-web"].includes(name)
-            ? [archive("turns")]
-            : []),
-          archive(name),
-        ];
+    const files = dependencies(pack.name);
     npm(["install", "--prefer-offline", ...files], cwd);
+    if (name === "core") {
+      extension = join(cwd, "external-tool.mjs");
+      copyFileSync("scripts/external-tool.mjs", extension);
+    }
     copyFileSync("scripts/packed.mjs", join(cwd, "packed.mjs"));
     execFileSync(process.execPath, ["packed.mjs", name], {
       cwd,
       stdio: "inherit",
     });
   }
-  console.log("Verified eight isolated extension installs");
+  console.log("Verified", packs.length, "isolated package installs");
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ private: true, type: "module" }),
@@ -85,6 +103,11 @@ try {
     ["install", "--prefer-offline", ...packs.map((p) => "./" + p.filename)],
     root,
   );
+  copyFileSync("scripts/external-host.mjs", join(root, "external-host.mjs"));
+  execFileSync(process.execPath, ["external-host.mjs", extension], {
+    cwd: root,
+    stdio: "inherit",
+  });
   const imports = packs.map((p) => 'import "' + p.name + '";').join("\n");
   writeFileSync(join(root, "all.mjs"), imports);
   execFileSync(process.execPath, ["all.mjs"], { cwd: root });

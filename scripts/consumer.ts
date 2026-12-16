@@ -1,5 +1,5 @@
 // Compiled against installed archives with no ambient Node.js types.
-import { run, type Provider, type Tool } from "@hargeness/core";
+import { run, type Provider, type ToolList } from "@hargeness/core";
 import { cli } from "@hargeness/interface-cli";
 import { openai, openaiResponses } from "@hargeness/provider-openai";
 import { openrouter } from "@hargeness/provider-openrouter";
@@ -19,7 +19,7 @@ export async function checkTypes() {
     openrouter,
     gemini,
   ].map((create) => create({ apiKey: "test" }));
-  const tools: Tool[] = [
+  const tools: ToolList = [
     shell({ env: { LANG: "C", OPTIONAL: undefined } }),
     skillTool(await discoverSkills("skills", ["review-tests"])),
   ];
@@ -61,4 +61,180 @@ export function phaseThree(agent: Parameters<typeof session>[0]["agent"]) {
   const tools = scheduleTools(clock, ["list"], () => true);
   const state = turn("hello", { maxResumes: 1 });
   return { state, tools, session: session({ agent }), createDiscordInterface };
+}
+
+import { defineTool, tryInvokeTool, invokeTool } from "@hargeness/core";
+import { createBudget, type BudgetState } from "@hargeness/accounting";
+interface WeatherInput {
+  city: string;
+}
+export async function typedTools(store: ReturnType<typeof sqlite>) {
+  const weather = defineTool<WeatherInput, { temperature: number }>({
+    name: "weather",
+    description: "forecast",
+    parameters: { type: "object" },
+    execute({ city }) {
+      return { temperature: city.length };
+    },
+    toModel(value) {
+      return String(value.temperature);
+    },
+  });
+  const result = await tryInvokeTool(weather, { city: "Yokohama" });
+  if (result.ok) result.value.temperature.toFixed();
+  // @ts-expect-error Missing required city.
+  await invokeTool(weather, {});
+  createBudget([{ key: "api", mode: "reserve", unit: "calls", limit: 5 }], {
+    store: store.table<BudgetState>("budgets"),
+  });
+  return run("test", {
+    tools: [weather],
+    model: "test",
+    provider: openai({ apiKey: "test" }),
+    toolErrors: "return",
+  });
+}
+
+import { createFallback } from "@hargeness/fallback";
+import { createCache, type CacheEntry } from "@hargeness/cache";
+export async function cachedLookup(db: ReturnType<typeof sqlite>) {
+  const service = createFallback<string, number>([
+    { id: "local", run: (query) => query.length },
+  ]);
+  const cache = createCache<number>({
+    ttlMs: 5000,
+    store: db.table<CacheEntry<number>>("lookups"),
+  });
+  const length = await cache.load({ scope: "test", key: "abc" }, () =>
+    service.run("abc"),
+  );
+  return length.toFixed();
+}
+import {
+  webSearch,
+  tavily,
+  exa,
+  brave,
+  type SearchInput,
+  type SearchResult,
+} from "@hargeness/tool-web-search";
+import { weather, weatherApi } from "@hargeness/tool-weather";
+import { webFetch } from "@hargeness/tool-web-fetch";
+export function publicTools(key: string): ToolList {
+  const options = { apiKey: key };
+  const search = createFallback<SearchInput, SearchResult>([
+    tavily(options),
+    exa(options),
+    brave(options),
+  ]);
+  return [
+    webSearch(search),
+    weather(weatherApi(options)),
+    webFetch({ allow: () => false }),
+  ];
+}
+
+import {
+  programs,
+  quickJS,
+  programTool,
+  programManagementTools,
+  sandboxTool,
+  type State,
+} from "@hargeness/sandbox";
+export function sandboxTools(db: ReturnType<typeof sqlite>) {
+  const runtime = quickJS("/run/example.sock");
+  const host = programs(runtime, {
+    catalog: db.table<string>("programs"),
+    state: db.table<State>("program-state"),
+  });
+  return [
+    sandboxTool(runtime),
+    programTool(host, () => ({
+      tools: publicTools("synthetic"),
+      agent: { generate: ({ prompt }) => prompt },
+    })),
+    ...programManagementTools(host, ["create"], () => false),
+  ];
+}
+
+import { toolCommand } from "@hargeness/interface-discord";
+export function weatherCommand() {
+  const forecast = weather(weatherApi({ apiKey: "test" }));
+  const args = () => ({ location: "Yokohama" });
+  // @ts-expect-error A structured value needs an explicit Discord formatter.
+  toolCommand(forecast, args, () => ({}));
+  return toolCommand(
+    forecast,
+    args,
+    () => ({}),
+    (day) => day.temperature.toFixed(1),
+  );
+}
+
+import { chat } from "@hargeness/provider-http";
+export async function directOperations() {
+  const [save, search, remove] = memoryTools(memory({ scope: "example" }), [
+    "save",
+    "search",
+    "delete",
+  ]);
+  const entry: MemoryEntry = await invokeTool(save, { text: "demo" });
+  const found: MemoryEntry[] = await invokeTool(search, { query: "demo" });
+  const removed: boolean = await invokeTool(remove, { id: entry.id });
+  const [list, create] = scheduleTools(
+    scheduler(),
+    ["list", "create"],
+    () => true,
+  );
+  const jobs: Job[] = await invokeTool(list, {});
+  const id: string = await invokeTool(create, {
+    schedule: { type: "test", after: 100 },
+  });
+  const out = await invokeTool(shell(), { command: "echo hello" });
+  const text: string = out.stdout;
+  // @ts-expect-error An ID cannot be used as a memory search.
+  await invokeTool(search, { id: "x" });
+  // @ts-expect-error The shell requires a string command.
+  await invokeTool(shell(), { command: 123 });
+  const provider = chat({ apiKey: "example" }, "https://example.org", {
+    streamUsage: false,
+  });
+  return { found, removed, jobs, id, text, provider };
+}
+
+import type { OpenRouterOptions } from "@hargeness/provider-openrouter";
+export function configuredProviders() {
+  const options: OpenRouterOptions = {
+    apiKey: "demo",
+    temperature: 0,
+    maxOutputTokens: 128,
+    provider: { zdr: true, allow_fallbacks: false, ignore: ["demo"] },
+    parameters: { reasoning: { effort: "low" } },
+    headers: { "X-Title": "Example" },
+  };
+  // @ts-expect-error The routing policy takes a boolean.
+  openrouter({ apiKey: "demo", provider: { zdr: "true" } });
+  return [
+    openrouter(options),
+    gemini({ apiKey: "demo", parameters: { generationConfig: { topP: 0.7 } } }),
+    openaiResponses({
+      apiKey: "demo",
+      endpoint: "https://gateway.example/responses",
+    }),
+    openai({ apiKey: "demo", parameters: { reasoning_effort: "low" } }),
+  ];
+}
+
+import { createMetrics, type MetricRow } from "@hargeness/metrics";
+import { compactAccounting, type CompactRow } from "@hargeness/accounting";
+export function measure(db: ReturnType<typeof sqlite>, provider: Provider) {
+  const stats = createMetrics({ store: db.table<MetricRow>("metrics") });
+  const ledger = compactAccounting(db.table<CompactRow>("charges"));
+  const onMeasure = stats.observe();
+  return run("test", {
+    model: "demo",
+    provider: ledger.wrap(provider, { limits: [], onMeasure }),
+    onMeasure,
+  });
 }

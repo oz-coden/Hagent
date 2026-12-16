@@ -526,3 +526,237 @@ test("HTTP errors identify the service and request without echoing the error bod
   assert.match(r.error.message, /api\.openai\.com HTTP 429 .*quota.*req_123/);
   assert.doesNotMatch(r.error.message, /fake-key|private prompt/);
 });
+
+test("custom Chat providers select stream usage and reasoning independently", async () => {
+  const { chat } = await import("@hargeness/provider-http");
+  for (const streamUsage of [true, false])
+    for (const reasoningDetails of [true, false]) {
+      const details = [{ type: "reasoning.text", text: "state" }];
+      let body;
+      const provider = chat(
+        {
+          apiKey: "test",
+          fetch: async (_, init) => {
+            body = JSON.parse(init.body);
+            return response(
+              frame({ content: "ok", reasoning_details: details }, "stop"),
+              "[DONE]",
+            );
+          },
+        },
+        "https://example.org",
+        { streamUsage, reasoningDetails },
+      );
+      const result = await run("test", {
+        provider,
+        model: "test",
+        history: [
+          {
+            role: "assistant",
+            text: "a",
+            metadata: { reasoning_details: details },
+          },
+        ],
+      });
+      assert.equal(result.status, "completed");
+      assert.equal(
+        body.stream_options?.include_usage,
+        streamUsage ? true : undefined,
+      );
+      assert.deepEqual(
+        body.messages[0].reasoning_details,
+        reasoningDetails ? details : undefined,
+      );
+      assert.deepEqual(
+        result.messages.at(-1).metadata?.reasoning_details,
+        reasoningDetails ? details : undefined,
+      );
+    }
+});
+
+for (const make of [openai, openaiResponses, openrouter, gemini]) {
+  test(
+    make.name +
+      " maps host configuration without changing the request contract",
+    async () => {
+      const sent = [];
+      const google = make === gemini;
+      const routing = { zdr: true, allow_fallbacks: false, only: ["demo"] };
+      const parameters = google
+        ? {
+            generationConfig: {
+              topP: 0.7,
+              thinkingConfig: { thinkingBudget: 128 },
+            },
+          }
+        : make === openai
+          ? { reasoning_effort: "low" }
+          : { reasoning: { effort: "low" } };
+      const original = structuredClone(parameters);
+      const headers = { "X-Client": "test" };
+      const provider = make({
+        apiKey: "fake",
+        headers,
+        endpoint: google
+          ? "https://gateway.example/{model}:streamGenerateContent?alt=sse"
+          : "https://gateway.example/api",
+        temperature: 0,
+        maxOutputTokens: 120,
+        ...(make === openrouter && { provider: routing }),
+        parameters,
+        async fetch(url, init) {
+          sent.push({
+            url,
+            headers: init.headers,
+            body: JSON.parse(init.body),
+          });
+          if (google)
+            return response({
+              candidates: [
+                { content: { parts: [{ text: "ok" }] }, finishReason: "STOP" },
+              ],
+            });
+          if (make === openaiResponses)
+            return response({
+              type: "response.completed",
+              response: {
+                status: "completed",
+                output: [
+                  {
+                    type: "message",
+                    content: [{ type: "output_text", text: "ok" }],
+                  },
+                ],
+              },
+            });
+          return response(frame({ content: "ok" }, "stop"), "[DONE]");
+        },
+      });
+      routing.zdr = false;
+      headers["X-Client"] = "changed";
+      Object.assign(parameters, { unexpected: true });
+      for (let i = 0; i < 2; i++) {
+        const result = await run("hello", {
+          model: "m",
+          provider,
+          system: "host",
+        });
+        assert.equal(result.status, "completed");
+      }
+      assert.equal(sent.length, 2);
+      for (const { url, headers, body } of sent) {
+        assert.equal(
+          url,
+          google
+            ? "https://gateway.example/m:streamGenerateContent?alt=sse"
+            : "https://gateway.example/api",
+        );
+        assert.equal(headers["x-client"], "test");
+        assert.equal(
+          headers[google ? "x-goog-api-key" : "authorization"],
+          google ? "fake" : "Bearer fake",
+        );
+        assert.equal(body.unexpected, undefined);
+        if (google) {
+          assert.deepEqual(body.generationConfig, {
+            ...original.generationConfig,
+            temperature: 0,
+            maxOutputTokens: 120,
+          });
+          assert.equal(body.systemInstruction.parts[0].text, "host");
+        } else {
+          assert.equal(body.model, "m");
+          assert.equal(body.stream, true);
+          assert.equal(body.temperature, 0);
+          assert.equal(
+            body[
+              make === openaiResponses
+                ? "max_output_tokens"
+                : make === openai
+                  ? "max_completion_tokens"
+                  : "max_tokens"
+            ],
+            120,
+          );
+          for (const [key, value] of Object.entries(original))
+            assert.deepEqual(body[key], value);
+        }
+        if (make === openrouter)
+          assert.deepEqual(body.provider, {
+            zdr: true,
+            allow_fallbacks: false,
+            only: ["demo"],
+          });
+        if (make === openaiResponses) assert.equal(body.store, false);
+      }
+    },
+  );
+  test(make.name + " rejects conflicts before sending any data", () => {
+    const base = { apiKey: "test", fetch: assert.fail };
+    for (const key of [
+      "Authorization",
+      "X-Goog-Api-Key",
+      "cOntEnt-TyPe",
+      "Host",
+      "a\nb",
+      "Content-Length",
+    ]) {
+      assert.throws(
+        () => make({ ...base, headers: { [key]: "hidden" } }),
+        /header/,
+      );
+    }
+    for (const key of [
+      "model",
+      "messages",
+      "tools",
+      "stream",
+      "store",
+      "system_instruction",
+      "input",
+      "contents",
+      "n",
+      "instructions",
+    ]) {
+      assert.throws(
+        () => make({ ...base, parameters: { [key]: "hidden" } }),
+        /Reserved/,
+      );
+    }
+    for (const opts of [
+      { endpoint: "http://gateway.example" },
+      { endpoint: "https://user:pass@gateway.example" },
+      { endpoint: "https://{model}.example/api" },
+      { headers: { token: "a\nb" } },
+      { maxOutputTokens: 0 },
+      { temperature: Infinity },
+      { parameters: { foo: NaN } },
+      {
+        temperature: 0,
+        parameters:
+          make === gemini
+            ? { generationConfig: { temperature: 1 } }
+            : { temperature: 1 },
+      },
+    ])
+      assert.throws(() => make({ ...base, ...opts }));
+    assert.doesNotThrow(() =>
+      make({ ...base, endpoint: "http://127.0.0.1:8080/v1" }),
+    );
+  });
+}
+test("OpenRouter routing must be unambiguous", () => {
+  assert.throws(
+    () =>
+      openrouter({
+        apiKey: "test",
+        provider: { zdr: true },
+        parameters: { provider: { zdr: false } },
+      }),
+    /Duplicate/,
+  );
+  assert.throws(
+    () => openrouter({ apiKey: "test", provider: { zdr: "true" } }),
+    /Invalid/,
+  );
+});
