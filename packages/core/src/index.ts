@@ -1,3 +1,5 @@
+export * from "./measure.js";
+import type { Observer } from "./measure.js";
 import { Ajv } from "ajv";
 import formats from "ajv-formats";
 
@@ -119,6 +121,7 @@ export type RunEvent =
   | { type: "end"; status: Status };
 
 export interface Options {
+  onMeasure?: Observer;
   images?: readonly ImageInput[];
   /** Return false for metadata only, true for native input, or select a vision model for this run. */
   vision?(prompt: string, files: ImageInfo[]): boolean | string;
@@ -187,7 +190,7 @@ function registry(tools: ToolList) {
 export async function invokeTool<I extends object, O>(
   tool: Tool<I, O>,
   args: NoInfer<I>,
-  options: Pick<Options, "authorize" | "signal"> = {},
+  options: Pick<Options, "authorize" | "signal" | "onMeasure"> = {},
 ) {
   const signal = options.signal ?? new AbortController().signal;
   signal.throwIfAborted();
@@ -223,13 +226,14 @@ export async function invokeTool<I extends object, O>(
     call.args as I,
     { signal, callId: call.id },
     entry.output,
+    options.onMeasure,
   );
 }
 
 export async function tryInvokeTool<I extends object, O>(
   tool: Tool<I, O>,
   args: NoInfer<I>,
-  options: Pick<Options, "authorize" | "signal"> = {},
+  options: Pick<Options, "authorize" | "signal" | "onMeasure"> = {},
 ): Promise<ToolResult<O>> {
   try {
     return { ok: true, value: await invokeTool(tool, args, options) };
@@ -428,6 +432,7 @@ async function execute(prompt: string, options: Options): Promise<Result> {
             structuredClone(call.args),
             { signal, callId: call.id },
             check,
+            options.onMeasure,
           );
           output = render(tool, value);
         } catch (error) {

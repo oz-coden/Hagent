@@ -1,3 +1,4 @@
+import { notifyMeasurement, type Observer } from "./measure.js";
 import type { ToolDefinition, ToolContext, Fields } from "./index.js";
 
 export interface Tool<
@@ -72,7 +73,10 @@ export async function perform<I extends object, O>(
   args: I,
   context: ToolContext,
   check?: (value: unknown) => boolean,
+  observer?: Observer,
 ): Promise<O> {
+  let started = false,
+    completed = false;
   const controller = new AbortController();
   const signal = AbortSignal.any([context.signal, controller.signal]);
   let timer: NodeJS.Timeout | undefined;
@@ -98,6 +102,7 @@ export async function perform<I extends object, O>(
       stopped,
       Promise.resolve().then(() => {
         signal.throwIfAborted();
+        started = true;
         return tool.execute(args, { ...context, signal });
       }),
     ]);
@@ -108,10 +113,21 @@ export async function perform<I extends object, O>(
         message: "Invalid tool output",
         outcome: "unknown",
       });
+    completed = true;
     return value;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
+    if (started)
+      notifyMeasurement(observer, {
+        kind: "tool",
+        name: tool.name,
+        status: completed
+          ? "completed"
+          : context.signal.aborted
+            ? "cancelled"
+            : "failed",
+      });
   }
 }
 export function render(tool: Tool<any, any>, value: unknown): string {

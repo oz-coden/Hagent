@@ -225,3 +225,16 @@ export function configuredProviders() {
     openai({ apiKey: "demo", parameters: { reasoning_effort: "low" } }),
   ];
 }
+
+import { createMetrics, type MetricRow } from "@hargeness/metrics";
+import { compactAccounting, type CompactRow } from "@hargeness/accounting";
+export function measure(db: ReturnType<typeof sqlite>, provider: Provider) {
+  const stats = createMetrics({ store: db.table<MetricRow>("metrics") });
+  const ledger = compactAccounting(db.table<CompactRow>("charges"));
+  const onMeasure = stats.observe();
+  return run("test", {
+    model: "demo",
+    provider: ledger.wrap(provider, { limits: [], onMeasure }),
+    onMeasure,
+  });
+}

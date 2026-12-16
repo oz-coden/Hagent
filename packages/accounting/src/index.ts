@@ -1,3 +1,4 @@
+import { notifyMeasurement, type Observer } from "@hargeness/core";
 import type { Provider, Usage } from "@hargeness/core";
 
 export interface Limit {
@@ -29,6 +30,7 @@ export interface LedgerStore {
 }
 
 export interface Plan {
+  onMeasure?: Observer;
   limits: readonly Limit[];
   /** Return undefined when the reported fields are insufficient. */
   price?(usage: Usage, model: string): number | undefined;
@@ -79,9 +81,128 @@ function apply(record: Charge, report: Report, provisional = false) {
   }
 }
 
+interface Sums {
+  calls: number;
+  knownTokens: number;
+  knownCost: number;
+  unknownTokens: number;
+  unknownCost: number;
+}
+function empty(): Sums {
+  return {
+    calls: 0,
+    knownTokens: 0,
+    knownCost: 0,
+    unknownTokens: 0,
+    unknownCost: 0,
+  };
+}
+function adjust(s: Sums, entry: Charge, sign: 1 | -1) {
+  const count =
+    entry.usageState === "final" && entry.usage
+      ? tokens(entry.usage)
+      : undefined;
+  const cost = entry.costState === "final" ? entry.cost : undefined;
+  return {
+    calls: amount(s.calls + sign),
+    knownTokens: amount(s.knownTokens + sign * (count ?? 0)),
+    knownCost: amount(s.knownCost + sign * (cost ?? 0)),
+    unknownTokens: amount(s.unknownTokens + sign * Number(count === undefined)),
+    unknownCost: amount(s.unknownCost + sign * Number(cost === undefined)),
+  };
+}
+type Summary = { format: "summary-v1"; key: string | null; sums: Sums };
+export type CompactRow = Charge | Summary;
+export interface CompactStore {
+  get(id: string): CompactRow | undefined;
+  values(): Iterable<CompactRow>;
+  batch(
+    changes: readonly { id: string; value: CompactRow | undefined }[],
+  ): void;
+}
+/** Archive resolved charges atomically. Retain unresolved entries for reconciliation. */
+export function compactAccounting(table: CompactStore) {
+  const index = new Map<string | null, Sums>();
+  const pending: Charge[] = [];
+  for (const row of table.values()) {
+    if (row.format !== "summary-v1") {
+      pending.push(row);
+      continue;
+    }
+    const { calls, knownTokens, knownCost, unknownTokens, unknownCost } =
+      row.sums;
+    if (
+      (row.key !== null && typeof row.key !== "string") ||
+      index.has(row.key) ||
+      unknownTokens !== 0 ||
+      unknownCost !== 0
+    )
+      throw Error("Invalid accounting summary");
+    index.set(row.key, {
+      calls: amount(calls),
+      knownTokens: amount(knownTokens),
+      knownCost: amount(knownCost),
+      unknownTokens,
+      unknownCost,
+    });
+  }
+  return ledger(
+    {
+      *values() {
+        for (const row of table.values())
+          if (row.format !== "summary-v1") yield row;
+      },
+      get(id) {
+        const row = table.get(id);
+        return row?.format === 1 ? row : undefined;
+      },
+      set(id, value) {
+        if (
+          value.status === "running" ||
+          value.costState !== "final" ||
+          value.usageState !== "final"
+        ) {
+          table.batch([{ id, value }]);
+          return;
+        }
+        const changes = [null, ...value.keys].map((key) => {
+          const id = JSON.stringify(["summary", key]);
+          const row = table.get(id);
+          if (row && (row.format !== "summary-v1" || row.key !== key))
+            throw Error("Invalid accounting summary");
+          const sums = adjust(row?.sums ?? empty(), value, 1);
+          return { id, value: { format: "summary-v1" as const, key, sums } };
+        });
+        table.batch([...changes, { id, value: undefined }]);
+      },
+    },
+    index,
+    pending,
+  );
+}
+
 /** Single owner. Admission and insertion are synchronous, before dispatch. */
 export function accounting(store: LedgerStore = new Map<string, Charge>()) {
-  const existing = Array.from(store.values());
+  return ledger(store, new Map());
+}
+function ledger(
+  store: LedgerStore,
+  index: Map<string | null, Sums>,
+  existing = Array.from(store.values()),
+) {
+  function update(record: Charge, previous?: Charge, persist = true) {
+    const changes = new Map<string | null, Sums>();
+    for (const key of [null, ...record.keys]) {
+      const current = index.get(key) ?? empty();
+      changes.set(
+        key,
+        adjust(previous ? adjust(current, previous, -1) : current, record, 1),
+      );
+    }
+    if (persist) store.set(record.id, record);
+    for (const [key, sums] of changes) index.set(key, sums);
+  }
+
   if (
     existing.some(
       (e) =>
@@ -90,6 +211,7 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
   )
     throw new Error("Unsupported accounting record");
   for (const entry of existing) {
+    update(entry, undefined, false);
     if (entry.status === "running")
       store.set(entry.id, { ...entry, status: "interrupted" });
   }
@@ -99,30 +221,11 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
       .map((e) => structuredClone(e));
   }
   function totals(key?: string) {
-    let knownTokens = 0,
-      knownCost = 0,
-      unknownTokens = 0,
-      unknownCost = 0;
-    const entries = records(key);
-    for (const entry of entries) {
-      const count =
-        entry.usageState === "final" && entry.usage
-          ? tokens(entry.usage)
-          : undefined;
-      if (count === undefined) unknownTokens++;
-      else knownTokens = amount(knownTokens + count);
-      if (entry.costState === "final" && entry.cost !== undefined)
-        knownCost = amount(knownCost + entry.cost);
-      else unknownCost++;
-    }
+    const sums = index.get(key ?? null) ?? empty();
     return {
-      calls: entries.length,
-      tokens: unknownTokens ? undefined : knownTokens,
-      cost: unknownCost ? undefined : knownCost,
-      knownTokens,
-      knownCost,
-      unknownTokens,
-      unknownCost,
+      ...sums,
+      tokens: sums.unknownTokens ? undefined : sums.knownTokens,
+      cost: sums.unknownCost ? undefined : sums.knownCost,
     };
   }
   function begin(label: string, limits: readonly Limit[]) {
@@ -148,7 +251,7 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
       }
     }
     const id = crypto.randomUUID();
-    store.set(id, {
+    update({
       format: 1,
       id,
       label,
@@ -170,15 +273,17 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
     status: "completed" | "cancelled" | "failed",
     report: Report = {},
   ) {
-    const record = read(id);
+    const previous = read(id);
+    const record = { ...previous };
     if (record.status !== "running") throw new Error("Charge already finished");
     record.status = status;
     record.finishedAt = Date.now();
     apply(record, report, status !== "completed");
-    store.set(id, record);
+    update(record, previous);
   }
   function settle(id: string, report: Report) {
-    const record = read(id);
+    const previous = read(id);
+    const record = { ...previous };
     if (record.status === "running") throw new Error("Charge still running");
     if (
       (report.usage !== undefined && record.usageState === "final") ||
@@ -186,7 +291,7 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
     )
       throw new Error("Already settled");
     apply(record, report);
-    store.set(id, record);
+    update(record, previous);
   }
   function wrap(
     provider: Provider,
@@ -197,11 +302,12 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
       async generate(request) {
         const { model, signal } = request;
         signal.throwIfAborted();
-        const { limits, price } =
+        const { limits, price, onMeasure } =
           typeof plan === "function" ? plan(model) : plan;
         const id = begin(model, limits);
         let latest: Usage | undefined;
         let reply;
+        let completed = false;
         try {
           reply = await provider.generate({
             ...request,
@@ -214,6 +320,7 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
               request.onUsage(value);
             },
           });
+          completed = true;
         } catch (error) {
           finish(
             id,
@@ -221,6 +328,16 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
             latest ? { usage: latest } : {},
           );
           throw error;
+        } finally {
+          notifyMeasurement(onMeasure, {
+            kind: "model",
+            name: model,
+            status: signal.aborted
+              ? "cancelled"
+              : completed
+                ? "completed"
+                : "failed",
+          });
         }
         // Persist the outcome even if the host's pricing function throws.
         finish(

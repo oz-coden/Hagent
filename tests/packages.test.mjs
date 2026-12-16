@@ -12,6 +12,7 @@ test("workspace imports use declared package roots and independent modules stay 
     "scheduler",
     "storage-sqlite",
     "cache",
+    "metrics",
     "fallback",
   ]);
   for (const name of readdirSync(root)) {

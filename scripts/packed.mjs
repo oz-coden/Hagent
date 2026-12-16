@@ -60,6 +60,12 @@ switch (name) {
   case "tool-web-fetch":
     assert.equal(api.webFetch({ allow: () => false }).name, "get_web_page");
     break;
+  case "metrics": {
+    const stats = api.createMetrics();
+    stats.record({ kind: "tool", name: "echo", status: "completed" });
+    assert.equal(stats.totals("tool").count, 1);
+    break;
+  }
   case "cache": {
     const cache = api.createCache({ ttlMs: 5000 });
     const request = { scope: "local", key: "test" };

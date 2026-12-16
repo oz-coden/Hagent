@@ -50,6 +50,9 @@
       "path": "packages/fallback"
     },
     {
+      "path": "packages/metrics"
+    },
+    {
       "path": "packages/cache"
     },
     {

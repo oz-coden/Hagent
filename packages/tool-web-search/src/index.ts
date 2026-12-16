@@ -1,4 +1,9 @@
-import { defineTool, ToolError } from "@hargeness/core";
+import {
+  notifyMeasurement,
+  type Observer,
+  defineTool,
+  ToolError,
+} from "@hargeness/core";
 
 export interface SearchInput {
   query: string;
@@ -13,6 +18,7 @@ export interface SearchProvider {
   run(input: SearchInput, signal: AbortSignal): Promise<SearchResult>;
 }
 export interface SearchOptions {
+  onMeasure?: Observer;
   apiKey: string;
   fetch?: typeof fetch;
   /** Provider-specific fields controlled by the host. */
@@ -80,63 +86,81 @@ function provider(id: "tavily" | "brave" | "exa", options: SearchOptions) {
           });
         }
       }
-      let response: Response;
+      signal.throwIfAborted();
+      let completed = false;
       try {
-        response = await (options.fetch ?? fetch)(url, init);
-      } catch {
-        signal.throwIfAborted();
-        throw new ToolError({
-          code: "SEARCH_NETWORK",
-          message: id + " network error",
-          outcome: "unknown",
-        });
-      }
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
-        throw new SearchError(
-          id,
-          response.status,
-          response.headers.get("Retry-After"),
-        );
-      }
-      try {
-        const data = await response.json();
-        signal.throwIfAborted();
-        const rows =
-          id === "brave"
-            ? (data.web?.results ?? (data.query ? [] : null))
-            : data.results;
-        if (!Array.isArray(rows)) throw Error();
-        const results: SearchResult["results"] = [];
-        for (const row of rows) {
-          if (typeof row?.url !== "string" || !URL.canParse(row.url)) continue;
-          const u = new URL(row.url);
-          if (
-            !["https:", "http:"].includes(u.protocol) ||
-            u.username ||
-            u.password
-          )
-            continue;
-          const excerpt =
-            row.content ??
-            row.description ??
-            row.highlights?.join(" ") ??
-            row.text ??
-            row.summary;
-          results.push({
-            url: u.href,
-            title: typeof row.title === "string" ? row.title.slice(0, 512) : "",
-            snippet: typeof excerpt === "string" ? excerpt.slice(0, 2000) : "",
+        let response: Response;
+        try {
+          response = await (options.fetch ?? fetch)(url, init);
+        } catch {
+          signal.throwIfAborted();
+          throw new ToolError({
+            code: "SEARCH_NETWORK",
+            message: id + " network error",
+            outcome: "unknown",
           });
-          if (results.length >= limit) break;
         }
-        if (rows.length && !results.length) throw Error();
-        return { source: id, results };
-      } catch {
-        signal.throwIfAborted();
-        throw new ToolError({
-          code: "SEARCH_RESPONSE",
-          message: id + " invalid response",
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => {});
+          throw new SearchError(
+            id,
+            response.status,
+            response.headers.get("Retry-After"),
+          );
+        }
+        try {
+          const data = await response.json();
+          signal.throwIfAborted();
+          const rows =
+            id === "brave"
+              ? (data.web?.results ?? (data.query ? [] : null))
+              : data.results;
+          if (!Array.isArray(rows)) throw Error();
+          const results: SearchResult["results"] = [];
+          for (const row of rows) {
+            if (typeof row?.url !== "string" || !URL.canParse(row.url))
+              continue;
+            const u = new URL(row.url);
+            if (
+              !["https:", "http:"].includes(u.protocol) ||
+              u.username ||
+              u.password
+            )
+              continue;
+            const excerpt =
+              row.content ??
+              row.description ??
+              row.highlights?.join(" ") ??
+              row.text ??
+              row.summary;
+            results.push({
+              url: u.href,
+              title:
+                typeof row.title === "string" ? row.title.slice(0, 512) : "",
+              snippet:
+                typeof excerpt === "string" ? excerpt.slice(0, 2000) : "",
+            });
+            if (results.length >= limit) break;
+          }
+          if (rows.length && !results.length) throw Error();
+          completed = true;
+          return { source: id, results };
+        } catch {
+          signal.throwIfAborted();
+          throw new ToolError({
+            code: "SEARCH_RESPONSE",
+            message: id + " invalid response",
+          });
+        }
+      } finally {
+        notifyMeasurement(options.onMeasure, {
+          kind: "search",
+          name: id,
+          status: completed
+            ? "completed"
+            : signal.aborted
+              ? "cancelled"
+              : "failed",
         });
       }
     },

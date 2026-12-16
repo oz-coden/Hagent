@@ -25,7 +25,7 @@ export function toolCommand<I extends object, O>(
   args: (s: ChatInputCommandInteraction) => NoInfer<I>,
   policy: (
     s: ChatInputCommandInteraction,
-  ) => Pick<Options, "authorize" | "signal">,
+  ) => Pick<Options, "authorize" | "signal" | "onMeasure">,
   ...format: [O] extends [string]
     ? [format?: (output: O) => string]
     : [format: (output: O) => string]
