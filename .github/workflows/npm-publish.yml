@@ -1,0 +1,135 @@
+name: npm release
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [check, stage]
+        default: check
+        required: true
+        description: Verify only or stage the initial 0.1.0 release for npm approval
+      resume:
+        type: string
+        description: First package still missing from staging, including scope (optional)
+        required: false
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'oz-coden/Hagent' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && !github.event.release.prerelease &&
+        github.event.release.tag_name != 'v0.1.0'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      artifact: ${{ steps.save.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: source
+        name: Check main ancestry, tag, version and successful main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          tag="v$(node -p 'require("./packages/core/package.json").version')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            test "$tag" = "$RELEASE_TAG"
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+            --jq '.workflow_runs[0].conclusion' | grep -qx success
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run release:check
+      - run: npm run test:browser
+      - run: |
+          mv artifacts/npm-* candidate
+          node scripts/npm-release.mjs check "$TAG" candidate
+        env:
+          TAG: ${{ steps.source.outputs.tag }}
+      - id: save
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: npm-${{ github.sha }}-${{ github.run_attempt }}
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+
+  stage:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'stage'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.24.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          path: candidate
+          merge-multiple: true
+      - run: npm install --global npm@11.21.3 --ignore-scripts --no-audit
+      - name: Stage initial packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          test -n "$NODE_AUTH_TOKEN"
+          node scripts/npm-release.mjs stage "$TAG" candidate
+
+  publish:
+    needs: verify
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          path: candidate
+          merge-multiple: true
+      - name: Publish verified archives with npm trusted publishing
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: node scripts/npm-release.mjs publish "$TAG" candidate
