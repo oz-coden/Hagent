@@ -73,24 +73,27 @@ managementCommands(options) は指定した機能に対応する definitions と
 
 エージェントにも設定を適用するには createDiscordInterface の profile に、要求元に対応する Profile を返す関数を指定します。設定時に Profile が得られなければ実行しません。ctx.userId は Discord ID のままで、ctx.accountId が内部 ID です。管理コマンドには agent 用の allow は適用されません。それぞれのコールバックで権限を確認してください。個人の指示や記憶を共有する場合は公開返信に含める情報も制限してください。
 
-## 本人の発言からの自動記憶
+## 任意の記憶の接続
 
-任意の `discordExcerpts` はサーバー内で Bot が応答した本人の発言を抜粋し、同じ人が同じサーバーの同じチャンネルで質問した場合だけ参照します。Discord ID を使い、Web や他の Bot の個人記憶と混在させません。Bot ごとに専用の単一書き込みストアを用意します。
+`createDiscordInterface` の `memory(ctx)` は要求ごとにホストが指定する同期関数です。省略時は記憶を取得・保存しません。一時チャットと、Profile で記憶が無効な要求では呼びません。Discord の履歴設定とは独立しています。
 
 ```js
-import { createDiscordInterface, discordExcerpts, managementCommands } from "@hagent/interface-discord";
+import { createDiscordInterface } from "@hagent/interface-discord";
+import { memoryContext } from "@hagent/memory";
 
-export function attach({ client, db, agent, allow, select }) {
-  const excerpts = discordExcerpts({ store: db.table("discord-excerpts"), allow, select });
-  const { definitions, commands } = managementCommands({ excerpts });
-  const bot = createDiscordInterface({ client, agent, commands, excerpts });
-  return { bot, definitions };
+export function attach(client, agent, policy) {
+  return createDiscordInterface({
+    client,
+    agent,
+    memory(ctx) {
+      const access = policy.forRequest(ctx);
+      if (!access) return;
+      return memoryContext(access.view, access.options);
+    },
+  });
 }
 ```
 
-ホストが definitions を登録します。既存の管理コマンドを使う場合は同じ managementCommands 呼び出しに excerpts を追加します。本人限定の `/memory optin` で全サーバーについて有効化し、`optout` で保存と参照を停止します。既定は無効です。`status` は設定と総件数、`forgetme confirm:true` は本人の自動記憶全件と同意設定の削除です。通常の履歴、別ストアの記憶、送信済みの回答は残ります。
+ホストは依頼者、連携アカウント、所属、応答の公開範囲を確認し、送信先に開示可能な情報だけを選んでください。保存先、同意の管理、件数制限、検索方法、抽出モデルはホストが決めます。管理コマンドの追加や専用 DB の作成は行いません。
 
-- `allow(ctx, operation, messageId, quote)` は同期で true を返した場合だけ許可します。公開範囲、現在の権限、元発言の削除・編集をホスト側で確認し、不明な場合は拒否してください。save は抽出前（quote なし）と保存直前、read は参照候補ごとに呼ばれます。元発言の変更イベントで `excerpts.remove(authorId, messageId)` を呼ぶと抜粋を削除できます。変更イベントの購読はホストが行います。
-- `select(text, signal)` は回答送信後に現在の依頼本文から連続する抜粋を一つ返します。保存を見送る場合は undefined を返します。最大240 UTF-16コード単位、本人あたり新しい100件までです。重複や抽出中に同意・保存状態が変わった結果は破棄します。抽出中は実行枠を使うので時間と費用を制限してください。
-- [モデルによる抜粋例](../../examples/discord-excerpts.mjs) は入力を抽出用 Provider に追加送信します。モデルの選別だけで秘密や他人の発言を除外できる保証はありません。送信前の判定、保存内容の検査、利用枠はホストで設定してください。
-- 参照時は2文字以上の共通語の数で最大3件を選び、信頼されない引用としてモデルに渡します。DM・一時利用・本人限定応答・個人設定で記憶が無効な場合はこの機能を使いません。公開応答の /ask は参照のみです。通常の Discord 履歴取得は独立した設定です。
+独自実装では `{ items, afterReply }` の片方だけでも返せます。items は指示と区別してモデルに渡す文字列の配列です。正常な回答の送信後に `afterReply(answer, signal, current)` を呼びます。非同期処理後の保存前には中止状態、`await current()`、アプリ固有の権限を再確認してください。処理中は実行枠を使用します。記憶処理の例外は onError に渡します。
