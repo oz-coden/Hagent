@@ -254,3 +254,31 @@ test("period boundaries, custom windows, observer rejection and store failures",
   now += 60000;
   assert.throws(() => b.reserve({ 4: 1 }), /Outside/);
 });
+
+test("another Core instance preserves only explicitly public Tool errors", async () => {
+  const other = await import(
+    new URL("../packages/core/dist/tools.js?second", import.meta.url)
+  );
+  assert.notEqual(other.ToolError, ToolError);
+  const detail = { code: "BUSY", message: "Busy", retryable: true };
+  const tool = (error) => ({
+    name: "sample",
+    description: "",
+    parameters: {},
+    execute() {
+      throw error;
+    },
+  });
+  assert.deepEqual(
+    await tryInvokeTool(
+      tool(new other.ToolError({ ...detail, extra: "private" })),
+      {},
+    ),
+    { ok: false, error: detail },
+  );
+  const ordinary = Object.assign(Error("private"), { failure: detail });
+  assert.equal(
+    (await tryInvokeTool(tool(ordinary), {})).error.code,
+    "TOOL_FAILED",
+  );
+});

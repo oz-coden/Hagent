@@ -380,3 +380,39 @@ test("host example grants only returned page URLs and rechecks current scope", a
   assert.equal((await tryInvokeTool(pages, { pageId })).error.code, "DENIED");
   assert.equal((await tryInvokeTool(search, { query: "news" })).ok, false);
 });
+
+test("a late page cannot replace a newer refresh but keeps its own ID", async () => {
+  const started = Promise.withResolvers(),
+    finish = Promise.withResolvers();
+  let calls = 0;
+  const tool = page(async () => {
+    if (++calls === 1) {
+      started.resolve();
+      await finish.promise;
+      return response("old", "text/plain");
+    }
+    return response("fresh", "text/plain");
+  });
+  const url = "https://example.com/";
+  const first = invokeTool(tool, { url });
+  await started.promise;
+  const fresh = await invokeTool(tool, { url, mode: "refresh" });
+  finish.resolve();
+  const old = await first;
+  assert.match(old.content, /old/);
+  assert.match(fresh.content, /fresh/);
+  assert.deepEqual(await invokeTool(tool, { pageId: old.pageId }), old);
+  assert.deepEqual(await invokeTool(tool, { url }), fresh);
+  assert.equal(calls, 2);
+});
+
+test("failed refresh does not replace a valid snapshot", async () => {
+  let calls = 0;
+  const tool = page(async () => response(String(++calls), "text/plain"));
+  const url = "https://example.org/";
+  const first = await invokeTool(tool, { url });
+  await assert.rejects(
+    invokeTool(tool, { url, mode: "refresh", startLine: 2 }),
+  );
+  assert.deepEqual(await invokeTool(tool, { url }), first);
+});

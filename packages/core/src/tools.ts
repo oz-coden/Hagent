@@ -25,14 +25,31 @@ export type ToolFailure = {
 };
 export type ToolResult<T> =
   { ok: true; value: T } | { ok: false; error: ToolFailure };
+// Separate installs share the public failure contract, not a constructor.
+const brand = Symbol.for("@hargeness/core/ToolError/v1");
 /** Only explicitly public fields may cross the model boundary. */
 export class ToolError extends Error {
   constructor(readonly failure: ToolFailure) {
     super(failure.message);
+    Object.defineProperty(this, brand, { value: true });
   }
 }
+export function isToolError(error: unknown): error is ToolError {
+  if (!(error instanceof Error) || Reflect.get(error, brand) !== true)
+    return false;
+  const detail = (error as ToolError).failure;
+  return (
+    !!detail &&
+    typeof detail.code === "string" &&
+    typeof detail.message === "string" &&
+    (detail.retryable === undefined || typeof detail.retryable === "boolean") &&
+    (detail.outcome === undefined ||
+      detail.outcome === "unknown" ||
+      detail.outcome === "not-executed")
+  );
+}
 export function failure(error: unknown): ToolResult<never> & { ok: false } {
-  if (error instanceof ToolError) {
+  if (isToolError(error)) {
     const { code, message, retryable, outcome } = error.failure;
     return {
       ok: false,

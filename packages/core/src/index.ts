@@ -27,6 +27,7 @@ export interface ToolContext {
 }
 export {
   defineTool,
+  isToolError,
   ToolError,
   type Tool,
   type ToolResult,
@@ -34,6 +35,7 @@ export {
 } from "./tools.js";
 // Heterogeneous tool lists lose static argument types at the schema boundary.
 type RegisteredTool = Tool<any, any>;
+export type ToolList = readonly RegisteredTool[];
 export interface Reply {
   text: string;
   calls?: ToolCall[];
@@ -126,7 +128,7 @@ export interface Options {
   model: string;
   system?: string;
   history?: readonly Message[];
-  tools?: readonly RegisteredTool[];
+  tools?: ToolList;
   toolErrors?: "stop" | "return";
   maxTurns?: number;
   maxCalls?: number;
@@ -144,7 +146,7 @@ export interface Result {
   error?: Error;
 }
 
-function registry(tools: readonly RegisteredTool[]) {
+function registry(tools: ToolList) {
   const ajv = new Ajv({
     ownProperties: true,
     strictSchema: true,

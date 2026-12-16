@@ -39,3 +39,5 @@ const command = toolCommand(
   result => result.location + " " + result.temperature + " °C",
 );
 ```
+
+`toolCommand` は受付後に最初の返信を編集し、2,000 文字を超える分を順番に追加送信します。全ての返信でメンション通知を抑止します。引数変換、認可、実行、整形に失敗すると定型文で応答し、元の例外をホストに返します。イベント経由では `onError` で記録できます。エラーの返信にも失敗した場合は両方の例外を AggregateError に格納します。送信済みか不明な返信は自動再送しません。

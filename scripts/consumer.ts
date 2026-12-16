@@ -1,5 +1,5 @@
 // Compiled against installed archives with no ambient Node.js types.
-import { run, type Provider, type Tool } from "@hargeness/core";
+import { run, type Provider, type ToolList } from "@hargeness/core";
 import { cli } from "@hargeness/interface-cli";
 import { openai, openaiResponses } from "@hargeness/provider-openai";
 import { openrouter } from "@hargeness/provider-openrouter";
@@ -19,7 +19,7 @@ export async function checkTypes() {
     openrouter,
     gemini,
   ].map((create) => create({ apiKey: "test" }));
-  const tools: Tool[] = [
+  const tools: ToolList = [
     shell({ env: { LANG: "C", OPTIONAL: undefined } }),
     skillTool(await discoverSkills("skills", ["review-tests"])),
   ];
@@ -120,7 +120,7 @@ import {
 } from "@hargeness/tool-web-search";
 import { weather, weatherApi } from "@hargeness/tool-weather";
 import { webFetch } from "@hargeness/tool-web-fetch";
-export function publicTools(key: string) {
+export function publicTools(key: string): ToolList {
   const options = { apiKey: key };
   const search = createFallback<SearchInput, SearchResult>([
     tavily(options),

@@ -1,5 +1,5 @@
 import { createConnection, type Socket } from "node:net";
-import { ToolError } from "@hargeness/core";
+import { isToolError } from "@hargeness/core";
 import {
   source,
   reject,
@@ -77,7 +77,7 @@ async function exchange(
     reject("PROTOCOL", "Sandbox closed before result");
   } catch (error) {
     signal.throwIfAborted();
-    if (error instanceof ToolError) throw error;
+    if (isToolError(error)) throw error;
     reject("SANDBOX_UNAVAILABLE", "Sandbox connection or protocol failure");
   } finally {
     signal.removeEventListener("abort", stop);

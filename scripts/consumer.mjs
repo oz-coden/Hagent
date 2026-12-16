@@ -42,6 +42,7 @@ try {
   // resolve through an ancestor node_modules directory.
   const archive = (name) =>
     join(root, packs.find((p) => p.name === "@hargeness/" + name).filename);
+  let extension;
   for (const name of [
     "tool-web-search",
     "tool-weather",
@@ -78,6 +79,10 @@ try {
           archive(name),
         ];
     npm(["install", "--prefer-offline", ...files], cwd);
+    if (name === "tool-weather") {
+      extension = join(cwd, "external-tool.mjs");
+      copyFileSync("scripts/external-tool.mjs", extension);
+    }
     copyFileSync("scripts/packed.mjs", join(cwd, "packed.mjs"));
     execFileSync(process.execPath, ["packed.mjs", name], {
       cwd,
@@ -93,6 +98,11 @@ try {
     ["install", "--prefer-offline", ...packs.map((p) => "./" + p.filename)],
     root,
   );
+  copyFileSync("scripts/external-host.mjs", join(root, "external-host.mjs"));
+  execFileSync(process.execPath, ["external-host.mjs", extension], {
+    cwd: root,
+    stdio: "inherit",
+  });
   const imports = packs.map((p) => 'import "' + p.name + '";').join("\n");
   writeFileSync(join(root, "all.mjs"), imports);
   execFileSync(process.execPath, ["all.mjs"], { cwd: root });

@@ -2,6 +2,7 @@ import type { Client, Message, ChatInputCommandInteraction } from "discord.js";
 import {
   run,
   invokeTool,
+  isToolError,
   imageInput,
   type Tool,
   type Options,
@@ -31,14 +32,35 @@ export function toolCommand<I extends object, O>(
 ): Command {
   return async (s) => {
     await s.deferReply();
-    const result = await invokeTool(tool, args(s), policy(s));
-    const content = format[0] ? format[0](result) : result;
-    if (typeof content !== "string")
-      throw Error("Expected Discord text formatter");
-    await s.editReply({
-      content,
-      allowedMentions: { parse: [] },
-    });
+    let content: string;
+    try {
+      const result = await invokeTool(tool, args(s), policy(s));
+      const text = format[0] ? format[0](result) : result;
+      if (typeof text !== "string" || !text.trim())
+        throw Error("Expected non-empty Discord text");
+      content = text;
+    } catch (error) {
+      const code = isToolError(error) ? error.failure.code : undefined;
+      const message =
+        code === "DENIED"
+          ? "この操作は許可されていません。"
+          : code === "INVALID_ARGUMENTS"
+            ? "入力内容を確認してください。"
+            : code === "TIMEOUT"
+              ? "処理がタイムアウトしました。"
+              : "コマンドの実行に失敗しました。";
+      try {
+        await s.editReply({ content: message, allowedMentions: safe });
+      } catch (delivery) {
+        throw new AggregateError([error, delivery], "Command and reply failed");
+      }
+      throw error;
+    }
+    // Delivery may already have succeeded. Do not retry a failed send.
+    const parts = split(content, 2000);
+    await s.editReply({ content: parts.shift()!, allowedMentions: safe });
+    for (const part of parts)
+      await s.followUp({ content: part, allowedMentions: safe });
   };
 }
 export interface DiscordOptions {

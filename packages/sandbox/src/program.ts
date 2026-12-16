@@ -1,4 +1,4 @@
-import { defineTool, invokeTool, type Tool } from "@hargeness/core";
+import { defineTool, invokeTool, type ToolList } from "@hargeness/core";
 import {
   bounded,
   json,
@@ -34,7 +34,7 @@ export interface Access {
 export interface ProgramOptions extends Limits {
   input?: Json;
   stateKey?: string;
-  tools?: readonly Tool<any, any>[];
+  tools?: ToolList;
   agent?: { run?: Ask; generate?: Ask };
   notify?: (message: string, signal: AbortSignal) => unknown;
   authorize?: (

@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import Turndown from "turndown";
-import { defineTool, ToolError } from "@hargeness/core";
+import { defineTool, isToolError } from "@hargeness/core";
 import {
   authorize,
   download,
@@ -40,6 +40,7 @@ export interface PageResult {
   truncated: boolean;
 }
 interface Snapshot {
+  current: boolean;
   chain: string[];
   key: string;
   url: string;
@@ -139,6 +140,9 @@ export function webFetch(options: PageOptions) {
   if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0)
     throw RangeError("Invalid TTL");
   const pages = new Map<string, Snapshot>();
+  // While requests overlap, remember newer successes even after TTL expiry or eviction.
+  let sequence = 0;
+  const pending = new Set<{ key: string; order: number; current: boolean }>();
   const line = { type: "integer", minimum: 1 };
   return defineTool<PageInput, PageResult>({
     name: "get_web_page",
@@ -183,7 +187,9 @@ export function webFetch(options: PageOptions) {
       const hit = pageId
         ? ([pageId, pages.get(pageId)] as const)
         : mode === "default"
-          ? [...pages].reverse().find(([, page]) => page.key === key)
+          ? [...pages]
+              .reverse()
+              .find(([, page]) => page.current && page.key === key)
           : undefined;
       if (hit?.[1]) {
         await authorize(hit[1].chain, allow);
@@ -191,13 +197,17 @@ export function webFetch(options: PageOptions) {
         return select(hit[1], hit[0], input);
       }
       if (!url) fail("MISSING_PAGE", "Page expired or unavailable");
+      const ticket = { key, order: ++sequence, current: true };
+      if (mode !== "no-store") pending.add(ticket);
       let data;
       try {
         data = await download(url, allow, signal, options.transport);
       } catch (error) {
         signal.throwIfAborted();
-        if (error instanceof ToolError) throw error;
+        if (isToolError(error)) throw error;
         fail("PAGE_FETCH", "Unable to fetch page");
+      } finally {
+        pending.delete(ticket);
       }
       const body = (
         format === "raw" || data.mime === "text/plain"
@@ -210,6 +220,7 @@ export function webFetch(options: PageOptions) {
             )
       ).replace(/\r\n?/g, "\n");
       const page = {
+        current: ticket.current,
         url: data.url,
         chain: data.chain,
         body,
@@ -217,11 +228,22 @@ export function webFetch(options: PageOptions) {
         expires: now() + ttlMs,
       };
       const id = mode === "no-store" ? undefined : crypto.randomUUID();
+      const result = select(page, id, input);
       if (id) {
-        if (pages.size >= 8) pages.delete(pages.keys().next().value!);
+        for (const other of pending)
+          if (other.key === key && other.order < ticket.order)
+            other.current = false;
+        if (page.current) {
+          for (const prior of pages.values())
+            if (prior.key === key) prior.current = false;
+        }
+        if (pages.size >= 8) {
+          const stale = [...pages].find(([, snapshot]) => !snapshot.current);
+          pages.delete(stale?.[0] ?? pages.keys().next().value!);
+        }
         pages.set(id, page);
       }
-      return select(page, id, input);
+      return result;
     },
   });
 }

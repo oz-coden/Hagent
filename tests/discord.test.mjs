@@ -180,7 +180,8 @@ test("direct tool command validates and authorizes without invoking a model", as
     () => ({}),
   )(s);
   assert.equal(calls, 1);
-  assert.equal(s.sent[0].content, "ok");
+  assert.equal(s.sent.length, 3);
+  assert.equal(s.sent.at(-1).content, "ok");
 });
 
 test("discord.js client and slash definitions compose with SQLite notifications without a login or model call", async (t) => {
@@ -275,3 +276,56 @@ for (const mode of ["match", "unrelated", "failure", "cancel"]) {
     },
   );
 }
+
+test("direct command completes deferred errors without leaking details", async () => {
+  for (const stage of ["args", "policy", "execute", "format", "empty"]) {
+    const s = { ...ask("failure"), deferReply: async () => {} };
+    const check = (at) => {
+      if (stage === at) throw Error("private detail");
+    };
+    const cmd = toolCommand(
+      {
+        name: "test",
+        description: "",
+        parameters: { type: "object" },
+        execute() {
+          check("execute");
+          return "text";
+        },
+      },
+      () => {
+        check("args");
+        return {};
+      },
+      () => {
+        check("policy");
+        return {};
+      },
+      () => {
+        check("format");
+        return stage === "empty" ? "" : "ok";
+      },
+    );
+    await assert.rejects(cmd(s));
+    assert.equal(s.sent.length, 1);
+    assert.ok(s.sent[0].content.trim());
+    assert.doesNotMatch(s.sent[0].content, /private detail/);
+    assert.deepEqual(s.sent[0].allowedMentions.parse, []);
+  }
+});
+
+test("direct command splits long replies without breaking surrogate pairs", async () => {
+  const s = { ...ask("split"), deferReply: async () => {} };
+  const text = "x".repeat(1999) + "🐧" + "y".repeat(2000);
+  await toolCommand(
+    { name: "test", description: "", parameters: {}, execute: () => text },
+    () => ({}),
+    () => ({}),
+  )(s);
+  assert.equal(s.sent.length, 3);
+  assert.equal(s.sent.map((p) => p.content).join(""), text);
+  for (const p of s.sent) {
+    assert.ok(p.content.length <= 2000 && p.content.isWellFormed());
+    assert.deepEqual(p.allowedMentions.parse, []);
+  }
+});
