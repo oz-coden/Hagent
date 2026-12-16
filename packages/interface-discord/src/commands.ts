@@ -25,6 +25,7 @@ export interface ManagementOptions {
   ): Profile | undefined | Promise<Profile | undefined>;
   links?: { redeem(external: string, code: string): void };
   usage?(source: Interaction): string | Promise<string>;
+  excerpts?: ReturnType<typeof import("./excerpts.js").discordExcerpts>;
   memory?(source: Interaction): string | Promise<string>;
 }
 function required(value: string | null) {
@@ -232,14 +233,71 @@ export function managementCommands(options: ManagementOptions) {
       new SlashCommandBuilder().setName("usage").setDescription("利用状況"),
       async (s) => options.usage!(s),
     );
-  if (options.memory) {
+  const excerpts = options.excerpts;
+  if (options.memory || excerpts) {
     const b = new SlashCommandBuilder()
       .setName("memory")
       .setDescription("記憶");
-    b.addSubcommand((sub) =>
-      sub.setName("manage").setDescription("記憶の管理"),
-    );
-    add(b, async (s) => options.memory!(s));
+    if (options.memory)
+      b.addSubcommand((sub) =>
+        sub.setName("manage").setDescription("記憶の管理"),
+      );
+    if (excerpts) {
+      b.addSubcommand((sub) =>
+        sub
+          .setName("optin")
+          .setDescription("全サーバーで自分の発言の自動記憶を許可"),
+      )
+        .addSubcommand((sub) =>
+          sub
+            .setName("optout")
+            .setDescription("全サーバーで自動記憶の保存と参照を停止"),
+        )
+        .addSubcommand((sub) =>
+          sub.setName("status").setDescription("自動記憶の設定と保存件数"),
+        )
+        .addSubcommand((sub) =>
+          sub
+            .setName("forgetme")
+            .setDescription("全サーバーの自分の自動記憶を消去して停止")
+            .addBooleanOption((o) =>
+              o
+                .setName("confirm")
+                .setRequired(true)
+                .setDescription("すべての自動記憶を削除する"),
+            ),
+        );
+    }
+    add(b, async (s) => {
+      if (!excerpts) return options.memory!(s);
+      const id = s.user.id;
+      switch (s.options.getSubcommand()) {
+        case "manage":
+          return options.memory!(s);
+        case "optin":
+          excerpts.setEnabled(id, true);
+          break;
+        case "optout":
+          excerpts.setEnabled(id, false);
+          break;
+        case "forgetme":
+          if (s.options.getBoolean("confirm") !== true)
+            return "削除を取り消しました。";
+          excerpts.forget(id);
+          break;
+        case "status":
+          break;
+        default:
+          throw Error();
+      }
+      return (
+        "自動記憶（全サーバー） · " +
+        (excerpts.enabled(id) ? "有効" : "無効") +
+        " · " +
+        excerpts.list(id).length +
+        " 件"
+      );
+    });
   }
   return { definitions, commands };
 }

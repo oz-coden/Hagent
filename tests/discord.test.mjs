@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createDiscordInterface,
+  discordExcerpts,
+  managementCommands,
   toolCommand,
 } from "@hagent/interface-discord";
 const client = () => Object.assign(new EventEmitter(), { user: { id: "42" } });
@@ -328,4 +330,175 @@ test("direct command splits long replies without breaking surrogate pairs", asyn
     assert.ok(p.content.length <= 2000 && p.content.isWellFormed());
     assert.deepEqual(p.allowedMentions.parse, []);
   }
+});
+
+function mention(id, text, author = "me", channelId = "a") {
+  return {
+    id,
+    guildId: "g",
+    channelId,
+    content: "<@42> " + text,
+    author: { id: author },
+    mentions: { users: new Set(["42"]) },
+    async reply() {
+      return { async edit() {} };
+    },
+  };
+}
+
+test("Discord excerpts require consent, separate public sources and never capture slash input", async (t) => {
+  const { sqlite } = await import("@hagent/storage-sqlite");
+  const db = sqlite(":memory:");
+  t.after(() => db.close());
+  const requests = [],
+    selected = [],
+    errors = [];
+  let read = true;
+  const excerpts = discordExcerpts({
+    store: db.table("quotes"),
+    allow: (_, op) => op === "save" || read,
+    select(text) {
+      selected.push(text);
+      if (text === "throw") throw Error("optional extractor failed");
+      return text === "invent" ? "fabricated" : text;
+    },
+  });
+  const { commands, definitions } = managementCommands({
+    excerpts,
+    memory: () => "manual",
+  });
+  assert.equal(definitions[0].options.length, 5);
+  async function command(sub, confirm = false) {
+    const s = ask("cmd");
+    s.commandName = "memory";
+    s.options.getSubcommand = () => sub;
+    s.options.getBoolean = () => confirm;
+    s.deferReply = s.reply;
+    await commands.memory(s);
+    assert.equal(s.sent[0].flags, 64);
+    return s.sent.at(-1).content;
+  }
+  const bot = createDiscordInterface({
+    client: client(),
+    history: false,
+    excerpts,
+    onError: (e) => errors.push(e),
+    agent: agent(async (r) => {
+      requests.push(JSON.stringify(r.messages.slice(0, -1)));
+      return { text: "ok" };
+    }),
+  });
+  t.after(() => bot.close());
+  const send = async (s) => {
+    s.guildId ??= "g";
+    await bot.handle(s);
+    return requests.at(-1);
+  };
+  await send(mention("1", "no consent"));
+  assert.equal(selected.length, 0);
+  assert.equal(await command("manage"), "manual");
+  await command("optin");
+  await send(mention("2", "TypeScript が好き"));
+  await send(mention("3", "TypeScript が好き"));
+  await send(mention("4", "invent"));
+  await send(mention("5", "throw"));
+  assert.equal(errors.length, 1);
+  assert.match(await command("status"), /有効 · 1 件/);
+  assert.match(await send(ask("TypeScript")), /が好き/);
+  for (const source of [
+    ask("TypeScript", "b"),
+    { ...ask("TypeScript"), user: { id: "other" } },
+    { ...ask("TypeScript"), guildId: "other" },
+    ask("TypeScript", "a", { ephemeral: true }),
+    ask("TypeScript", "a", { "no-context": true }),
+    ask("unrelated"),
+  ])
+    assert.equal(await send(source), "[]");
+  assert.equal(selected.length, 4);
+  read = false;
+  assert.equal(await send(ask("TypeScript")), "[]");
+  read = true;
+  assert.match(await command("optout"), /無効 · 1 件/);
+  assert.equal(await send(mention("6", "TypeScript")), "[]");
+  await command("forgetme", false);
+  assert.equal(excerpts.list("me").length, 1);
+  assert.match(await command("forgetme", true), /無効 · 0 件/);
+});
+
+test("In-flight extraction cannot resurrect forgotten data or outlive a revoked permission", async () => {
+  for (const reason of ["forget", "disable", "revoke", "abort"]) {
+    const gate = Promise.withResolvers(),
+      controller = new AbortController();
+    let allowed = true;
+    const excerpts = discordExcerpts({
+      store: new Map(),
+      allow: () => allowed,
+      select: () => gate.promise,
+    });
+    excerpts.setEnabled("me", true);
+    const ctx = {
+      userId: "me",
+      channelId: "a",
+      prompt: "private",
+      source: mention("7", "private"),
+      signal: controller.signal,
+    };
+    assert.equal(
+      excerpts.prepare({ ...ctx, settings: { memory: false } }),
+      undefined,
+    );
+    const done = excerpts.prepare(ctx).capture(() => true);
+    if (reason === "forget") excerpts.forget("me");
+    if (reason === "disable") excerpts.setEnabled("me", false);
+    if (reason === "revoke") allowed = false;
+    if (reason === "abort") controller.abort();
+    if (!excerpts.enabled("me")) excerpts.setEnabled("me", true);
+    gate.resolve("private");
+    await done;
+    assert.deepEqual(excerpts.list("me"), []);
+  }
+});
+
+test("Excerpt model receives only the current prompt and cannot invent a quote", async (t) => {
+  const { excerptOptions } = await import("../examples/discord-excerpts.mjs");
+  const { sqlite } = await import("@hagent/storage-sqlite");
+  const db = sqlite(":memory:");
+  t.after(() => db.close());
+  const replies = [
+    '"実装例はTypeScriptが好きです。"',
+    '"invented"',
+    "null",
+    "broken",
+  ];
+  const seen = [];
+  const { excerpts } = excerptOptions({
+    db,
+    model: "selector",
+    allow: () => true,
+    provider: agent(async (r) => {
+      seen.push([r.model, r.messages.map((m) => m.text), r.tools.length]);
+      return { text: replies.shift() };
+    })().provider,
+  });
+  excerpts.setEnabled("me", true);
+  for (const prompt of [
+    "こんにちは。実装例はTypeScriptが好きです。",
+    "two",
+    "three",
+    "four",
+  ]) {
+    const ctx = {
+      userId: "me",
+      channelId: "a",
+      prompt,
+      source: mention(prompt, prompt),
+      signal: new AbortController().signal,
+    };
+    await excerpts.prepare(ctx).capture(() => true);
+  }
+  assert.deepEqual(seen[1], ["selector", ["two"], 0]);
+  assert.deepEqual(
+    excerpts.list("me").map((e) => e.text),
+    ["実装例はTypeScriptが好きです。"],
+  );
 });
