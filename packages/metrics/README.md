@@ -57,3 +57,7 @@ console.log(stats.totals("tool", { user: "42", tool: "web_search" }));
 - `history: true` で個別記録も保持します。履歴のみなら `groups: []` を併用します。history() は全件を読みます。履歴、期間、ユーザーなどの異なるキーは自動削除されません。
 - SQLite を使う場合は専用の `store: db.table("metrics")` を指定します。単一の書き手で使用し、1 イベント分を batch でまとめて更新します。
 - record は保存失敗を投げます。observe は失敗を onError に通知します。実行終了前のプロセス停止や保存失敗で統計は欠け得ます。予算の強制には Accounting を使ってください。
+
+## 現在の所属者で集計する
+
+`createMetrics({ groups: [{ by: ["user", "tool"] }] })` でカウンターを作り、ホストが認証した ID を `stats.observe({ user: userId })` に渡します。閲覧権限を確認してから `stats.totalsForUsers("tool", accounts.memberIds(["staff", "support"]), { tool: "weather" })` で対象者の合計を取得できます。ID の重複は除外されます。第 4 引数は期間（既定は all）です。記録時の集計軸・期間と一致しない組み合わせは 0 件になります。

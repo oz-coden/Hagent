@@ -228,6 +228,19 @@ function ledger(
       cost: sums.unknownCost ? undefined : sums.knownCost,
     };
   }
+  function totalsForUsers(ids: Iterable<string>, window: UserWindow = {}) {
+    const result = empty();
+    for (const id of new Set(ids)) {
+      const row = totals(userKey(id, window));
+      for (const metric of Object.keys(result) as (keyof Sums)[])
+        result[metric] = amount(result[metric] + row[metric]);
+    }
+    return {
+      ...result,
+      tokens: result.unknownTokens ? undefined : result.knownTokens,
+      cost: result.unknownCost ? undefined : result.knownCost,
+    };
+  }
   function begin(label: string, limits: readonly Limit[]) {
     const keys = new Set<string>();
     for (const limit of limits) {
@@ -353,6 +366,57 @@ function ledger(
       },
     };
   }
-  return { wrap, begin, finish, settle, records, totals };
+  return { wrap, begin, finish, settle, records, totals, totalsForUsers };
 }
 export * from "./budget.js";
+
+export interface UserWindow {
+  period?: string;
+  interfaceId?: string;
+}
+export interface UserBudget extends UserWindow {
+  userId: string;
+  host?: readonly Limit[];
+  allowance(id: string, key: string): number | "unlimited" | undefined;
+  keys?: Record<"calls" | "tokens" | "cost", string>;
+}
+
+function userKey(id: string, { period, interfaceId }: UserWindow) {
+  for (const part of [id, period, interfaceId]) {
+    if (part !== undefined && (typeof part !== "string" || !part.trim()))
+      throw Error("Invalid usage dimension");
+  }
+  if (!id) throw Error("Missing user ID");
+  return JSON.stringify([
+    "hagent:user",
+    id,
+    period ?? null,
+    interfaceId ?? null,
+  ]);
+}
+
+/** Resolve on each admission. Role membership never enters the counter key. */
+export function userLimits(options: UserBudget): Limit[] {
+  const {
+    userId,
+    period,
+    interfaceId,
+    keys = { calls: "calls", tokens: "tokens", cost: "cost" },
+  } = options;
+  const selected: Limit = { key: userKey(userId, options) };
+  for (const metric of ["calls", "tokens", "cost"] as const) {
+    if (!keys[metric]?.trim()) throw Error("Invalid allowance key");
+    const value = options.allowance(userId, keys[metric]);
+    if (value !== undefined && value !== "unlimited")
+      selected[metric] = amount(value);
+  }
+  const tracked = new Set([userKey(userId, {})]);
+  if (period) tracked.add(userKey(userId, { period }));
+  if (interfaceId) tracked.add(userKey(userId, { interfaceId }));
+  tracked.delete(selected.key);
+  return [
+    ...(options.host ?? []),
+    ...Array.from(tracked, (key) => ({ key })),
+    selected,
+  ];
+}

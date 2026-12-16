@@ -36,3 +36,24 @@ notes.delete(note.id);
 - 自動保存やプロンプトへの自動挿入はありません。保存してよい内容、検索結果を送る相手、情報の保持期間はホストで決めてください。削除しても過去の会話や Tool 結果のコピーは残り得ます。
 
 `memoryTools` の結果は指定した操作順に並びます。`invokeTool` で直接呼ぶと、search は MemoryEntry の配列、save と update は MemoryEntry、delete は真偽値を返します。
+
+## 所有者と参照の方向
+
+```js
+import { memory } from "@hagent/memory";
+import { scopes } from "@hagent/scope";
+
+const graph = scopes([{ id: "web" }, { id: "cli" }], [
+  { from: "web", to: "cli", resource: "memory", permissions: { read: true } },
+]);
+function personal(store, accounts, ownerId, scope, conversationId) {
+  return memory({
+    ownerId, scope, conversationId,
+    access: q => graph.allows(q, () => accounts.allowed(ownerId, "memory." + q.operation)),
+  }, store);
+}
+```
+
+ホストが所有者・所属・取得元を決めます。ownerId は未指定同士を含めて完全一致が必要です。既存の所有者なしの記憶は自動移管しません。access は同一 scope 判定を置き換え、同じ場所での操作にも適用します。allow は追加条件です。外部連携やチャンネル権限も操作ごとに確認してください。識別子は Tool 結果に含まれます。
+
+管理用の list は無効な項目も含め、setEnabled は閲覧と更新、move は移動元の閲覧・削除と移動先の作成を要求します。移動しても所有者と取得元は維持します。remove は無効な項目も削除できます。これらの操作は Tool に公開されず、無効な項目はすべての Tool から除外されます。

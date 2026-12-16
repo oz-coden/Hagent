@@ -120,6 +120,22 @@ export function createMetrics(options: MetricsOptions = {}) {
     totals(kind: string, dimensions: Dimensions = {}, period = "all") {
       return read(key(kind, dimensions, period));
     },
+    totalsForUsers(
+      kind: string,
+      ids: Iterable<string>,
+      dimensions: Dimensions = {},
+      period = "all",
+    ) {
+      const result = empty();
+      for (const user of new Set(ids)) {
+        const row = read(key(kind, { ...dimensions, user }, period));
+        for (const field of Object.keys(result) as (keyof Counts)[]) {
+          if (!Number.isSafeInteger((result[field] += row[field])))
+            throw RangeError("Invalid metric count");
+        }
+      }
+      return result;
+    },
     history() {
       return Array.from(store.values())
         .filter((row) => row.type === "event")

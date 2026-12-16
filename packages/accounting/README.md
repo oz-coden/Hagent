@@ -102,3 +102,28 @@ onEvent は確定値が閾値を超えるか到達すると threshold を各期�
 通常の accounting は明細を残します。保存量を抑える場合は専用の空のテーブルで `compactAccounting(db.table("compact-charges"))` を開始し、再起動後も同じ方式で開きます。TypeScript のテーブル型引数は CompactRow です。使用量と原価が両方確定した終了済み明細を、全体と各 key の累計に同一トランザクションで移します。移した明細は records() に含まれず再精算できません。価格を設定しない場合など未確定項目が残る明細は保持されます。個別タスクを key に指定するとその数だけ集計行が増えます。
 
 wrap のプランに onMeasure を指定すると、予算判定後のモデル要求をモデル名と結果だけで通知します。任意の統計用で、通知先の失敗は会計処理に影響しません。
+
+## 利用者ごとの枠と集計
+
+次は認証済みの利用者 ID、Identity のインスタンス、Provider を受け取るホスト関数です。日時は UTC で月を区切ります。
+
+```js
+import { accounting, userLimits } from "@hagent/accounting";
+
+const ledger = accounting(); // ホストで共有
+function forUser(provider, accounts, userId) {
+  return ledger.wrap(provider, () => ({
+    limits: userLimits({
+      userId, allowance: accounts.allowance,
+      period: new Date().toISOString().slice(0, 7),
+      host: [{ key: "host", calls: 10000 }],
+    }),
+  }));
+}
+```
+
+要求のたびに calls、tokens、cost の割当を取得します。別名は keys に 3 項目の対応を指定します。未設定と unlimited は個人の制限なし、0 は拒否です。ホスト上限は全員に適用します。原価を制限するときは price または事後精算が必要です。
+
+period を省くと累積、interfaceId を省くと全 Interface 共通の枠です。指定するとその組み合わせで制限し、累積と指定した各軸の小計も記録します。途中から加えた軸の過去分は復元できません。ロール名をキーに含めず、変更前の消費も引き継ぎます。
+
+閲覧権限を確認した後で `ledger.totalsForUsers(accounts.memberIds(["staff"]), { period: "2026-12" })` を呼ぶと、現在の所属者の対象月の合計を取得できます。重複 ID は一度だけ数え、未確定分は totals と同じ形式で返します。

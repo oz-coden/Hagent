@@ -26,3 +26,5 @@ console.log(accounts.allowed(id, "chat"), accounts.allowance(id, "requests"));
 - 操作者 ID はホストがセッションから解決します。管理操作には identity.users.create、identity.users.manage、identity.users.delete、identity.users.reset、identity.roles.manage を使用します。setRole に null を渡すと削除します。assign は追加ロール一覧を置き換えます。非管理者は利用枠付きのロールを変更できません。
 - 権限は高い順位から最初の明示設定を採用し、未設定は拒否します。Owner と identity.administrator もホスト制限や予算の対象です。実行直前に再判定してください。transfer は現 Owner のパスワードを要求します。追加認証が必要な管理操作はホストで確認してください。
 - linkVerified は外部サービスで本人確認済みの ID だけを登録します。unlink も本人確認後に呼びます。アカウント削除・停止に伴う他ストアの削除、実行取消、予約停止はホストで処理します。
+
+`accounts.memberIds(["staff", "support"])` はいずれかのロールに現在所属する利用者 ID を重複なく返します。everyone を指定すると全員です。過去の利用量を集計できるよう無効な利用者も含み、削除済みの利用者は含みません。呼び出し元で集計の閲覧権限を確認してください。
