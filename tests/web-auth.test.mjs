@@ -428,3 +428,18 @@ test("Web memory checks owner, scope, version and live permissions on every oper
   assert.equal(store.get(secret.id).text, "private");
   assert.equal(store.get(note.id).scope, "work");
 });
+
+test("Memory revisions advance even within a single clock tick", (t) => {
+  t.mock.method(Date, "now", () => 1000);
+  const store = new Map();
+  const view = memory({ scope: "home", access: () => true }, store);
+  const note = view.save("first");
+  const edited = view.update(note.id, "second");
+  view.setEnabled(note.id, false);
+  const disabled = store.get(note.id);
+  view.move(note.id, "work");
+  const moved = store.get(note.id);
+  assert.ok(note.updatedAt < edited.updatedAt);
+  assert.ok(edited.updatedAt < disabled.updatedAt);
+  assert.ok(disabled.updatedAt < moved.updatedAt);
+});

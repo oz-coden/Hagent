@@ -43,6 +43,11 @@ function required(value: unknown) {
   return value;
 }
 
+// Web editors use updatedAt for optimistic concurrency, even within one tick.
+function nextUpdate(entry: MemoryEntry) {
+  return Math.max(Date.now(), entry.updatedAt + 1);
+}
+
 export function memory(
   { scope, allow, ownerId, conversationId, access }: MemoryPolicy,
   store: MemoryStore = new Map<string, MemoryEntry>(),
@@ -131,14 +136,14 @@ export function memory(
       const entry = existing(id, "search", undefined, true);
       if (!permitted("update", entry, entry.text))
         throw Error("Memory unavailable");
-      store.set(id, { ...entry, enabled, updatedAt: Date.now() });
+      store.set(id, { ...entry, enabled, updatedAt: nextUpdate(entry) });
     },
     move(id: string, destination: string) {
       const entry = existing(id, "search", undefined, true);
       const next = {
         ...entry,
         scope: required(destination),
-        updatedAt: Date.now(),
+        updatedAt: nextUpdate(entry),
       };
       if (!permitted("delete", entry) || !permitted("save", next, next.text))
         throw Error("Memory unavailable");
@@ -160,10 +165,11 @@ export function memory(
         .map((e) => ({ ...e }));
     },
     update(id: string, text: string) {
+      const current = existing(id, "update", required(text));
       const entry = {
-        ...existing(id, "update", required(text)),
+        ...current,
         text,
-        updatedAt: Date.now(),
+        updatedAt: nextUpdate(current),
       };
       store.set(id, { ...entry });
       return entry;

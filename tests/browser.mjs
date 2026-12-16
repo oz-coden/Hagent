@@ -624,7 +624,14 @@ test(
     t.after(() => b.close());
     const p = await b.newPage();
     p.setDefaultTimeout(4500);
-    p.on("dialog", (d) => d.accept());
+    const discarded = [];
+    p.on("dialog", (d) => {
+      if (d.message().includes("保存していない")) {
+        discarded.push(d.message());
+        return d.dismiss();
+      }
+      return d.accept();
+    });
     await p.goto(host.url);
     await p.click("#memories");
     const panel = p.locator("#memory-panel");
@@ -634,6 +641,17 @@ test(
     await click("記憶を追加");
     const note = panel.getByLabel("記憶の本文");
     await note.fill("Second");
+    await panel.getByLabel("保存先").selectOption("work");
+    assert.equal(await panel.getByLabel("保存先").inputValue(), "home");
+    await click("検索・再読込");
+    await p.keyboard.press("Escape");
+    await click("閉じる");
+    await panel.getByLabel("新しい記憶").fill("Another");
+    await click("記憶を追加");
+    assert.equal(await note.inputValue(), "Second");
+    assert.equal(store.size, 1);
+    assert.equal(discarded.length, 5);
+    await panel.getByLabel("新しい記憶").fill("");
     await click("変更を保存");
     await click("無効化");
     await panel.getByText(/^無効 ·/).waitFor();

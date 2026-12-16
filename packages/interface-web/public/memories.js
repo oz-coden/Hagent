@@ -16,6 +16,15 @@ export function manageMemory(request, el) {
     query = field("input", "記憶を検索"),
     draft = field("textarea", "新しい記憶");
   let targets = [];
+  function canDiscard(saved, includeDraft = false) {
+    const dirty = Array.from(list.querySelectorAll("textarea")).some(
+      (input) => input !== saved && input.value !== input.defaultValue,
+    );
+    return (
+      (!dirty && !(includeDraft && draft.value)) ||
+      confirm("保存していない記憶の変更を破棄しますか？")
+    );
+  }
   async function run(action) {
     if (form.disabled) return;
     form.disabled = true;
@@ -54,9 +63,10 @@ export function manageMemory(request, el) {
     for (const item of items) {
       const row = el("section"),
         editor = field("textarea", "記憶の本文");
-      editor.value = item.text;
+      editor.defaultValue = item.text;
       editor.disabled = !item.enabled;
       async function change(action, values) {
+        if (!canDiscard(action === "edit" ? editor : undefined)) return;
         await send(action, {
           id: item.id,
           updatedAt: item.updatedAt,
@@ -112,18 +122,30 @@ export function manageMemory(request, el) {
     }
   }
   const close = el("button", "閉じる");
-  close.onclick = () => dialog.close();
+  close.onclick = () => {
+    if (canDiscard(undefined, true)) dialog.close();
+  };
+  dialog.oncancel = (event) => {
+    if (!canDiscard(undefined, true)) event.preventDefault();
+  };
   dialog.onclose = () => dialog.remove();
   dialog.append(close, el("h2", "記憶を管理"), notice, form);
   document.body.append(dialog);
   dialog.showModal();
+  let selected;
+  const reload = () => canDiscard() && load();
   scope.onchange = () =>
     run(async () => {
+      if (!canDiscard(undefined, true)) {
+        scope.value = selected;
+        return;
+      }
+      selected = scope.value;
       draft.value = query.value = "";
       await load();
     });
   query.onkeydown = (e) => {
-    if (e.key === "Enter" && !e.isComposing) run(load);
+    if (e.key === "Enter" && !e.isComposing) run(reload);
   };
   run(async () => {
     targets = (await send("targets")).targets;
@@ -132,17 +154,19 @@ export function manageMemory(request, el) {
       return;
     }
     options(scope, targets);
+    selected = scope.value;
     form.append(
       el("strong", "保存先"),
       scope,
       draft,
       button("記憶を追加", async () => {
+        if (!canDiscard()) return;
         await send("save", { text: draft.value });
         draft.value = query.value = "";
         await load();
       }),
       query,
-      button("検索・再読込", load),
+      button("検索・再読込", reload),
       list,
     );
     await load();
