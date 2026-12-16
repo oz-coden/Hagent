@@ -181,3 +181,7 @@ Ubuntu で `npm run check` を実行すると、型検査とビルド、合成�
 ## サービスの切り替えと一時保存
 
 [Fallback](packages/fallback) と [Cache](packages/cache) はそれぞれ単独で導入できます。[組み合わせ例](examples/lookup.mjs) は模擬検索に利用枠を設定し、キャッシュの強制更新時に別サービスへ切り替えます。ビルド後に `node examples/lookup.mjs` で実行できます。
+
+## 外部情報の取得
+
+[Web Search](packages/tool-web-search) は Tavily・Brave・Exa を共通の検索 Tool に接続します。[Web Fetch](packages/tool-web-fetch) で静的ページを抽出し、[Weather](packages/tool-weather) で天気を取得できます。[検索とページ取得の構成例](examples/web-tools.mjs) はサービスごとの要求回数、429 応答時の切り替え、権限範囲ごとのキャッシュを組み合わせます。利用者が指定した URL と検索結果の URL だけを許可し、転送先にも同じ制限を適用します。会話ごとにインスタンスを破棄し、利用枠はホストで共有してください。

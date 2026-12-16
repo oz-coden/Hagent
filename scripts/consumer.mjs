@@ -43,6 +43,9 @@ try {
   const archive = (name) =>
     join(root, packs.find((p) => p.name === "@hargeness/" + name).filename);
   for (const name of [
+    "tool-web-search",
+    "tool-weather",
+    "tool-web-fetch",
     "cache",
     "fallback",
     "scheduler",
@@ -80,7 +83,7 @@ try {
       stdio: "inherit",
     });
   }
-  console.log("Verified ten isolated extension installs");
+  console.log("Verified thirteen isolated extension installs");
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ private: true, type: "module" }),

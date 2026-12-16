@@ -51,6 +51,15 @@
     },
     {
       "path": "packages/cache"
+    },
+    {
+      "path": "packages/tool-web-search"
+    },
+    {
+      "path": "packages/tool-web-fetch"
+    },
+    {
+      "path": "packages/tool-weather"
     }
   ]
 }

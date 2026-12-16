@@ -110,3 +110,26 @@ export async function cachedLookup(db: ReturnType<typeof sqlite>) {
   );
   return length.toFixed();
 }
+import {
+  webSearch,
+  tavily,
+  exa,
+  brave,
+  type SearchInput,
+  type SearchResult,
+} from "@hargeness/tool-web-search";
+import { weather, weatherApi } from "@hargeness/tool-weather";
+import { webFetch } from "@hargeness/tool-web-fetch";
+export function publicTools(key: string) {
+  const options = { apiKey: key };
+  const search = createFallback<SearchInput, SearchResult>([
+    tavily(options),
+    exa(options),
+    brave(options),
+  ]);
+  return [
+    webSearch(search),
+    weather(weatherApi(options)),
+    webFetch({ allow: () => false }),
+  ];
+}

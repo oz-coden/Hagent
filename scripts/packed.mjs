@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hargeness/" + name);
 switch (name) {
+  case "tool-web-search":
+    assert.equal(api.webSearch(api.exa({ apiKey: "test" })).name, "web_search");
+    break;
+  case "tool-weather":
+    assert.equal(
+      api.weather(api.weatherApi({ apiKey: "test" })).name,
+      "get_weather",
+    );
+    break;
+  case "tool-web-fetch":
+    assert.equal(api.webFetch({ allow: () => false }).name, "get_web_page");
+    break;
   case "cache": {
     const cache = api.createCache({ ttlMs: 5000 });
     const request = { scope: "local", key: "test" };
