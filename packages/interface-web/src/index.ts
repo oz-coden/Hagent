@@ -60,6 +60,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
     ["/", page("index.html", "text/html")],
     ["/memories.js", page("memories.js", "text/javascript")],
     ["/workspace.js", page("workspace.js", "text/javascript")],
+    ["/commands.js", page("commands.js", "text/javascript")],
     ["/app.js", page("app.js", "text/javascript")],
     ["/app.css", page("app.css", "text/css")],
   ]);
@@ -220,6 +221,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
           "/memory",
           "/discord",
           "/history",
+          "/command",
         ].includes(path)
       )
         return end(404);
@@ -307,6 +309,18 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         !host.owns(conversationId, userId)
       )
         return end(404);
+      if (path === "/command") {
+        try {
+          const result = await host.command(userId, body);
+          if (accounts && accounts.resolve(credential)?.id !== userId)
+            return end(401);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(result));
+          return;
+        } catch {
+          return end(409);
+        }
+      }
       if (path === "/history") {
         const result = host.history(
           userId,

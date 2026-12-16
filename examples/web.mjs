@@ -10,13 +10,42 @@ const cwd = await mkdtemp(join(tmpdir(), "hagent-web-"));
 const terminal = shell({ cwd, env: { PATH: process.env.PATH } });
 const host = await serveWeb({
   onError: console.error,
-  agent({ publish, taskId }) {
+  context: () => ({
+    model: "local-demo",
+    revision: "demo",
+    budget: 4096,
+    overhead: 280,
+    draftBytesPerToken: 3,
+    count: (messages) =>
+      Math.ceil(Buffer.byteLength(JSON.stringify(messages)) / 3),
+    search: { limit: 5, characters: 500 },
+    compact: {
+      label: "オフラインデモ · 各発言の冒頭を抜粋（無料）",
+      keep: 1,
+      auto: { enabled: true, start: 0.8, target: 0.4 },
+      async summarize(messages) {
+        return messages
+          .filter((m) => m.role !== "tool")
+          .map((m) => m.text.slice(0, 40))
+          .join("\n");
+      },
+    },
+  }),
+  schedules: {
+    allowed: () => ({ notify: "ホストの端末に表示 · 無料" }),
+    execute: ({ text }) => console.log("予約通知", JSON.stringify(text)),
+  },
+  agent({ publish, taskId, temporary }) {
     return {
       model: "local-demo",
       tools: [terminal],
       provider: {
         capabilities: { streaming: true, tools: true },
         async generate({ messages, onText, signal }) {
+          if (temporary)
+            return {
+              text: "一時チャットのデモです。ファイル操作は行いません。",
+            };
           const previous = messages.at(-1);
           const file = taskId + ".mjs";
           if (previous.role === "user") {

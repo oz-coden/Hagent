@@ -711,3 +711,170 @@ test(
     assert.equal(store.size, 0);
   },
 );
+
+test("Slash commands, estimates and a side question during the first answer", async (t) => {
+  const gate = Promise.withResolvers(),
+    seen = [],
+    errors = [];
+  const host = await serveWeb({
+    context: () => ({
+      model: "offline",
+      revision: "1",
+      budget: 100,
+      draftBytesPerToken: 1,
+      overhead: 10,
+      count: (ms) => ms.reduce((n, m) => n + m.text.length, 0),
+    }),
+    commands: {
+      hello: {
+        description: "Hello",
+        allowed: () => true,
+        run: ({ args }) => "Hello " + args,
+      },
+    },
+    agent: ({ temporary }) => ({
+      model: "offline",
+      provider: {
+        capabilities: { tools: false, streaming: true },
+        async generate({ messages, onText }) {
+          seen.push(messages.at(-1).text);
+          if (!temporary && seen.length === 1) {
+            onText("unfinished");
+            await gate.promise;
+          }
+          return { text: temporary ? "side result" : "main result" };
+        },
+      },
+    }),
+  });
+  const browser = await chromium.launch(
+    process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : { channel: "chrome" },
+  );
+  t.after(async () => {
+    gate.resolve();
+    await browser.close();
+    await host.close();
+  });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", (e) => errors.push(e));
+  await page.goto(host.url);
+  await page.getByText("接続済み").waitFor();
+  const field = page.getByLabel("指示", { exact: true });
+  const send = async (text) => {
+    await field.fill(text);
+    await page.locator("#send").click();
+  };
+  await field.fill("abcd");
+  await page.getByText("14%", { exact: true }).waitFor();
+  await send("main request");
+  await page.getByText("unfinished").waitFor();
+  await field.fill("/bt");
+  await field.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  assert.equal(await field.inputValue(), "/bt");
+  await field.press("Enter");
+  assert.equal(await field.inputValue(), "/btw ");
+  await send("/btw why");
+  await page.locator("#side-panel").getByText("side result").waitFor();
+  assert.match(seen[1], /main request/);
+  assert.doesNotMatch(seen[1], /unfinished/);
+  await page.locator("#side-panel").getByText("閉じる").click();
+  await send("/hello world");
+  await page.getByText("Hello world").waitFor();
+  await page.locator("#command-panel button").first().click();
+  assert.equal(seen.length, 2);
+  gate.resolve();
+  await page.locator("#timeline").getByText("main result").waitFor();
+  await field.fill("/tmp/example");
+  await page.getByText("本文として送信").click();
+  await page.locator("#timeline").getByText("/tmp/example").waitFor();
+  assert.equal(seen.at(-1), "/tmp/example");
+  assert.deepEqual(errors, []);
+});
+
+test("Mobile context, compaction and confirmed schedules", async (t) => {
+  const store = new Map(),
+    scheduled = new Map(),
+    errors = [];
+  const host = await serveWeb({
+    store,
+    context: () => ({
+      model: "test",
+      revision: "demo",
+      overhead: 5,
+      budget: 512,
+      count: (ms) => ms.reduce((n, m) => n + m.text.length, 0),
+      compact: {
+        label: "offline",
+        keep: 0,
+        auto: { enabled: false, start: 0.8, target: 0.4 },
+        async summarize() {
+          return "short";
+        },
+      },
+    }),
+    schedules: {
+      store: scheduled,
+      allowed: () => ({ notify: "local" }),
+      parse: async (_, text) => ({ text, at: Date.now() + 3600000 }),
+      execute() {},
+    },
+    agent: () => ({
+      model: "test",
+      provider: {
+        capabilities: { streaming: false, tools: false },
+        async generate() {
+          return { text: "completed answer" };
+        },
+      },
+    }),
+  });
+  const browser = await chromium.launch(
+    process.env.CHROME_PATH
+      ? { executablePath: process.env.CHROME_PATH }
+      : { channel: "chrome" },
+  );
+  t.after(async () => {
+    await browser.close();
+    await host.close();
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", (e) => errors.push(e));
+  await page.goto(host.url);
+  await page.getByText("接続済み").waitFor();
+  const field = page.getByLabel("指示", { exact: true });
+  const send = async (text) => {
+    await field.fill(text);
+    await page.locator("#send").click();
+  };
+  const original = "long ".repeat(30) + "original";
+  await send(original);
+  await page.getByText("completed answer").waitFor();
+  await page.locator("#context-window[data-compact=yes]").waitFor();
+  await send("/compact");
+  const panel = page.locator("#command-panel");
+  await panel.locator("select").selectOption("true");
+  await panel.getByText("今すぐ圧縮").click();
+  await panel.getByText(/→/).waitFor();
+  const chat = [...store.values()][0];
+  assert.equal(chat.autoCompact, true);
+  assert.equal(chat.summary.text, "short");
+  assert.equal(chat.history[0].text, original);
+  await panel.getByText("閉じる").click();
+  await send("/schedule ping");
+  await panel.getByText("確認へ").waitFor();
+  assert.equal(scheduled.size, 0);
+  page.once("dialog", (d) => d.accept());
+  await panel.getByText("確認へ").click();
+  await panel.getByText("一時停止").waitFor();
+  assert.equal(scheduled.size, 1);
+  assert.equal(store.size, 1);
+  assert.equal(
+    await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+    true,
+  );
+  assert.deepEqual(errors, []);
+});

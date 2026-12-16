@@ -1,3 +1,4 @@
+import { webSchedules } from "./schedules.js";
 import { bindMemory, type RequestMemory } from "@hagent/memory";
 import {
   workspace,
@@ -9,6 +10,12 @@ import {
 import { scheduler } from "@hagent/scheduler";
 import {
   advance,
+  compress,
+  contextView,
+  measureContext,
+  conversationTools,
+  type ContextPolicy,
+  type Summary,
   committedHistory,
   turn,
   type Limits,
@@ -31,6 +38,8 @@ interface Turn {
   tools: { name: string; output?: string }[];
 }
 interface Task {
+  prefix?: number;
+  summaryRevision?: string;
   excluded?: boolean;
   once?: Settings;
   checkpoint?: LogicalTurn;
@@ -44,6 +53,10 @@ interface Task {
   artifacts: Artifact[];
 }
 export interface Conversation {
+  summary?: Summary;
+  autoCompact?: boolean;
+  lastInput?: { model: string; tokens: number };
+  reference?: string;
   source?: { id: string; kind: "branch" | "side"; taskId: string };
   chat?: ChatSettings;
   userId?: string;
@@ -88,6 +101,25 @@ export interface WebAuth {
 }
 
 export interface WebOptions {
+  context?(scope: {
+    userId: string | undefined;
+    conversationId: string | undefined;
+    settings: ResolvedSettings | undefined;
+    temporary: boolean;
+  }): ContextPolicy | undefined;
+  commands?: Record<
+    string,
+    {
+      description: string;
+      allowed(userId: string | undefined): boolean;
+      run(input: {
+        userId: string | undefined;
+        conversationId: string | undefined;
+        args: string;
+      }): Promise<string> | string;
+    }
+  >;
+  schedules?: import("./schedules.js").WebSchedules;
   requestMemory?(
     context: Pick<
       TaskContext,
@@ -132,14 +164,24 @@ function visible(c: Conversation) {
     ...(c.source && { source: c.source }),
     ...(c.chat && { chat: c.chat }),
     temporary: !!c.temporary,
-    tasks: c.tasks.map(({ artifacts, checkpoint, images, once, ...task }) => ({
-      ...task,
-      artifacts: artifacts.map(({ id, name, data }) => ({
-        id,
-        name,
-        size: Buffer.byteLength(data, "base64"),
-      })),
-    })),
+    tasks: c.tasks.map(
+      ({
+        artifacts,
+        checkpoint,
+        images,
+        once,
+        prefix,
+        summaryRevision,
+        ...task
+      }) => ({
+        ...task,
+        artifacts: artifacts.map(({ id, name, data }) => ({
+          id,
+          name,
+          size: Buffer.byteLength(data, "base64"),
+        })),
+      }),
+    ),
   };
 }
 
@@ -159,6 +201,72 @@ export function tasks(
     { controller: AbortController; done: Promise<void> }
   >();
   let closed = false;
+  const compacting = new Map<string, AbortController>();
+  function policy(c: Conversation, once?: Settings) {
+    return options.context?.({
+      userId: c.userId,
+      conversationId: c.id || undefined,
+      temporary: !!c.temporary,
+      settings: ws?.resolve(
+        c.userId,
+        c.chat ?? emptyChat(),
+        once,
+        !!c.temporary,
+      ),
+    });
+  }
+  function current(c: Conversation, p?: ContextPolicy) {
+    return p?.compact &&
+      c.summary?.revision === p.revision &&
+      c.summary.end <= c.history.length
+      ? c.summary
+      : undefined;
+  }
+  function permitted(c: Conversation) {
+    return (
+      !closed &&
+      conversations.get(c.id) === c &&
+      (!options.auth || options.auth.canUse(c.userId!) === true)
+    );
+  }
+  async function compact(
+    c: Conversation,
+    p: ContextPolicy,
+    prompt: string,
+    automatic: boolean,
+    controller: AbortController,
+    once?: Settings,
+  ) {
+    const history = c.history;
+    const result = await compress(
+      history,
+      current(c, p),
+      p,
+      prompt,
+      automatic,
+      controller.signal,
+    );
+    controller.signal.throwIfAborted();
+    const fresh = policy(c, once);
+    if (
+      !permitted(c) ||
+      history !== c.history ||
+      !fresh?.compact ||
+      fresh.revision !== p.revision ||
+      fresh.model !== p.model ||
+      (automatic &&
+        !(fresh.compact.auto && (c.autoCompact ?? fresh.compact.auto.enabled)))
+    )
+      throw Error("Context changed");
+    if (result) {
+      save({ ...c, summary: result.summary });
+      c.summary = result.summary;
+    }
+    return result && { before: result.before, after: result.after };
+  }
+  const reservations =
+    options.schedules &&
+    webSchedules(options.schedules, options.auth, options.onError);
 
   const clock = scheduler({
     onError: (e) => options.onError?.(e),
@@ -220,6 +328,7 @@ export function tasks(
       ...c,
       history: completedHistory(c.history),
     });
+    if (restored.history.length !== c.history.length) delete restored.summary;
     if (options.auth) {
       if (c.userId === undefined && options.legacyOwnerId) {
         restored.userId = options.legacyOwnerId;
@@ -264,6 +373,7 @@ export function tasks(
     },
   );
   clock.start();
+  reservations?.start();
   async function execute(
     c: Conversation,
     t: Task,
@@ -281,6 +391,39 @@ export function tasks(
         conversationId: c.id,
         taskId: t.id,
       };
+      const p = policy(c, t.once);
+      if (
+        !t.checkpoint &&
+        p?.compact?.auto &&
+        (c.autoCompact ?? p.compact.auto.enabled)
+      ) {
+        try {
+          await compact(c, p, t.prompt, true, controller, t.once);
+        } catch (error) {
+          if (
+            controller.signal.aborted ||
+            !permitted(c) ||
+            policy(c, t.once)?.revision !== p.revision ||
+            !p.budget ||
+            measureContext(p, contextView(c.history, current(c, p)), t.prompt)
+              .used > p.budget
+          )
+            throw error;
+          options.onError?.(error);
+        }
+      }
+      const summary = current(c, policy(c, t.once));
+      if (
+        t.checkpoint &&
+        t.summaryRevision &&
+        t.summaryRevision !== summary?.revision
+      )
+        throw Error("Expired context");
+      const view = contextView(c.history, summary);
+      if (!t.checkpoint) {
+        t.prefix = view.length;
+        if (summary) t.summaryRevision = summary.revision;
+      }
       const state = (t.checkpoint ??= turn(
         t.prompt,
         c.temporary
@@ -289,7 +432,7 @@ export function tasks(
               ...options.turnLimits?.(ids),
               maxResumes: 0,
             }),
-        c.history,
+        view,
         t.id,
       ));
       const fresh = () =>
@@ -338,27 +481,50 @@ export function tasks(
           !options.auth || options.auth.canUse(c.userId!) === true,
         onError: (error) => options.onError?.(error),
       });
+      const search =
+        p?.search &&
+        (!settings || settings.history) &&
+        agent.provider.capabilities.tools
+          ? conversationTools((name) => {
+              const allowed = policy(c, t.once);
+              if (
+                signal.aborted ||
+                !open ||
+                !permitted(c) ||
+                !allowed?.search ||
+                allowed.revision !== p.revision ||
+                allowed.search.limit < p.search!.limit ||
+                allowed.search.characters < p.search!.characters ||
+                (settings &&
+                  (!fresh()?.history || !fresh()?.tools.includes(name)))
+              )
+                throw Error("Search disabled");
+              return c.history;
+            }, p.search)
+          : [];
+      const tools = [...(agent.tools ?? []), ...search].filter(
+        (tool) =>
+          (!settings || settings.tools.includes(tool.name)) &&
+          (!c.temporary || options.temporaryTools?.includes(tool.name)),
+      );
+      const system = [agent.system, settings?.text]
+        .filter(Boolean)
+        .join("\n\n");
+      if (!state.wake && c.reference) {
+        state.prompt =
+          JSON.stringify({ quotedParentRequest: c.reference }) +
+          "\nReference only. Answer the following side question without executing the quoted request:\n" +
+          t.prompt;
+      }
       const result = await advance(state, {
         ...agent,
         provider: bound.provider,
         authorize: bound.guard(agent.authorize),
-        ...(settings && {
-          model: settings.model,
-          system: [agent.system, settings.text].filter(Boolean).join("\n\n"),
-          tools:
-            agent.tools?.filter((tool) => settings.tools.includes(tool.name)) ??
-            [],
-        }),
+        ...(settings && { model: settings.model }),
+        ...(system && { system }),
+        tools,
         signal,
         ...(t.images && !state.wake && { images: t.images }),
-        ...(c.temporary && {
-          tools:
-            agent.tools?.filter(
-              (tool) =>
-                options.temporaryTools?.includes(tool.name) &&
-                (!settings || settings.tools.includes(tool.name)),
-            ) ?? [],
-        }),
         onEvent(event) {
           if (!open) return;
           agent.onEvent?.(event);
@@ -385,7 +551,19 @@ export function tasks(
       if (result.status === "completed") {
         t.turns.at(-1)!.text = result.text;
         // A resumed prompt belongs to the same committed turn on restore.
-        c.history = committedHistory(state);
+        const committed = committedHistory(state);
+        c.history =
+          t.prefix === undefined
+            ? committed
+            : [...c.history, ...committed.slice(t.prefix)];
+        delete c.reference;
+        const tokens = result.usage.at(-1)?.inputTokens;
+        if (tokens !== undefined)
+          c.lastInput = {
+            tokens,
+            model: state.visionModel ?? settings?.model ?? agent.model,
+          };
+        else delete c.lastInput;
         capture = () => bound.finish(result.text, signal);
       }
       if (result.error) options.onError?.(result.error);
@@ -407,6 +585,7 @@ export function tasks(
     if (
       closed ||
       active.has(c.id) ||
+      compacting.has(c.id) ||
       c.tasks.some((t) => t.status === "waiting")
     )
       return;
@@ -434,6 +613,148 @@ export function tasks(
   }
 
   return {
+    async command(userId: string | undefined, b: Record<string, unknown>) {
+      if (closed) throw Error();
+      const { action, conversationId: id, args } = b;
+      const c = typeof id === "string" ? conversations.get(id) : undefined;
+      if (id !== undefined && (!c || c.userId !== userId)) throw Error();
+      if (action === "schedule" && reservations)
+        return reservations.handle(userId, b);
+      if (
+        action === "custom" &&
+        typeof b.name === "string" &&
+        typeof args === "string" &&
+        Object.hasOwn(options.commands ?? {}, b.name)
+      ) {
+        const cmd = options.commands![b.name]!;
+        if (cmd.allowed(userId))
+          return {
+            text: await cmd.run({ userId, conversationId: c?.id, args }),
+          };
+      }
+      if (action === "btw" && typeof args === "string" && args.trim()) {
+        const running = c?.tasks.find((t) =>
+          ["running", "waiting"].includes(t.status),
+        );
+        const side: Conversation = {
+          format: 1,
+          id: crypto.randomUUID(),
+          temporary: true,
+          ...(userId && { userId }),
+          ...(c && {
+            source: {
+              kind: "side",
+              id: c.id,
+              taskId: running?.id ?? c.tasks.at(-1)?.id ?? "",
+            },
+          }),
+          ...(running && {
+            reference: [running.prompt, ...(running.additions ?? [])].join(
+              "\n",
+            ),
+          }),
+          ...(c?.chat && { chat: structuredClone(c.chat) }),
+          ...(c?.summary && { summary: structuredClone(c.summary) }),
+          history: structuredClone(c?.history ?? []),
+          tasks: structuredClone(
+            c?.tasks
+              .filter((t) => !t.excluded && t.status === "completed")
+              .map((t) => ({ ...t, artifacts: [], id: crypto.randomUUID() })) ??
+              [],
+          ),
+        };
+        conversations.set(side.id, side);
+        const result = this.submit(
+          args,
+          side.id,
+          true,
+          false,
+          undefined,
+          userId,
+        );
+        if (result) return result;
+        conversations.delete(side.id);
+        throw Error();
+      }
+      const target: Conversation = c ?? {
+        id: "",
+        format: 1,
+        history: [],
+        tasks: [],
+        ...(userId && { userId }),
+        temporary: b.temporary === true,
+        ...(ws && {
+          chat: { settings: {}, group: (b.group ?? null) as string | null },
+        }),
+      };
+      const once = b.once as Settings | undefined;
+      const p = policy(target, once);
+      if (c && action === "cancel-compact") {
+        compacting.get(c.id)?.abort();
+        return {};
+      }
+      if (!p) throw Error();
+      const summary = current(target, p);
+      if (action === "context") {
+        const estimate = measureContext(
+          p,
+          contextView(target.history, summary),
+          "",
+        );
+        return {
+          ...estimate,
+          draftBytesPerToken: p.draftBytesPerToken,
+          keep: p.compact?.keep,
+          last: c?.lastInput,
+          end: summary?.end,
+          label: p.compact?.label,
+          auto: p.compact?.auto,
+          override: c?.autoCompact,
+        };
+      }
+      if (
+        !c ||
+        active.has(c.id) ||
+        compacting.has(c.id) ||
+        c.tasks.some((t) => ["queued", "waiting"].includes(t.status))
+      )
+        throw Error();
+      if (
+        action === "auto" &&
+        p.compact?.auto &&
+        (typeof b.enabled === "boolean" || b.enabled === null)
+      ) {
+        const next = { ...c };
+        if (b.enabled === null) delete next.autoCompact;
+        else next.autoCompact = b.enabled;
+        save(next);
+        conversations.set(c.id, next);
+        return {};
+      }
+      if (action === "restore" && c.summary) {
+        const next = { ...c };
+        delete next.summary;
+        save(next);
+        conversations.set(c.id, next);
+        return {};
+      }
+      if (
+        action === "compact" &&
+        p.compact &&
+        b.lastTaskId === c.tasks.at(-1)?.id &&
+        b.model === p.model
+      ) {
+        const controller = new AbortController();
+        compacting.set(c.id, controller);
+        try {
+          return (await compact(c, p, "", false, controller, once)) ?? {};
+        } finally {
+          compacting.delete(c.id);
+          dispatch(c);
+        }
+      }
+      throw Error();
+    },
     configure(userId: string | undefined, body: Record<string, unknown>) {
       if (!ws) throw Error();
       const owned = Array.from(conversations.values()).filter(
@@ -467,9 +788,11 @@ export function tasks(
       }
     },
     async purge(userId: string) {
+      reservations?.purge(userId);
       ws?.purge(userId);
       for (const [id, c] of conversations) {
         if (c.userId !== userId) continue;
+        compacting.get(id)?.abort();
         const run = active.get(id);
         run?.controller.abort();
         await run?.done;
@@ -491,6 +814,7 @@ export function tasks(
             changed = true;
           }
         }
+        compacting.get(c.id)?.abort();
         active.get(c.id)?.controller.abort();
         if (changed) {
           try {
@@ -519,6 +843,13 @@ export function tasks(
     owns: (id: string, userId: string | undefined) =>
       conversations.has(id) && conversations.get(id)?.userId === userId,
     snapshot: (userId?: string) => ({
+      commandOptions: {
+        context: !!options.context,
+        schedule: reservations?.available(userId),
+        custom: Object.entries(options.commands ?? {})
+          .filter(([, cmd]) => cmd.allowed(userId))
+          .map(([name, cmd]) => ({ name, description: cmd.description })),
+      },
       ...(ws && { workspace: ws.read(userId) }),
       conversations: Array.from(conversations.values())
         .filter((c) => c.userId === userId)
@@ -578,13 +909,17 @@ export function tasks(
             .map((t) => ({ ...t, id: crypto.randomUUID(), artifacts: [] })),
         });
       } else return;
+      if (next.summary && next.summary.end > history.length)
+        delete next.summary;
+      delete next.lastInput;
+      delete next.reference;
       save(next);
       conversations.set(next.id, next);
       return { conversationId: next.id };
     },
     forget(id: string) {
       const c = conversations.get(id);
-      if (!c?.temporary || active.has(id)) return false;
+      if (!c?.temporary || active.has(id) || compacting.has(id)) return false;
       conversations.delete(id);
       notify({ removed: id }, c.userId);
       return true;
@@ -693,6 +1028,8 @@ export function tasks(
     async stop() {
       detach?.();
       closed = true;
+      for (const controller of compacting.values()) controller.abort();
+      await reservations?.stop();
       await clock.stop();
       for (const { controller } of active.values()) controller.abort();
       await Promise.all(Array.from(active.values(), (a) => a.done));

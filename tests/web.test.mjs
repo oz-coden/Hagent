@@ -696,3 +696,211 @@ test("temporary web requests respect the host turn budget", async (t) => {
   assert.equal(chats.find((c) => c.id === id).tasks[0].status, "limited");
   assert.equal(calls, 0);
 });
+
+test("Manual and automatic compact preserve searchable originals and respect rewind", async (t) => {
+  const store = new Map(),
+    seen = [];
+  let summaries = 0;
+  const host = await serveWeb({
+    store,
+    context: () => ({
+      revision: "v1",
+      model: "test",
+      overhead: 10,
+      budget: 200,
+      count: (ms) => ms.reduce((n, m) => n + m.text.length, 0),
+      search: { limit: 3, characters: 20 },
+      compact: {
+        label: "offline",
+        keep: 0,
+        auto: { enabled: true, start: 0.7, target: 0.4 },
+        async summarize() {
+          summaries++;
+          return "recap";
+        },
+      },
+    }),
+    agent: () => ({
+      model: "test",
+      provider: {
+        capabilities,
+        async generate({ messages, onUsage }) {
+          seen.push(messages);
+          onUsage({ inputTokens: 56 });
+          if (messages.at(-1).text === "find")
+            return {
+              text: "",
+              calls: [
+                {
+                  id: "s",
+                  name: "search_conversation",
+                  args: { query: "needle" },
+                },
+              ],
+            };
+          return { text: "ok" };
+        },
+      },
+    }),
+  });
+  t.after(() => host.close());
+  const { submit, waitFor, request } = client(host);
+  const { conversationId } = await submit("needle" + "x".repeat(160));
+  await waitFor(done);
+  const command = (action, data = {}) =>
+    request("/command", { conversationId, action, ...data });
+  const first = store.get(conversationId).tasks[0].id;
+  assert.equal((await command("auto", { enabled: false })).status, 200);
+  const second = await submit("second", conversationId);
+  await waitFor(done);
+  assert.equal(summaries, 0);
+  assert.equal(
+    (await command("compact", { lastTaskId: second.taskId, model: "test" }))
+      .status,
+    200,
+  );
+  assert.equal(summaries, 1);
+  await submit("find", conversationId);
+  await waitFor(done);
+  assert.equal(seen.at(-2)[1].text, "recap");
+  assert.match(seen.at(-1).at(-1).text, /needle/);
+  assert.match(store.get(conversationId).history[0].text, /needle/);
+  assert.equal((await (await command("context")).json()).last.tokens, 56);
+  assert.equal((await command("restore")).status, 200);
+  assert.equal((await command("auto", { enabled: null })).status, 200);
+  const last = await submit("go", conversationId);
+  await waitFor(done);
+  assert.equal(summaries, 2);
+  assert.equal(
+    (
+      await request("/history", {
+        conversationId,
+        taskId: first,
+        lastTaskId: last.taskId,
+        action: "rewind",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(store.get(conversationId).summary, undefined);
+  assert.equal(store.get(conversationId).history.length, 2);
+});
+
+test("Reservations are scoped to their owner, deduplicate retries and check permission again at execution", async (t) => {
+  const store = new Map(),
+    calls = [];
+  let allow = true;
+  const host = await serveWeb({
+    schedules: {
+      store,
+      allowed: () => (allow ? { notify: "test" } : {}),
+      execute: (r) => calls.push(r.text),
+    },
+    agent() {
+      throw Error();
+    },
+  });
+  t.after(() => host.close());
+  const { request } = client(host);
+  const command = (op, data = {}) =>
+    request("/command", { action: "schedule", op, ...data });
+  const spec = {
+    text: "ping",
+    key: "retry",
+    kind: "notify",
+    at: Date.now() + 500,
+  };
+  assert.equal((await command("preview", spec)).status, 200);
+  assert.equal(store.size, 0);
+  assert.equal((await command("save", { ...spec, kind: "agent" })).status, 409);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await command("save", spec)).status, 200);
+  assert.equal(store.size, 1);
+  const [id] = store.keys();
+  assert.equal((await command("pause", { id })).status, 200);
+  assert.equal((await command("resume", { id })).status, 200);
+  allow = false;
+  await new Promise((resolve) => setTimeout(resolve, 650));
+  assert.deepEqual(calls, []);
+  assert.equal(store.get(id).history.at(-1).status, "failed");
+  allow = true;
+  assert.equal((await command("delete", { id })).status, 200);
+  assert.equal(store.size, 0);
+});
+
+test("Discard a racing manual summary on rewind and release the queue after cancellation", async (t) => {
+  const store = new Map();
+  let gate = Promise.withResolvers(),
+    started = Promise.withResolvers();
+  const host = await serveWeb({
+    store,
+    context: () => ({
+      model: "test",
+      revision: "1",
+      overhead: 0,
+      count: (ms) => ms.reduce((n, m) => n + m.text.length, 0),
+      compact: {
+        label: "test",
+        keep: 0,
+        async summarize(_, signal) {
+          started.resolve();
+          signal.addEventListener("abort", () => gate.reject(signal.reason), {
+            once: true,
+          });
+          return gate.promise;
+        },
+      },
+    }),
+    agent: () => ({
+      model: "test",
+      provider: {
+        capabilities,
+        async generate() {
+          return { text: "ok" };
+        },
+      },
+    }),
+  });
+  t.after(() => host.close());
+  const { submit, waitFor, request } = client(host);
+  const { conversationId, taskId } = await submit("x".repeat(128));
+  await waitFor(done);
+  const compact = (lastTaskId) =>
+    request("/command", {
+      action: "compact",
+      conversationId,
+      lastTaskId,
+      model: "test",
+    });
+  const first = compact(taskId);
+  await started.promise;
+  assert.equal(
+    (
+      await request("/history", {
+        conversationId,
+        lastTaskId: taskId,
+        action: "clear",
+      })
+    ).status,
+    200,
+  );
+  gate.resolve("summary");
+  assert.equal((await first).status, 409);
+  assert.equal(store.get(conversationId).summary, undefined);
+  gate = Promise.withResolvers();
+  started = Promise.withResolvers();
+  const second = await submit("y".repeat(128), conversationId);
+  await waitFor(done);
+  const pending = compact(second.taskId);
+  await started.promise;
+  await submit("queued", conversationId);
+  assert.equal(
+    (await request("/command", { conversationId, action: "cancel-compact" }))
+      .status,
+    200,
+  );
+  assert.equal((await pending).status, 409);
+  await waitFor(done);
+  assert.equal(store.get(conversationId).summary, undefined);
+  assert.equal(store.get(conversationId).history.at(-2).text, "queued");
+});
