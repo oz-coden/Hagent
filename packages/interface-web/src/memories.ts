@@ -20,6 +20,7 @@ export function memories(
   config: MemoryAccess,
   ownerId: string,
   body: Record<string, unknown>,
+  conversationId?: string,
 ) {
   const targets = config
     .targets(ownerId)
@@ -33,6 +34,7 @@ export function memories(
   const view = memory(
     {
       ownerId,
+      ...(conversationId && { conversationId }),
       scope,
       access: (q) =>
         ids.has(q.to) &&
@@ -41,7 +43,7 @@ export function memories(
     },
     config.store,
   );
-  if (body.action === "save") {
+  if (body.action === "save" || (body.action === "remember" && conversationId)) {
     view.save(required(body.text));
     return {};
   }

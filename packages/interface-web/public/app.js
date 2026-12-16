@@ -233,10 +233,23 @@ function article(id, task) {
       new Option("チャットを分岐", "branch"),
       new Option("サイドチャットを開く（一時）", "side"),
     );
+    const answer = task.turns.at(-1)?.text;
+    if (!$("#memories").hidden && !chats.get(id).temporary) {
+      if (task.prompt.trim())
+        action.add(new Option("質問を記憶に保存…", "prompt"));
+      if (answer?.trim())
+        action.add(new Option("回答を記憶に保存…", "answer"));
+    }
     action.onchange = () => {
       const key = action.value;
       action.value = "";
-      if (key) changeHistory(key, task.id);
+      if (key === "prompt" || key === "answer") {
+        manageMemory(request, element, {
+          conversationId: id,
+          taskId: task.id,
+          text: key === "prompt" ? task.prompt : answer,
+        });
+      } else if (key) changeHistory(key, task.id);
     };
     row.append(action);
   }
