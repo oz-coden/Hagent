@@ -1,4 +1,4 @@
-import type { Fields, Message, Provider, ToolCall } from "@hargeness/core";
+import type { Fields, Message, Provider, ToolCall } from "@hagent/core";
 import {
   events,
   prepareConnection,
@@ -8,7 +8,7 @@ import {
   string,
   usage,
   type Connection,
-} from "@hargeness/provider-http";
+} from "@hagent/provider-http";
 
 function input(message: Message): Fields[] {
   if (message.role === "tool")

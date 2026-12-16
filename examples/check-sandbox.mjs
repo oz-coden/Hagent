@@ -1,9 +1,9 @@
 // Run against a host-provisioned QuickJS service. No real weather, model or notification traffic.
 import assert from "node:assert/strict";
-import { quickJS, execute, programs } from "@hargeness/sandbox";
-import { scheduler } from "@hargeness/scheduler";
-import { weather } from "@hargeness/tool-weather";
-import { run } from "@hargeness/core";
+import { quickJS, execute, programs } from "@hagent/sandbox";
+import { scheduler } from "@hagent/scheduler";
+import { weather } from "@hagent/tool-weather";
+import { run } from "@hagent/core";
 import { registerForecast } from "./scheduled-program.mjs";
 
 const socketPath = process.argv[2];

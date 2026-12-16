@@ -1,9 +1,13 @@
-# @hargeness/turns
+# @hagent/turns
 
 モデルと Tool を呼ぶ Run を、待機をまたぐ論理タスクとして管理します。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/turns` です。
+
+次の例では、`provider` にモデル接続用のアダプター、`model` にモデル ID、`tools` にホストが許可した Tool の配列を渡します。CI の状態を調べるには、対象サービスを照会できる Tool をホストが用意します。
+
 ```js
-import { turn, advance } from "@hargeness/turns";
+import { turn, advance } from "@hagent/turns";
 const state = turn("CIを確認して", { maxResumes: 3, maxRequests: 20, maxCalls: 30 });
 const result = await advance(state, { provider, model, tools });
 ```

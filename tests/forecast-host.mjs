@@ -1,9 +1,9 @@
-import { scheduler } from "@hargeness/scheduler";
-import { createBudget } from "@hargeness/accounting";
-import { weather, weatherApi } from "@hargeness/tool-weather";
-import { openrouter } from "@hargeness/provider-openrouter";
+import { scheduler } from "@hagent/scheduler";
+import { createBudget } from "@hagent/accounting";
+import { weather, weatherApi } from "@hagent/tool-weather";
+import { openrouter } from "@hagent/provider-openrouter";
 import { attachForecast } from "../examples/discord-forecast.mjs";
-import { sqlite } from "@hargeness/storage-sqlite";
+import { sqlite } from "@hagent/storage-sqlite";
 
 // The deterministic double exchanges the same RPCs as the forecast Program.
 const double = {

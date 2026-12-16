@@ -4,14 +4,14 @@ import { chromium } from "playwright-core";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { serveWeb } from "@hargeness/interface-web";
-import { shell } from "@hargeness/tool-shell";
+import { serveWeb } from "@hagent/interface-web";
+import { shell } from "@hagent/tool-shell";
 
 test(
   "browser → synthetic provider → real shell survives tab closure and supports follow-up, download and cancellation",
   { timeout: 45000 },
   async (t) => {
-    const cwd = await mkdtemp(join(tmpdir(), "hargeness-browser-"));
+    const cwd = await mkdtemp(join(tmpdir(), "hagent-browser-"));
     const gate = Promise.withResolvers(),
       ready = Promise.withResolvers(),
       written = Promise.withResolvers();

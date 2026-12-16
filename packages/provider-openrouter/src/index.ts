@@ -1,5 +1,5 @@
-import { chat, type Connection } from "@hargeness/provider-http";
-import type { Provider } from "@hargeness/core";
+import { chat, type Connection } from "@hagent/provider-http";
+import type { Provider } from "@hagent/core";
 
 export interface Routing {
   zdr?: boolean;

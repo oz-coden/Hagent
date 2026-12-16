@@ -3,7 +3,7 @@ import {
   type Observer,
   defineTool,
   ToolError,
-} from "@hargeness/core";
+} from "@hagent/core";
 
 export interface SearchInput {
   query: string;

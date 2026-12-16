@@ -1,5 +1,5 @@
 // This file runs in an isolated extension installation with its own Core.
-import { defineTool, ToolError } from "@hargeness/core";
+import { defineTool, ToolError } from "@hagent/core";
 export { ToolError };
 export const sample = defineTool({
   name: "sample",

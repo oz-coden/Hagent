@@ -1,8 +1,8 @@
 // Create one instance per permission scope. Budgets may be shared across scopes.
-import { webSearch, SearchError } from "@hargeness/tool-web-search";
-import { webFetch } from "@hargeness/tool-web-fetch";
-import { createCache } from "@hargeness/cache";
-import { createFallback, retryAfter } from "@hargeness/fallback";
+import { webSearch, SearchError } from "@hagent/tool-web-search";
+import { webFetch } from "@hagent/tool-web-fetch";
+import { createCache } from "@hagent/cache";
+import { createFallback, retryAfter } from "@hagent/fallback";
 
 class QuotaExceeded extends Error {}
 export function webTools({

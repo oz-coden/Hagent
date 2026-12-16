@@ -7,9 +7,9 @@ import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
-import { sqlite } from "@hargeness/storage-sqlite";
-import { invokeTool } from "@hargeness/core";
-import { scheduler } from "@hargeness/scheduler";
+import { sqlite } from "@hagent/storage-sqlite";
+import { invokeTool } from "@hagent/core";
+import { scheduler } from "@hagent/scheduler";
 import { registerForecast } from "../examples/scheduled-program.mjs";
 import {
   programs,
@@ -18,7 +18,7 @@ import {
   programTool,
   programManagementTools,
   sandboxTool,
-} from "@hargeness/sandbox";
+} from "@hagent/sandbox";
 const runtime = (fn) => ({
   async execute({ program, code, signal }) {
     return { value: await fn(program, code, signal), logs: [] };
@@ -213,7 +213,7 @@ test("cancellation, timeout and overlapping state holders", async () => {
 
 // Prefer real Unix sockets. Some CI containers only allow loopback listeners.
 async function fixture(t, reply) {
-  const dir = mkdtempSync(join(tmpdir(), "hargeness-")),
+  const dir = mkdtempSync(join(tmpdir(), "hagent-")),
     path = join(dir, "worker.sock");
   const errors = [];
   const server = net.createServer((socket) => {

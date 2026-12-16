@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   createDiscordInterface,
   toolCommand,
-} from "@hargeness/interface-discord";
+} from "@hagent/interface-discord";
 const client = () => Object.assign(new EventEmitter(), { user: { id: "42" } });
 function ask(id, channelId = "a", flags = {}) {
   const sent = [],
@@ -186,7 +186,7 @@ test("direct tool command validates and authorizes without invoking a model", as
 
 test("discord.js client and slash definitions compose with SQLite notifications without a login or model call", async (t) => {
   const { Client } = await import("discord.js");
-  const { sqlite } = await import("@hargeness/storage-sqlite");
+  const { sqlite } = await import("@hagent/storage-sqlite");
   const { commands, attach } = await import("../examples/discord.mjs");
   assert.deepEqual(
     commands.map((c) => c.name),

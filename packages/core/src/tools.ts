@@ -27,7 +27,7 @@ export type ToolFailure = {
 export type ToolResult<T> =
   { ok: true; value: T } | { ok: false; error: ToolFailure };
 // Separate installs share the public failure contract, not a constructor.
-const brand = Symbol.for("@hargeness/core/ToolError/v1");
+const brand = Symbol.for("@hagent/core/ToolError/v1");
 /** Only explicitly public fields may cross the model boundary. */
 export class ToolError extends Error {
   constructor(readonly failure: ToolFailure) {

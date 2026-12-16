@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFallback, FallbackError, retryAfter } from "@hargeness/fallback";
-import { createCache, toolKey } from "@hargeness/cache";
-import { createBudget } from "@hargeness/accounting";
-import { sqlite } from "@hargeness/storage-sqlite";
-import { run } from "@hargeness/core";
+import { createFallback, FallbackError, retryAfter } from "@hagent/fallback";
+import { createCache, toolKey } from "@hagent/cache";
+import { createBudget } from "@hagent/accounting";
+import { sqlite } from "@hagent/storage-sqlite";
+import { run } from "@hagent/core";
 
 test("priority, round-robin and custom orders skip disabled services", async () => {
   const candidates = ["A", "B", "C"].map((id) => ({ id, run: () => id }));

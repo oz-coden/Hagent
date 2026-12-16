@@ -1,9 +1,11 @@
-# @hargeness/storage-sqlite
+# @hagent/storage-sqlite
 
-Node.js の組み込み SQLite を使う同期的な JSON ストアです。他の Hargeness パッケージは不要です。
+Node.js の組み込み SQLite を使う同期的な JSON ストアです。他の Hagent パッケージは不要です。
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/storage-sqlite` です。
 
 ```js
-import { sqlite } from "@hargeness/storage-sqlite";
+import { sqlite } from "@hagent/storage-sqlite";
 
 const db = sqlite("agent.sqlite");
 try {
@@ -15,7 +17,7 @@ try {
 }
 ```
 
-- `sqlite(path)` は新しいファイルまたは `:memory:` だけを初期化します。ファイルシステム上のパスを指定してください。SQLite の `file:` URI は受け付けません。既存の空ファイル、旧 DB、未知の形式は変更せず拒否します。
+- `sqlite(path)` は新しいファイルまたは `:memory:` だけを初期化します。ファイルシステム上のパスを指定してください。SQLite の `file:` URI は受け付けません。既存の空ファイル、対応外のスキーマ、未知の形式は変更せず拒否します。
 - ファイルは本パッケージの現行形式（application_id `0x48415247`、user_version `1`、所定の documents テーブルのみ）を使います。書き込みには SQLite の既定のロールバックジャーナル方式（DELETE）を使います。ヘッダーの読み書きバージョンが両方 1 のファイルだけが対象です。
 - WAL 形式や `-wal`・`-shm` が残るパスは SQLite で開く前に拒否します。本体なしで `-journal` だけがある場合も初期化しません。既存の本体を読み取り専用で事前検査し、対応形式の場合だけ SQLite に未完了の書き込みのロールバックを任せ、スキーマを再確認します。関連ファイルを手動で削除しないでください。
 - 検査から close まで同じローカルファイルを単独で所有してください。検査中の別プロセスによる変更・差し替え、破損した DB の修復、DB 移行は対象外です。

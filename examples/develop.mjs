@@ -1,34 +1,34 @@
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
-import { cli } from "@hargeness/interface-cli";
+import { cli } from "@hagent/interface-cli";
 
 const providers = new Map([
   [
     "openai",
     [
       "OPENAI_API_KEY",
-      async () => (await import("@hargeness/provider-openai")).openai,
+      async () => (await import("@hagent/provider-openai")).openai,
     ],
   ],
   [
     "openai-responses",
     [
       "OPENAI_API_KEY",
-      async () => (await import("@hargeness/provider-openai")).openaiResponses,
+      async () => (await import("@hagent/provider-openai")).openaiResponses,
     ],
   ],
   [
     "openrouter",
     [
       "OPENROUTER_API_KEY",
-      async () => (await import("@hargeness/provider-openrouter")).openrouter,
+      async () => (await import("@hagent/provider-openrouter")).openrouter,
     ],
   ],
   [
     "gemini",
     [
       "GEMINI_API_KEY",
-      async () => (await import("@hargeness/provider-gemini")).gemini,
+      async () => (await import("@hagent/provider-gemini")).gemini,
     ],
   ],
 ]);
@@ -86,7 +86,7 @@ async function main() {
   const provider = (await load())({ apiKey });
   const tools = [];
   if (v.shell) {
-    const { shell } = await import("@hargeness/tool-shell");
+    const { shell } = await import("@hagent/tool-shell");
     const cwd = resolve(v.cwd ?? ".");
     const env = { ...process.env };
     for (const [name] of providers.values()) delete env[name];
@@ -108,14 +108,14 @@ async function main() {
   )
     throw new Error("Shell options require --shell");
   if (v.skills) {
-    const { discoverSkills, skillTool } = await import("@hargeness/skills");
+    const { discoverSkills, skillTool } = await import("@hagent/skills");
     tools.push(skillTool(await discoverSkills(v.skills, v.skill)));
   } else if (v.skill) throw new Error("--skill requires --skills");
   const timeout = number(v["timeout-ms"] ?? "0");
   if (timeout > 2147483647) throw new Error("Run timeout too long");
   const images = [];
   if (v.image) {
-    const { imageInput } = await import("@hargeness/core");
+    const { imageInput } = await import("@hagent/core");
     const { basename, extname } = await import("node:path");
     const { readFile } = await import("node:fs/promises");
     const ext = extname(v.image).toLowerCase().slice(1);

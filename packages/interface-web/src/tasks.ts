@@ -1,17 +1,17 @@
-import { scheduler } from "@hargeness/scheduler";
+import { scheduler } from "@hagent/scheduler";
 import {
   advance,
   committedHistory,
   turn,
   type Limits,
   type Turn as LogicalTurn,
-} from "@hargeness/turns";
+} from "@hagent/turns";
 import {
   type ImageInput,
   type Message,
   type Options,
   type Status,
-} from "@hargeness/core";
+} from "@hagent/core";
 
 interface Artifact {
   id: string;

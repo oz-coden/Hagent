@@ -5,7 +5,7 @@ import type {
   Provider,
   Usage,
   Message,
-} from "@hargeness/core";
+} from "@hagent/core";
 
 import { prepareConnection, type Connection } from "./options.js";
 export { prepareConnection, type Connection } from "./options.js";

@@ -11,13 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { sqlite } from "@hargeness/storage-sqlite";
-import { accounting, BudgetExceeded } from "@hargeness/accounting";
-import { memory, memoryTools } from "@hargeness/memory";
-import { run } from "@hargeness/core";
+import { sqlite } from "@hagent/storage-sqlite";
+import { accounting, BudgetExceeded } from "@hagent/accounting";
+import { memory, memoryTools } from "@hagent/memory";
+import { run } from "@hagent/core";
 
 function file(t) {
-  const dir = mkdtempSync(join(tmpdir(), "hargeness-db-"));
+  const dir = mkdtempSync(join(tmpdir(), "hagent-db-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return join(dir, "test.sqlite");
 }
@@ -417,8 +417,8 @@ test("unknown record versions are rejected before recovery", () => {
 });
 
 test("direct memory tools return typed values without JSON parsing", async () => {
-  const { invokeTool } = await import("@hargeness/core");
-  const { memory, memoryTools } = await import("@hargeness/memory");
+  const { invokeTool } = await import("@hagent/core");
+  const { memory, memoryTools } = await import("@hagent/memory");
   const [save, search, update, remove] = memoryTools(
     memory({ scope: "demo" }),
     ["save", "search", "update", "delete"],

@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import Turndown from "turndown";
-import { defineTool, isToolError } from "@hargeness/core";
+import { defineTool, isToolError } from "@hagent/core";
 import {
   authorize,
   download,

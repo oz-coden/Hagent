@@ -1,16 +1,16 @@
 // Compiled against installed archives with no ambient Node.js types.
-import { run, type Provider, type ToolList } from "@hargeness/core";
-import { cli } from "@hargeness/interface-cli";
-import { openai, openaiResponses } from "@hargeness/provider-openai";
-import { openrouter } from "@hargeness/provider-openrouter";
-import { gemini } from "@hargeness/provider-gemini";
-import { shell } from "@hargeness/tool-shell";
-import { discoverSkills, skillTool } from "@hargeness/skills";
+import { run, type Provider, type ToolList } from "@hagent/core";
+import { cli } from "@hagent/interface-cli";
+import { openai, openaiResponses } from "@hagent/provider-openai";
+import { openrouter } from "@hagent/provider-openrouter";
+import { gemini } from "@hagent/provider-gemini";
+import { shell } from "@hagent/tool-shell";
+import { discoverSkills, skillTool } from "@hagent/skills";
 
-import { serveWeb, type Conversation } from "@hargeness/interface-web";
-import { accounting, type Charge } from "@hargeness/accounting";
-import { memory, memoryTools, type MemoryEntry } from "@hargeness/memory";
-import { sqlite } from "@hargeness/storage-sqlite";
+import { serveWeb, type Conversation } from "@hagent/interface-web";
+import { accounting, type Charge } from "@hagent/accounting";
+import { memory, memoryTools, type MemoryEntry } from "@hagent/memory";
+import { sqlite } from "@hagent/storage-sqlite";
 
 export async function checkTypes() {
   const providers: Provider[] = [
@@ -51,10 +51,10 @@ export async function extensions(provider: Provider) {
   db.close();
 }
 
-import { scheduler, type Job } from "@hargeness/scheduler";
-import { turn, scheduleTools } from "@hargeness/turns";
-import { createDiscordInterface } from "@hargeness/interface-discord";
-import { session } from "@hargeness/interface-cli";
+import { scheduler, type Job } from "@hagent/scheduler";
+import { turn, scheduleTools } from "@hagent/turns";
+import { createDiscordInterface } from "@hagent/interface-discord";
+import { session } from "@hagent/interface-cli";
 export function phaseThree(agent: Parameters<typeof session>[0]["agent"]) {
   const db = sqlite(":memory:");
   const clock = scheduler({ store: db.table<Job>("jobs") });
@@ -63,8 +63,8 @@ export function phaseThree(agent: Parameters<typeof session>[0]["agent"]) {
   return { state, tools, session: session({ agent }), createDiscordInterface };
 }
 
-import { defineTool, tryInvokeTool, invokeTool } from "@hargeness/core";
-import { createBudget, type BudgetState } from "@hargeness/accounting";
+import { defineTool, tryInvokeTool, invokeTool } from "@hagent/core";
+import { createBudget, type BudgetState } from "@hagent/accounting";
 interface WeatherInput {
   city: string;
 }
@@ -95,8 +95,8 @@ export async function typedTools(store: ReturnType<typeof sqlite>) {
   });
 }
 
-import { createFallback } from "@hargeness/fallback";
-import { createCache, type CacheEntry } from "@hargeness/cache";
+import { createFallback } from "@hagent/fallback";
+import { createCache, type CacheEntry } from "@hagent/cache";
 export async function cachedLookup(db: ReturnType<typeof sqlite>) {
   const service = createFallback<string, number>([
     { id: "local", run: (query) => query.length },
@@ -117,9 +117,9 @@ import {
   brave,
   type SearchInput,
   type SearchResult,
-} from "@hargeness/tool-web-search";
-import { weather, weatherApi } from "@hargeness/tool-weather";
-import { webFetch } from "@hargeness/tool-web-fetch";
+} from "@hagent/tool-web-search";
+import { weather, weatherApi } from "@hagent/tool-weather";
+import { webFetch } from "@hagent/tool-web-fetch";
 export function publicTools(key: string): ToolList {
   const options = { apiKey: key };
   const search = createFallback<SearchInput, SearchResult>([
@@ -141,7 +141,7 @@ import {
   programManagementTools,
   sandboxTool,
   type State,
-} from "@hargeness/sandbox";
+} from "@hagent/sandbox";
 export function sandboxTools(db: ReturnType<typeof sqlite>) {
   const runtime = quickJS("/run/example.sock");
   const host = programs(runtime, {
@@ -158,7 +158,7 @@ export function sandboxTools(db: ReturnType<typeof sqlite>) {
   ];
 }
 
-import { toolCommand } from "@hargeness/interface-discord";
+import { toolCommand } from "@hagent/interface-discord";
 export function weatherCommand() {
   const forecast = weather(weatherApi({ apiKey: "test" }));
   const args = () => ({ location: "Yokohama" });
@@ -172,7 +172,7 @@ export function weatherCommand() {
   );
 }
 
-import { chat } from "@hargeness/provider-http";
+import { chat } from "@hagent/provider-http";
 export async function directOperations() {
   const [save, search, remove] = memoryTools(memory({ scope: "example" }), [
     "save",
@@ -203,7 +203,7 @@ export async function directOperations() {
   return { found, removed, jobs, id, text, provider };
 }
 
-import type { OpenRouterOptions } from "@hargeness/provider-openrouter";
+import type { OpenRouterOptions } from "@hagent/provider-openrouter";
 export function configuredProviders() {
   const options: OpenRouterOptions = {
     apiKey: "demo",
@@ -226,8 +226,8 @@ export function configuredProviders() {
   ];
 }
 
-import { createMetrics, type MetricRow } from "@hargeness/metrics";
-import { compactAccounting, type CompactRow } from "@hargeness/accounting";
+import { createMetrics, type MetricRow } from "@hagent/metrics";
+import { compactAccounting, type CompactRow } from "@hagent/accounting";
 export function measure(db: ReturnType<typeof sqlite>, provider: Provider) {
   const stats = createMetrics({ store: db.table<MetricRow>("metrics") });
   const ledger = compactAccounting(db.table<CompactRow>("charges"));

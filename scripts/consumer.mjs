@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import {
   readFileSync,
   mkdtempSync,
+  mkdirSync,
   writeFileSync,
   rmSync,
   copyFileSync,
@@ -12,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-const root = mkdtempSync(join(tmpdir(), "hargeness-consumer-"));
+const root = mkdtempSync(join(tmpdir(), "hagent-consumer-"));
 const npm = (args, cwd) =>
   execFileSync(
     process.execPath,
@@ -54,7 +55,7 @@ try {
     visiting.add(name);
     const pack = byName.get(name);
     assert.ok(pack, "Missing workspace: " + name);
-    const short = name.slice("@hargeness/".length);
+    const short = name.slice("@hagent/".length);
     const manifest = JSON.parse(
       readFileSync("packages/" + short + "/package.json", "utf8"),
     );
@@ -62,7 +63,7 @@ try {
     assert.equal(pack.version, packs[0].version);
     const result = new Set([join(root, pack.filename)]);
     for (const [dep, version] of Object.entries(manifest.dependencies ?? {})) {
-      if (!dep.startsWith("@hargeness/")) continue;
+      if (!dep.startsWith("@hagent/")) continue;
       assert.equal(
         version,
         byName.get(dep)?.version,
@@ -76,7 +77,7 @@ try {
   }
   let extension;
   for (const pack of packs) {
-    const name = pack.name.slice("@hargeness/".length);
+    const name = pack.name.slice("@hagent/".length);
     const cwd = mkdtempSync(join(root, "isolated-"));
     writeFileSync(
       join(cwd, "package.json"),
@@ -143,6 +144,56 @@ try {
   console.log(
     "Verified packed ESM imports, external TypeScript types and direct run",
   );
+  if (process.argv.includes("--release")) {
+    const plan = [];
+    // dependencies() inserts dependencies before each dependent.
+    for (const name of archives.keys()) {
+      const { filename, version, integrity, files } = byName.get(name);
+      const assets = new Set(
+        name === "@hagent/interface-web"
+          ? ["public/app.css", "public/app.js", "public/index.html"]
+          : [],
+      );
+      for (const { path } of files) {
+        if (assets.delete(path)) continue;
+        assert.match(
+          path,
+          /^(?:LICENSE|README\.md|package\.json|dist\/[\w.-]+\.(?:js|d\.ts))$/,
+        );
+      }
+      assert.equal(assets.size, 0, "Missing web assets");
+      const result = JSON.parse(
+        npm(
+          [
+            "publish",
+            "./" + filename,
+            "--dry-run",
+            "--offline",
+            "--access=public",
+            "--json",
+          ],
+          root,
+        ),
+      );
+      const preview = result[name] ?? result;
+      assert.equal(preview.name, name);
+      assert.equal(preview.version, version);
+      assert.equal(preview.integrity, integrity);
+      plan.push({ name, version, filename, integrity });
+    }
+    assert.equal(plan.length, packs.length);
+    mkdirSync("artifacts", { recursive: true });
+    const output = mkdtempSync(
+      join("artifacts", "npm-" + packs[0].version + "-"),
+    );
+    for (const { filename } of plan)
+      copyFileSync(join(root, filename), join(output, filename));
+    writeFileSync(
+      join(output, "plan.json"),
+      JSON.stringify(plan, null, 2) + "\n",
+    );
+    console.log("Verified npm publish dry runs and saved archives in", output);
+  }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

@@ -1,5 +1,5 @@
 import { createConnection, type Socket } from "node:net";
-import { isToolError } from "@hargeness/core";
+import { isToolError } from "@hagent/core";
 import {
   source,
   reject,

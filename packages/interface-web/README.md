@@ -1,9 +1,11 @@
-# @hargeness/interface-web
+# @hagent/interface-web
 
 Node.js ホストが提供するエージェントを、単一の信頼できる利用者がブラウザから操作します。ホストが会話ごとの履歴・タスクと実行中の AbortController を所有します。永続化、会計、Shell は任意です。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/interface-web` です。
+
 ```js
-import { serveWeb } from "@hargeness/interface-web";
+import { serveWeb } from "@hagent/interface-web";
 
 const host = await serveWeb({
   agent({ publish }) {

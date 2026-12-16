@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ToolError, defineTool } from "@hargeness/core";
+import { ToolError, defineTool } from "@hagent/core";
 
 export type Json =
   null | boolean | string | number | Json[] | { [key: string]: Json };

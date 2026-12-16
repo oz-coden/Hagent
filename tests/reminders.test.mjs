@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sqlite } from "@hargeness/storage-sqlite";
+import { sqlite } from "@hagent/storage-sqlite";
 import { reminders } from "../examples/reminders.mjs";
 
 test("one-shot notifications survive restart and uncertain sends are never replayed", async t => {

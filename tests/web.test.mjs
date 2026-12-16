@@ -7,13 +7,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { serveWeb } from "@hargeness/interface-web";
-import { accounting, BudgetExceeded } from "@hargeness/accounting";
-import { sqlite } from "@hargeness/storage-sqlite";
+import { serveWeb } from "@hagent/interface-web";
+import { accounting, BudgetExceeded } from "@hagent/accounting";
+import { sqlite } from "@hagent/storage-sqlite";
 import { start } from "../examples/combined.mjs";
 
 function pathFor(t) {
-  const dir = mkdtempSync(join(tmpdir(), "hargeness-web-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "hagent-web-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return join(dir, "web.sqlite");
 }

@@ -1,7 +1,7 @@
 // Executed from a temporary consumer directory with only the declared dependencies.
 import assert from "node:assert/strict";
 const name = process.argv[2];
-const api = await import("@hargeness/" + name);
+const api = await import("@hagent/" + name);
 switch (name) {
   case "core":
     assert.equal(

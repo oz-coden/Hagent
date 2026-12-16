@@ -1,9 +1,11 @@
-# @hargeness/cache
+# @hagent/cache
 
 JSON 互換の値を有効期限付きで保存します。Core などの他パッケージを必要としません。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/cache` です。
+
 ```ts
-import { createCache, toolKey } from "@hargeness/cache";
+import { createCache, toolKey } from "@hagent/cache";
 
 const cache = createCache<string>({ ttlMs: 60_000, maxEntries: 256 });
 const request = { scope: "public", key: "city=Yokohama", authorize: () => true };

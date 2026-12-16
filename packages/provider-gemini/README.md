@@ -1,12 +1,14 @@
-# @hargeness/provider-gemini
+# @hagent/provider-gemini
 
 Gemini streamGenerateContent に対応する Provider です。下の例は外部へ依頼を送信し、料金が発生する場合があります。
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm 公開後の導入コマンドは `npm install @hargeness/provider-gemini @hargeness/core` です。
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。npm からの導入コマンドは `npm install @hagent/provider-gemini @hagent/core` です。
+
+環境変数 `GEMINI_API_KEY` に API キー、`MODEL` に利用可能なモデル ID を指定します。
 
 ```js
-import { run } from "@hargeness/core";
-import { gemini } from "@hargeness/provider-gemini";
+import { run } from "@hagent/core";
+import { gemini } from "@hagent/provider-gemini";
 
 const apiKey = process.env.GEMINI_API_KEY;
 const provider = gemini({ apiKey });
@@ -16,13 +18,19 @@ console.log(result.status, result.text);
 
 完全な関数引数を返すモデルを使用してください。継続時は署名を含む result.messages を history に渡します。 設定には独自の fetch を渡せます。
 
-[公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hagent#readme)
 
 ## 生成設定
 
-[共通設定](https://github.com/oz-coden/Hargeness/tree/main/packages/provider-http#provider-の設定)の temperature と maxOutputTokens は generationConfig に入ります。追加項目は parameters.generationConfig に指定します。endpoint は SSE 用の完全な URL です。パスの `{model}` はモデル名を URL エンコードした値に展開されます。固定 URL の場合、モデルの切り替えは接続先で管理してください。
+[共通設定](https://github.com/oz-coden/Hagent/tree/main/packages/provider-http#provider-の設定)の temperature と maxOutputTokens は generationConfig に入ります。追加項目は parameters.generationConfig に指定します。endpoint は SSE 用の完全な URL です。パスの `{model}` はモデル名を URL エンコードした値に展開されます。固定 URL の場合、モデルの切り替えは接続先で管理してください。
+
+以下は独立した設定例です。`apiKey` には環境変数 `GEMINI_API_KEY` の値を渡します。
 
 ```js
+import { gemini } from "@hagent/provider-gemini";
+
+const apiKey = process.env.GEMINI_API_KEY;
+if (!apiKey) throw new Error("Missing GEMINI_API_KEY");
 const provider = gemini({
   apiKey, temperature: 0.3, maxOutputTokens: 1024,
   parameters: { generationConfig: { topP: 0.9 } }

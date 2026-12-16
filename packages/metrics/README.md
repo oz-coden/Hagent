@@ -1,9 +1,11 @@
-# @hargeness/metrics
+# @hagent/metrics
 
 名前と実行結果を受け取り、必要な集計と履歴だけを保存します。単独で利用できます。既定ではメモリ上で種類別の累積件数だけを保持します。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/metrics` です。
+
 ```js
-import { createMetrics } from "@hargeness/metrics";
+import { createMetrics } from "@hagent/metrics";
 
 const stats = createMetrics({
   groups: [

@@ -1,4 +1,4 @@
-import { defineTool, ToolError } from "@hargeness/core";
+import { defineTool, ToolError } from "@hagent/core";
 export interface WeatherInput {
   location: string;
   days?: number;

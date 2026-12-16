@@ -1,6 +1,11 @@
 {
-  "name": "@hargeness/provider-http",
-  "version": "0.2.0",
+  "name": "@hagent/provider-http",
+  "version": "0.1.0",
+  "description": "Shared HTTP transport for Hagent model providers",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -8,7 +13,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/oz-coden/Hargeness.git",
+    "url": "git+https://github.com/oz-coden/Hagent.git",
     "directory": "packages/provider-http"
   },
   "files": [
@@ -22,7 +27,7 @@
     }
   },
   "dependencies": {
-    "@hargeness/core": "0.2.0",
+    "@hagent/core": "0.1.0",
     "eventsource-parser": "4.1.3"
   }
 }

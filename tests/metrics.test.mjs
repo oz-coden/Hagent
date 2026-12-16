@@ -1,15 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { invokeTool, run } from "@hargeness/core";
-import { createMetrics } from "@hargeness/metrics";
+import { invokeTool, run } from "@hagent/core";
+import { createMetrics } from "@hagent/metrics";
 import {
   accounting,
   compactAccounting,
   createBudget,
   BudgetExceeded,
-} from "@hargeness/accounting";
-import { sqlite } from "@hargeness/storage-sqlite";
-import { tavily, exa } from "@hargeness/tool-web-search";
+} from "@hagent/accounting";
+import { sqlite } from "@hagent/storage-sqlite";
+import { tavily, exa } from "@hagent/tool-web-search";
 import { webTools } from "../examples/web-tools.mjs";
 
 test("Agent, direct calls, cache hits and fallback have independent counters", async () => {

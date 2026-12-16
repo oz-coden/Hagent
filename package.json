@@ -1,5 +1,5 @@
 {
-  "name": "hargeness-workspace",
+  "name": "hagent-workspace",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,6 +13,7 @@
     "build": "tsc -b",
     "test": "node --test tests/*.test.mjs",
     "check": "npm run build && npm test && node scripts/consumer.mjs",
+    "release:check": "npm run build && npm test && node scripts/consumer.mjs --release",
     "cli": "node examples/develop.mjs",
     "test:browser": "node --test tests/browser.mjs",
     "web": "node examples/web.mjs",

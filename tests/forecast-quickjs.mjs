@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { quickJS } from "@hargeness/sandbox";
-import { sqlite } from "@hargeness/storage-sqlite";
+import { quickJS } from "@hagent/sandbox";
+import { sqlite } from "@hagent/storage-sqlite";
 import { fixture } from "./forecast-host.mjs";
 const runtime = quickJS(process.argv[2] ?? "");
 const dir = mkdtempSync(join(tmpdir(), "forecast-integration-"));
@@ -51,7 +51,7 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-import { programs } from "@hargeness/sandbox";
+import { programs } from "@hagent/sandbox";
 import { legacyCurrentWeather } from "../examples/weather-compat.mjs";
 const legacy = programs(runtime);
 const db = sqlite(":memory:");

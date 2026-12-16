@@ -1,11 +1,17 @@
-# @hargeness/tool-weather
+# @hagent/tool-weather
 
 [WeatherAPI の予報 API](https://www.weatherapi.com/docs/forecast-api/) またはホスト独自の WeatherProvider を利用します。
 
-```ts
-import { weather, weatherApi } from "@hargeness/tool-weather";
-import { invokeTool } from "@hargeness/core";
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。以下の例で使うパッケージは `npm install @hagent/tool-weather @hagent/core` です。
 
+環境変数 `WEATHERAPI_KEY` に API キーを設定します。次の例は外部サービスに接続し、契約に応じて利用枠を消費します。
+
+```ts
+import { weather, weatherApi } from "@hagent/tool-weather";
+import { invokeTool } from "@hagent/core";
+
+const apiKey = process.env.WEATHERAPI_KEY;
+if (!apiKey) throw new Error("Missing WEATHERAPI_KEY");
 const tool = weather(weatherApi({ apiKey, language: "ja" }));
 const result = await invokeTool(tool, { location: "Yokohama", days: 1 });
 const rain = result.forecast[0]?.chanceOfRain;

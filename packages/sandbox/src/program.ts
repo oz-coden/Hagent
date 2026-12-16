@@ -1,4 +1,4 @@
-import { defineTool, invokeTool, type ToolList } from "@hargeness/core";
+import { defineTool, invokeTool, type ToolList } from "@hagent/core";
 import {
   bounded,
   json,

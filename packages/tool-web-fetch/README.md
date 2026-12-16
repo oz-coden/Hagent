@@ -1,10 +1,14 @@
-# @hargeness/tool-web-fetch
+# @hagent/tool-web-fetch
 
 `get_web_page` は HTTP(S) の静的な HTML、XHTML、プレーンテキストを読み取ります。JavaScript は実行しません。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。以下の例で使うパッケージは `npm install @hagent/tool-web-fetch @hagent/core` です。
+
+次の例は example.org へ実際に HTTPS リクエストを送ります。ネットワーク接続が必要です。
+
 ```ts
-import { invokeTool } from "@hargeness/core";
-import { webFetch } from "@hargeness/tool-web-fetch";
+import { invokeTool } from "@hagent/core";
+import { webFetch } from "@hagent/tool-web-fetch";
 
 const permitted = new Set(["https://example.org/"]);
 const tool = webFetch({ allow: url => permitted.has(url) });

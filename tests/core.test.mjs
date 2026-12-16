@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { run } from "@hargeness/core";
-import { cli } from "@hargeness/interface-cli";
+import { run } from "@hagent/core";
+import { cli } from "@hagent/interface-cli";
 
 const call = { id: "1", name: "double", args: { n: 3 } };
 const tool = {

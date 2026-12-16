@@ -6,11 +6,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "discord.js";
-import { sqlite } from "@hargeness/storage-sqlite";
+import { sqlite } from "@hagent/storage-sqlite";
 import {
   createDiscordInterface,
   toolCommand,
-} from "@hargeness/interface-discord";
+} from "@hagent/interface-discord";
 import { fixture } from "./forecast-host.mjs";
 function database(t) {
   const dir = mkdtempSync(join(tmpdir(), "forecast-"));
@@ -168,8 +168,8 @@ test("Discord slash weather uses a typed Tool directly, without an agent request
 });
 
 import { Readable } from "node:stream";
-import { createBudget } from "@hargeness/accounting";
-import { tavily, exa } from "@hargeness/tool-web-search";
+import { createBudget } from "@hagent/accounting";
+import { tavily, exa } from "@hagent/tool-web-search";
 import { webTools } from "../examples/web-tools.mjs";
 
 test("Discord ask: one search tool, quota, failover, cache, scoped page and temporary chat", async (t) => {
@@ -288,7 +288,7 @@ test("Discord ask: one search tool, quota, failover, cache, scoped page and temp
 });
 
 import { legacyCurrentWeather } from "../examples/weather-compat.mjs";
-import { invokeTool } from "@hargeness/core";
+import { invokeTool } from "@hagent/core";
 test("legacy weather mapping preserves typed forecast and exposes current conditions", async (t) => {
   const db = sqlite(":memory:");
   const h = fixture({ db, send: assert.fail });

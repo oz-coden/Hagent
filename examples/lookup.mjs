@@ -1,6 +1,6 @@
-import { createBudget } from "@hargeness/accounting";
-import { createFallback } from "@hargeness/fallback";
-import { createCache } from "@hargeness/cache";
+import { createBudget } from "@hagent/accounting";
+import { createFallback } from "@hagent/fallback";
+import { createCache } from "@hagent/cache";
 
 const budget = createBudget(
   ["primary", "backup"].map((key) => ({

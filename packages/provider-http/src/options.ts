@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Fields } from "@hargeness/core";
+import type { Fields } from "@hagent/core";
 
 export interface Connection {
   apiKey: string;

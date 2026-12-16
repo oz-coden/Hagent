@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { run, imageInput } from "@hargeness/core";
-import { turn, advance } from "@hargeness/turns";
-import { session } from "@hargeness/interface-cli";
-import { openai, openaiResponses } from "@hargeness/provider-openai";
-import { gemini } from "@hargeness/provider-gemini";
-import { openrouter } from "@hargeness/provider-openrouter";
+import { run, imageInput } from "@hagent/core";
+import { turn, advance } from "@hagent/turns";
+import { session } from "@hagent/interface-cli";
+import { openai, openaiResponses } from "@hagent/provider-openai";
+import { gemini } from "@hagent/provider-gemini";
+import { openrouter } from "@hagent/provider-openrouter";
 const model = (generate) => ({
   provider: { capabilities: { streaming: false, tools: true }, generate },
   model: "default",

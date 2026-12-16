@@ -1,9 +1,11 @@
-# @hargeness/scheduler
+# @hagent/scheduler
 
 Node.js 用の単一ホスト・単一書き込み元のスケジューラです。Core、Discord、モデルは不要です。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/scheduler` です。
+
 ```js
-import { scheduler } from "@hargeness/scheduler";
+import { scheduler } from "@hagent/scheduler";
 const clock = scheduler({ onEvent: e => console.log(e.status), onError: console.error });
 clock.register("notify", ({ data }) => console.log(data));
 clock.schedule({ type: "notify", data: "休憩", after: 3000 });
