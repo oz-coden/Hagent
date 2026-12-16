@@ -29,7 +29,8 @@
   },
   "dependencies": {
     "@hagent/scheduler": "^0.1.1",
-    "@hagent/turns": "^0.1.1"
+    "@hagent/turns": "^0.1.1",
+    "@hagent/instructions": "^0.1.1"
   },
   "peerDependencies": {
     "@hagent/core": "^0.1.1"

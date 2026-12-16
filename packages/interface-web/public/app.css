@@ -547,3 +547,8 @@ dialog::backdrop {
 #timeline > details summary {
   overflow-wrap: anywhere;
 }
+#connections{max-height:85dvh;width:min(94%,540px)}
+#connections input,#connections textarea,#connections select{display:block;width:100%;border-radius:8px;border:1px solid var(--line);padding:10px;margin:6px 0;font:inherit}
+#connections button{color:var(--deep);background:var(--side);margin:4px}
+#connections section{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#connections pre{white-space:pre-wrap;overflow-wrap:anywhere}

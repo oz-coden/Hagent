@@ -1,6 +1,6 @@
 # 利用者管理とチャット設定の設計案
 
-設計全体のうち、Identity・Scope・Instructions と Memory・Accounting・Metrics の連携 API は実装済みです。Web のログイン・会話分離にも対応します。利用者・ロール管理と累積利用統計は Web で利用できます。Web のグループ管理・プリセット・個人指示はホストが workspace を設定すると利用できます。各 Interface をまたぐ共有は計画段階です。[現行の製品仕様](design.md) と区別してください。ホストは Hagent を組み込むアプリケーションです。利用者を識別し、各要求に使える機能を決めます。Core はアカウントや画面構成に依存しません。
+設計全体のうち、Identity・Scope・Instructions と Memory・Accounting・Metrics の連携 API は実装済みです。Web のログイン・会話分離にも対応します。利用者・ロール管理と累積利用統計は Web で利用できます。Web のグループ管理・プリセット・個人指示はホストが workspace を設定すると利用できます。Discord・Web・CLI の連携はホストが明示的に設定します。[現行の製品仕様](design.md) と区別してください。ホストは Hagent を組み込むアプリケーションです。利用者を識別し、各要求に使える機能を決めます。Core はアカウントや画面構成に依存しません。
 
 ## 単独利用から始める
 
@@ -104,6 +104,6 @@ Discord Interface は任意で利用できるコマンド生成関数を提供�
 | `/instruction list` | 閲覧可能な項目を一覧表示 |
 | `/instruction edit`、`/instruction delete` | 項目の編集・削除 |
 | `/instruction enable`、`/instruction disable` | 項目の有効・無効を切替 |
-| `/instruction manage` | 本人だけに見えるパネルから選択・編集 |
+| `/instruction manage` | 本人だけに見える一覧と編集方法を表示 |
 | `/memory manage`、`/preset manage` | 記憶・プリセットの管理 |
 | `/model select`、`/usage`、`/account link` | モデル選択、利用状況の確認、本人確認を伴う連携 |

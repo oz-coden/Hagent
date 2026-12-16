@@ -163,6 +163,8 @@ function validate(
   }
 }
 export function workspace(options: WorkspaceOptions) {
+  const listeners = new Set<(user?: string) => void>();
+  const stores = new Set<(user?: string) => ChatSettings[]>();
   const store = options.store ?? new Map<string, Workspace>();
   const key = (user?: string) => JSON.stringify(["workspace", user ?? null]);
   function read(user?: string) {
@@ -369,9 +371,82 @@ export function workspace(options: WorkspaceOptions) {
     }
     state.revision++;
     store.set(key(user), structuredClone(state));
+    for (const listener of listeners) listener(user);
   }
   return {
     read,
+    attach(
+      chats: (user?: string) => ChatSettings[],
+      changed: (user?: string) => void,
+    ) {
+      stores.add(chats);
+      listeners.add(changed);
+      return () => {
+        stores.delete(chats);
+        listeners.delete(changed);
+      };
+    },
+    personal(user: string) {
+      check(user.trim());
+      function list() {
+        return read(user)
+          .state.instructions.map(({ name, ...item }) => ({
+            ...item,
+            scope: user,
+            title: name,
+          }))
+          .sort((a, b) => a.order - b.order);
+      }
+      function change(
+        id: string | undefined,
+        patch: Partial<{
+          title: string;
+          text: string;
+          enabled: boolean;
+          order: number;
+        }>,
+        remove = false,
+      ) {
+        const { state } = read(user);
+        const old = state.instructions.find((i) => i.id === id);
+        check(old || id === undefined);
+        edit(
+          user,
+          {
+            kind: "instruction",
+            id,
+            remove,
+            revision: state.revision,
+            name: patch.title ?? old?.name ?? "指示",
+            text: patch.text ?? old?.text,
+            enabled: patch.enabled ?? old?.enabled ?? true,
+            order:
+              patch.order ??
+              old?.order ??
+              Math.max(-1, ...state.instructions.map((i) => i.order)) + 1,
+          },
+          Array.from(stores).flatMap((fn) => fn(user)),
+        );
+        return state.revision;
+      }
+      return {
+        list,
+        add(text: string, opts: { title?: string } = {}) {
+          change(undefined, { text, ...opts });
+        },
+        update(
+          id: string,
+          patch: Partial<{ title: string; text: string; enabled: boolean }>,
+        ) {
+          check(id);
+          change(id, patch);
+        },
+        delete(id: string) {
+          check(id);
+          change(id, {}, true);
+        },
+      };
+    },
     resolve,
     edit,
     purge: (user: string) => store.delete(key(user)),
@@ -380,3 +455,27 @@ export function workspace(options: WorkspaceOptions) {
 export type ResolvedSettings = ReturnType<
   ReturnType<typeof workspace>["resolve"]
 >;
+
+export type SharedWorkspace = ReturnType<typeof workspace>;
+export interface Profile {
+  workspace: SharedWorkspace;
+  userId: string;
+  authorize: (id: string) => boolean;
+  chat?: ChatSettings;
+  once?: Settings;
+  /** Additional instructions for this interface only. */
+  extra?: string;
+}
+export function resolveProfile(profile: Profile, temporary: boolean) {
+  const { userId, workspace, authorize, chat, once, extra } = profile;
+  check(userId.trim() && authorize(userId) === true);
+  const settings = workspace.resolve(
+    userId,
+    chat ?? { group: null, settings: {} },
+    once,
+    temporary,
+  );
+  if (extra)
+    settings.text = [settings.text, extra].filter(Boolean).join("\n\n");
+  return settings;
+}

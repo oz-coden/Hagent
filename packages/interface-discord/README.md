@@ -61,3 +61,14 @@ const command = toolCommand(
 ```
 
 `toolCommand` は受付後に最初の返信を編集し、2,000 文字を超える分を順番に追加送信します。全ての返信でメンション通知を抑止します。引数変換、認可、実行、整形に失敗すると定型文で応答し、元の例外をホストに返します。イベント経由では `onError` で記録できます。エラーの返信にも失敗した場合は両方の例外を AggregateError に格納します。送信済みか不明な返信は自動再送しません。
+
+## アカウントと管理コマンド
+
+managementCommands(options) は指定した機能に対応する definitions と commands を返します。definitions は Discord への登録用データです。登録と公開範囲はホストが管理します。commands は createDiscordInterface に渡します。個人情報を含む管理応答は追送分も本人だけに表示します。
+
+- links は /account link の確認コードを Discord 本人の ID で照合します。
+- instructions は /instruction の add、list、edit、enable、disable、delete、manage に対応します。manage は ID 付きの一覧と編集方法を表示します。personal は共通個人指示、discord は Discord 固有の個人指示、server、channel、thread は各領域です。discordScopes(source) は所属 ID の生成だけを行います。操作ごとにホストで権限を確認し、許可したビューだけを返してください。
+- profile は /model と /preset の manage、select、reset に対応します。モデルは解除まで維持し、プリセットは個人の既定値を変更します。
+- usage と memory は /usage と /memory manage の表示内容をホストで用意するための関数です。
+
+エージェントにも設定を適用するには createDiscordInterface の profile に、要求元に対応する Profile を返す関数を指定します。設定時に Profile が得られなければ実行しません。ctx.userId は Discord ID のままで、ctx.accountId が内部 ID です。管理コマンドには agent 用の allow は適用されません。それぞれのコールバックで権限を確認してください。個人の指示や記憶を共有する場合は公開返信に含める情報も制限してください。

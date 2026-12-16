@@ -1,3 +1,5 @@
+import { connections } from "./connections.js";
+export type { DiscordAccess } from "./connections.js";
 export type {
   WorkspaceOptions,
   Workspace,
@@ -8,7 +10,7 @@ export type {
   ChatSettings,
   Group,
   Value,
-} from "./workspace.js";
+} from "@hagent/instructions";
 export { webAdmin, type AdminOptions } from "./admin.js";
 import { describeImage, type ImageInput } from "@hagent/core";
 import { createServer, type ServerResponse } from "node:http";
@@ -32,6 +34,8 @@ export interface WebHost {
 
 export async function serveWeb(options: WebOptions): Promise<WebHost> {
   const { auth, publicOrigin } = options;
+  if (options.discord && !auth)
+    throw Error("Discord management requires authentication");
   if (
     publicOrigin !== undefined &&
     (!auth ||
@@ -173,6 +177,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
             ...host.snapshot(userId),
             ...(user && {
               username: user.name,
+              discord: !!options.discord,
               admin: auth?.admin?.visible(user.id),
             }),
           }) + "\n",
@@ -206,6 +211,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
           "/forget",
           "/manage",
           "/workspace",
+          "/discord",
           "/history",
         ].includes(path)
       )
@@ -227,6 +233,22 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         return end(400);
       if (accounts && accounts.resolve(credential)?.id !== userId)
         return end(401);
+      if (path === "/discord") {
+        if (!options.discord || !accounts || !userId) return end(403);
+        try {
+          const result = await connections(
+            options.discord,
+            userId,
+            body,
+            () => accounts.resolve(credential)?.id === userId,
+          );
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(result));
+        } catch {
+          return end(403);
+        }
+        return;
+      }
       if (path === "/workspace") {
         if (!options.workspace) return end(404);
         try {

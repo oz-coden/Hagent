@@ -65,3 +65,7 @@ try {
 ```
 
 rewind(n) は先頭から正常完了した n 件を残します。branch(n) と side(n) はその時点までの履歴を複製し、省略時は現在の完了分をすべて引き継ぎます。実行中と再開待ちの間はこの 3 操作を拒否します。side は一時モードで、元のセッションに結果を追加しません。一時モードからの分岐も一時モードです。子セッションごとに close を呼んでください。履歴操作はファイル変更や利用実績を取り消しません。
+
+## 個人設定の利用
+
+cli の第 2 引数と session のオプションは profile を受け取れます。例えばログイン後に取得した ID を使い、`profile: { workspace: shared, userId, authorize: id => accounts.session(token)?.id === id && accounts.allowed(id, "cli.use") }` と指定します。継続セッションでは要求・再開ごとに権限と設定を再確認します。利用者が変わる場合は新しいセッションを作成してください。agent が受け取る settings.values の Provider 固有の変換はホストが行います。Tool はホスト提供分と設定の共通部分に限ります。
