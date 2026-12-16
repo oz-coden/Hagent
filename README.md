@@ -2,7 +2,7 @@
 
 TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI や Web、ホストでのコマンド実行、Agent Skills、永続化、会計、長期記憶を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
 
-[設計と機能の範囲](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
+[パッケージ互換性](https://oz-coden.github.io/Hagent/) · [設計と機能の範囲](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
 
 ## はじめに
 

@@ -72,3 +72,13 @@ npm trust github @hagent/core --repo oz-coden/Hagent --file npm-publish.yml --al
 公開処理自体の修正が必要な場合は、修正を main に統合した後、Actions の npm release で main を選び、mode を `resume` にして実行します。最新の正式リリースが main のバージョンと一致し、タグが main の履歴に含まれ、両方の CI が成功し、パッケージとルートの依存定義に差分がない場合に限り、タグのソースから配布物を再構築します。直前に送信したバージョンがレジストリに反映されてから再開してください。
 
 [ステージングの仕様](https://docs.npmjs.com/staged-publishing/) · [Trusted Publishing の設定](https://docs.npmjs.com/trusted-publishers/)
+
+## 互換性一覧
+
+`npm run compatibility` は npm で公開された公式パッケージの安定版を取得し、`artifacts/pages/index.html` と `compatibility.json` を生成します。Node.js 24.24.0 と npm を使い、ネットワークに接続して実行してください。生成後は HTML 単体でも利用できます。
+
+各 Core に対し、同じ Core で内部の依存条件を再帰的に満たす最新の安定版を選びます。固定依存で複数の Core を導入できる場合でも、単一の Core に揃えられない版は候補から外します。最新の Core 2 版については候補一式を一時環境に導入し、ロックファイルのバージョンと integrity を照合してから各パッケージの基本試験を実行します。過去の全組み合わせを実行するものではありません。
+
+JSON の `schema` は形式番号、`generatedAt` は UTC の生成日時です。`rows[]` は Core の版ごとの結果です。`checked: true` は当該セットの検証成功を示し、それ以外は宣言のみです。`packages[].latest` は最新安定版、`match` は候補とその依存ツリーで、候補がない場合は null です。
+
+GitHub Pages は GitHub Actions をソースに指定します。Compatibility ワークフローはサイト更新と npm release の成功時に一覧を再生成し、ブラウザ試験後に公開します。main から手動でも実行できます。

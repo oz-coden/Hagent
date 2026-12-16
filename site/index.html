@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Hagent | パッケージ互換性</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f7f9;
+      color: #142737;
+      font:
+        15px/1.65 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1080px;
+      margin: auto;
+      padding: 24px 5% 64px;
+    }
+    header,
+    nav,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    header {
+      padding-bottom: 16px;
+      border-bottom: 1px solid #d6e0e6;
+    }
+    header strong {
+      font-size: 22px;
+      letter-spacing: -0.7px;
+    }
+    strong i {
+      background: #066c62;
+      color: white;
+      padding: 3px 9px;
+      border-radius: 8px;
+      font-style: normal;
+      margin-right: 9px;
+    }
+    a {
+      color: #07645e;
+      text-underline-offset: 4px;
+    }
+    h1 {
+      font-size: clamp(26px, 4vw, 40px);
+      margin: 32px 0 0;
+      letter-spacing: -1px;
+    }
+    p {
+      margin: 4px 0 20px;
+      color: #516475;
+    }
+    section {
+      background: white;
+      border: 1px solid #d6e0e6;
+      border-radius: 14px;
+      overflow: hidden;
+      margin: 18px 0;
+    }
+    article {
+      padding: 18px 20px;
+    }
+    select,
+    input,
+    button {
+      font: inherit;
+      accent-color: #057366;
+    }
+    select,
+    input[type="search"] {
+      min-width: 0;
+      border: 1px solid #bacbd3;
+      background: white;
+      color: inherit;
+      border-radius: 7px;
+      padding: 6px 10px;
+    }
+    button {
+      cursor: pointer;
+      background: #087569;
+      color: white;
+      border: none;
+      border-radius: 7px;
+      padding: 7px 14px;
+    }
+    button:hover {
+      background: #075950;
+    }
+    pre {
+      background: #102938;
+      color: #e3faf5;
+      padding: 18px 20px;
+      margin: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: 14px/1.65 monospace;
+    }
+    small {
+      color: #526777;
+    }
+    #status {
+      color: #07645e;
+      font-weight: 650;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+    }
+    td,
+    th {
+      padding: 11px 18px;
+      border-top: 1px solid #e3e9ed;
+    }
+    th {
+      font-weight: 600;
+      font-size: 13px;
+      color: #4d6271;
+      background: #f6f9fa;
+    }
+    td:last-child {
+      color: #00695e;
+      font-weight: 650;
+    }
+    tbody tr:hover {
+      background: #eff9f6;
+    }
+    label {
+      cursor: pointer;
+    }
+    input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      vertical-align: middle;
+      margin: 0 10px 0 0;
+    }
+    details {
+      font-size: 13px;
+      color: #486174;
+      padding-left: 27px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    #search {
+      width: 53%;
+    }
+    footer {
+      font-size: 13px;
+      color: #476070;
+    }
+    @media (max-width: 600px) {
+      main {
+        padding: 15px 12px;
+      }
+      article {
+        padding: 14px;
+      }
+      td,
+      th {
+        padding: 10px 6px;
+        font-size: 13px;
+      }
+      td:first-child {
+        overflow-wrap: anywhere;
+      }
+      td:first-child label {
+        display: flex;
+        align-items: center;
+      }
+      input[type="checkbox"] {
+        flex-shrink: 0;
+        margin-right: 5px;
+      }
+      details {
+        padding-left: 22px;
+      }
+      header strong {
+        font-size: 18px;
+      }
+      nav {
+        font-size: 13px;
+      }
+      .line {
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      button {
+        padding: 6px 10px;
+      }
+      #status {
+        font-size: 13px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <strong><i>H</i>Hagent</strong>
+      <nav>
+        <a href="compatibility.json">JSON</a
+        ><a href="https://github.com/oz-coden/Hagent">GitHub ↗</a>
+      </nav>
+    </header>
+    <h1>パッケージ互換性</h1>
+    <p>Core を選ぶと、同じ Core で使える各パッケージの最新候補が分かります。</p>
+    <section>
+      <article class="line">
+        <label>Core　<select id="core"></select></label
+        ><span id="status"></span>
+      </article>
+      <pre id="cmd"></pre>
+      <article class="line">
+        <span id="count"></span><button id="copy">コマンドをコピー</button>
+      </article>
+    </section>
+    <section>
+      <article class="line">
+        <input
+          id="search"
+          type="search"
+          aria-label="パッケージを絞り込む"
+          placeholder="パッケージを検索"
+        /><button id="clear">選択を解除</button>
+      </article>
+      <table>
+        <thead>
+          <tr>
+            <th>パッケージ</th>
+            <th>最新安定版</th>
+            <th>対応候補</th>
+          </tr>
+        </thead>
+        <tbody id="list"></tbody>
+      </table>
+    </section>
+    <footer>
+      「導入検証済み」は掲載した候補一式を同時に導入し、整合性と基本動作を確認した構成です。個別の部分集合や外部
+      API との通信は保証しません。「宣言のみ」は依存条件による判定です。—
+      は該当する版がないことを示します。<br /><span id="updated"></span>
+    </footer>
+  </main>
+  <script type="application/json" id="matrix">
+    /*MATRIX*/
+  </script>
+  <script>
+    const data = JSON.parse(document.getElementById("matrix").textContent);
+    const el = (id) => document.getElementById(id);
+    const selected = new Set();
+    for (const r of data.rows) el("core").add(new Option(r.version, r.version));
+    el("updated").textContent =
+      "更新 " +
+      new Date(data.generatedAt).toLocaleString("ja-JP", {
+        timeZone: "Asia/Tokyo",
+      }) +
+      " JST";
+    function render() {
+      const row = data.rows[el("core").selectedIndex];
+      el("status").textContent = row.checked ? "● 導入検証済み" : "○ 宣言のみ";
+      el("list").replaceChildren();
+      const args = ["@hagent/core@" + row.version];
+      for (const { name, latest, match } of row.packages) {
+        if (!match) selected.delete(name);
+        if (selected.has(name)) args.push(name + "@" + match.version);
+        if (!name.includes(el("search").value.trim().toLowerCase())) continue;
+        const tr = el("list").insertRow(),
+          cell = tr.insertCell(),
+          label = document.createElement("label"),
+          box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = selected.has(name);
+        box.disabled = !match;
+        box.onchange = () => {
+          const index = tr.sectionRowIndex;
+          if (box.checked) selected.add(name);
+          else selected.delete(name);
+          render();
+          el("list").querySelectorAll("input")[index]?.focus();
+        };
+        label.append(box, name.slice(8));
+        cell.append(label);
+        if (match?.dependencies.length) {
+          const details = document.createElement("details"),
+            summary = document.createElement("summary");
+          summary.textContent = "依存先";
+          details.append(summary);
+          const deps = new Set();
+          function visit(node) {
+            for (const d of node.dependencies) {
+              deps.add(d.name.slice(8) + "@" + d.version);
+              visit(d);
+            }
+          }
+          visit(match);
+          details.append([...deps].join(" / "));
+          cell.append(details);
+        }
+        tr.insertCell().textContent = latest;
+        tr.insertCell().textContent = match?.version ?? "—";
+      }
+      el("cmd").textContent = "npm install " + args.join(" ");
+      el("count").textContent = "Core ＋ " + selected.size + " 件";
+      el("copy").textContent = "コマンドをコピー";
+    }
+    el("core").onchange = render;
+    el("search").oninput = render;
+    el("clear").onclick = () => {
+      selected.clear();
+      render();
+    };
+    el("copy").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(el("cmd").textContent);
+        el("copy").textContent = "コピーしました";
+      } catch {
+        window.getSelection().selectAllChildren(el("cmd"));
+        el("copy").textContent = "選択範囲をコピーしてください";
+      }
+    };
+    render();
+  </script>
+</html>
