@@ -16,7 +16,7 @@ export function ask(provider, model, prompt) {
 
 戻り値は Promise<Result> です。引数解析と終了コードはホストが決めます。実行例はリポジトリの examples/develop.mjs にあります。
 
-[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hagent#readme)
 
 ## 継続セッション
 

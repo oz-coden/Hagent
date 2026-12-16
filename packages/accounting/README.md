@@ -2,6 +2,10 @@
 
 モデル要求またはホストが明示した操作ごとに、使用量・原価・実行状態を記録します。標準ではメモリ上で動作します。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/accounting` です。
+
+最初の例では、利用するモデルの Provider を `provider` として用意します。返された `metered` を Core の `run` に渡すと、モデルへの要求ごとに会計処理が走ります。
+
 ```js
 import { accounting } from "@hagent/accounting";
 
@@ -36,7 +40,7 @@ const metered = ledger.wrap(provider, (model) => ({
 - `totals(key?)` の tokens・cost はそれぞれ未確定分があると undefined です。knownTokens・knownCost は確定分の小計、unknownTokens・unknownCost は該当する未確定件数です。キー省略時は全体を各 1 件として数えます。
 - 永続化には `accounting(db.table<Charge>("charges"))` を使います。台帳の所有者は 1 インスタンスに限定してください。初期化時に残っていた running は interrupted になります。`settle(id, {usage, cost})` で照合後に未確定項目を個別に確定できます。確定済み項目の上書きは拒否します。
 
-モデル以外の操作も同じ台帳に加えられます。以下では Tool の実行回数と原価を管理します。
+モデル以外の操作も同じ台帳に加えられます。次の例では先ほど作成した `ledger` と、ホストが用意した非同期の検索関数 `lookup` を使い、実行回数と原価を管理します。
 
 ```js
 const id = ledger.begin("lookup", [{ key: "tool:lookup", calls: 20 }]);
@@ -69,7 +73,7 @@ if (reservation.ok) {
 }
 ```
 
-既存の accounting().wrap とは独立しています。ホストが各試行の前後で呼び出します。金額はマイクロドルなどの非負の安全な整数で表します。current は確定値が上限以上なら拒否し、reserve は未精算の予約と今回の見積も加えて判定します。実費が見積を上回る場合は超過も記録します。未送信が確実なら release(id)、消費不明なら pending() に残し、後で settle します。
+Provider 用の accounting().wrap とは独立しています。ホストが各試行の前後で呼び出します。金額はマイクロドルなどの非負の安全な整数で表します。current は確定値が上限以上なら拒否し、reserve は未精算の予約と今回の見積も加えて判定します。実費が見積を上回る場合は超過も記録します。未送信が確実なら release(id)、消費不明なら pending() に残し、後で settle します。
 
 期間は UTC の day、week（月曜開始）、month、never（既定）、ミリ秒の { start, end }（終了を含まない）、または時刻から期間 ID を返す純粋関数です。未精算額は期間を越えて拘束され、精算額は予約時の期間に記録されます。balances() は現在の集計、history() は過去を含む期間別集計です。
 

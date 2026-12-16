@@ -2,7 +2,11 @@
 
 ホストが用意した隔離環境でコードや Program を実行します。QuickJS 用の Unix ソケットクライアントと、独自 Runtime を組み込むための型を提供します。パッケージの導入だけでは隔離環境は起動しません。サービスが停止しても Shell やホスト上の JavaScript で再実行しません。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/sandbox` です。
+
 ## 通常のコード実行
+
+QuickJS の例では、下記の接続仕様を満たす管理サービスを事前に起動し、`/run/example/sandbox.sock` を実際のソケットのパスに置き換えてください。
 
 ```ts
 import { quickJS, execute, sandboxTool } from "@hagent/sandbox";

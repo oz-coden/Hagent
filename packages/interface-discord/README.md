@@ -2,6 +2,10 @@
 
 discord.js の Client にメンション、返信、/ask、/cancel のハンドラーを接続します。ログイン、Intent、コマンド登録、Bot の終了はホストが管理します。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。基本構成は `npm install @hagent/interface-discord discord.js` で導入します。天気コマンドの例では `npm install @hagent/tool-weather` も実行します。
+
+接続例の `client` は discord.js の Client、`allowedChannel` は許可したチャンネル ID です。`provider` と `model` は接続するモデルのアダプターと ID、`tools` は公開する Tool の配列です。Tool が不要なら空配列にします。
+
 ```js
 import { createDiscordInterface } from "@hagent/interface-discord";
 const bot = createDiscordInterface({
@@ -14,7 +18,7 @@ const bot = createDiscordInterface({
 });
 ```
 
-[接続例](https://github.com/oz-coden/Hargeness/blob/main/examples/discord.mjs) はコマンド定義と専用の予約ストアを含みます。自動でサーバーの設定を変更しません。接続解除は await bot.close() です。
+[接続例](https://github.com/oz-coden/Hagent/blob/main/examples/discord.mjs) はコマンド定義と専用の予約ストアを含みます。自動でサーバーの設定を変更しません。接続解除は await bot.close() です。
 
 - 既定は同一チャンネルで直列です。key でグループ化を変更できます。DM は dm で有効化します。取消の対象 ID は依頼の Message または Interaction の ID です。指定がなければ同じチャンネルで操作できる最古の依頼が対象です。
 - 応答は受け付け直後に送り、同じ返信を編集します。Interaction の有効期間に収まるよう待機時間・実行時間を制限してください。長文は分割し、メンション通知を抑制します。
@@ -26,7 +30,7 @@ const bot = createDiscordInterface({
 
 ## 構造化された Tool の直接実行
 
-文字列以外を返す Tool には第4引数で表示用の変換関数を渡します。引数と結果の型は Tool から推論されます。コマンドの登録、権限、表示はホストが管理します。
+次の例は WeatherAPI のキー `apiKey` と、必須の文字列オプション `city` を持つコマンドを使います。文字列以外を返す Tool には第4引数で表示用の変換関数を渡します。引数と結果の型は Tool から推論されます。コマンドの登録、権限、表示はホストが管理します。
 
 ```ts
 import { toolCommand } from "@hagent/interface-discord";

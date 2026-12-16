@@ -2,13 +2,15 @@
 
 TypeScript でエージェントを組み立てるためのライブラリ群です。モデルと実行ループだけを使うことも、CLI や Web、ホストでのコマンド実行、Agent Skills、永続化、会計、長期記憶を加えることもできます。利用アプリケーションが選んだ機能だけを接続します。
 
-[製品仕様・設計・ロードマップ](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
+[設計と機能の範囲](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
 
-## 予約と Discord
+## はじめに
 
-- [Scheduler](packages/scheduler) は単体でタイマーと定期実行を管理します。[Turns](packages/turns) は Agent の再開予約と累積上限を扱います。
-- [Discord Interface](packages/interface-discord) は既存の discord.js Client に接続します。[接続例](examples/discord.mjs) は単一利用者の設定で、定型通知の配信にモデルを使いません。
-- [Web](packages/interface-web) と [CLI](packages/interface-cli) は一時チャット、追加指示、画像入力に対応します。CLI の単発実行では --temporary、--image、--vision-model を利用できます。画像対応は選択したモデルに依存します。
+ホストは Hagent を呼び出すアプリケーションです。モデルとの通信を担当する Provider と、モデルから呼べる関数（Tool）をホストが選び、Core の `run` に渡します。Web や Discord などの画面・接続先は必要な場合だけ追加します。
+
+- API キーを使わずに動作を確認するには、[ローカルのサンプル](examples/direct.mjs) を下記の手順で実行します。
+- 自分のアプリからモデルを呼ぶには、[Core](packages/core/README.md) と [OpenAI](packages/provider-openai/README.md)、[OpenRouter](packages/provider-openrouter/README.md)、[Gemini](packages/provider-gemini/README.md) のいずれかを組み合わせます。
+- 定期実行だけなら [Scheduler](packages/scheduler/README.md) を単独で使えます。
 
 ## npm からの導入
 
@@ -20,9 +22,9 @@ npm install @hagent/core @hagent/provider-openai
 
 0.x 系では API が変わることがあります。複数の公式パッケージを組み合わせる場合は同じバージョンに揃えてください。[配布物の検証と公開手順](docs/release.md)
 
-## 通信なしで試す
+## モデル API を使わずに試す
 
-Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を使います。サンプルを実行するには、リポジトリのルートでビルドします。
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を使います。[リポジトリ](https://github.com/oz-coden/Hagent) を取得し、ルートで以下を実行します。依存パッケージの取得には通信が必要です。
 
 ```sh
 npm ci --ignore-scripts
@@ -32,6 +34,12 @@ npm run cli -- --help
 ```
 
 [直接実行の例](examples/direct.mjs) は自作 Provider と Tool を Core に渡して `HELLO` を返します。実際にファイルを編集する合成通信のデモは、Ubuntu で `node --test tests/host.test.mjs` を実行してください。ローカルの模擬サーバーが Skill の読み込みとコマンドの実行を要求し、一時ディレクトリ内に関数を作ってテストします。API キーは不要です。
+
+## 会話と定期実行
+
+- [Scheduler](packages/scheduler) は単体でタイマーと定期実行を管理します。[Turns](packages/turns) は Agent の再開予約と累積上限を扱います。
+- [Discord Interface](packages/interface-discord) は既存の discord.js Client に接続します。[接続例](examples/discord.mjs) は単一利用者の設定で、定型通知の配信にモデルを使いません。
+- [Web](packages/interface-web) と [CLI](packages/interface-cli) は一時チャット、追加指示、画像入力に対応します。CLI の単発実行では --temporary、--image、--vision-model を利用できます。画像対応は選択したモデルに依存します。
 
 ## ブラウザから依頼する
 
@@ -109,7 +117,7 @@ unset OPENAI_API_KEY
 
 ## ライブラリから使う
 
-以下はビルド済みのワークスペースで動く ESM の例です。CLI に依存せず、Tool の採否や実行前の許可をアプリで決められます。
+次の例はリポジトリのルートでビルドした後に ESM として実行します。環境変数 `GEMINI_API_KEY` と `MODEL` に Gemini の API キーとモデル ID を指定してください。外部へ送信するため料金が発生する場合があります。CLI に依存せず、Tool の採否や実行前の許可をアプリで決められます。
 
 ```js
 import { run } from "@hagent/core";
@@ -134,11 +142,11 @@ else console.error(result.status, result.error?.message);
 
 | パッケージ | 公開機能 |
 | --- | --- |
-| `@hagent/core` | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
-| `@hagent/provider-openai`、`@hagent/provider-openrouter`、`@hagent/provider-gemini` | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 `@hagent/provider-http` は依存として導入されます。 |
-| `@hagent/interface-cli` | `cli(prompt, options, terminal?)` と継続会話用の `session`。任意の Provider を使い、出力先を差し替えられます。 |
-| `@hagent/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
-| `@hagent/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
+| [`@hagent/core`](packages/core/README.md) | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
+| [`@hagent/provider-openai`](packages/provider-openai/README.md)、[`@hagent/provider-openrouter`](packages/provider-openrouter/README.md)、[`@hagent/provider-gemini`](packages/provider-gemini/README.md) | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 [`@hagent/provider-http`](packages/provider-http/README.md) は依存として導入されます。 |
+| [`@hagent/interface-cli`](packages/interface-cli/README.md) | `cli(prompt, options, terminal?)` と継続会話用の `session`。任意の Provider を使い、出力先を差し替えられます。 |
+| [`@hagent/tool-shell`](packages/tool-shell/README.md) | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
+| [`@hagent/skills`](packages/skills/README.md) | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
 | [`@hagent/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |
 | [`@hagent/storage-sqlite`](packages/storage-sqlite/README.md) | `sqlite` で JSON データをローカルに永続化。 |
 | [`@hagent/accounting`](packages/accounting/README.md) | `accounting` で利用実績を記録。`createBudget` で実行前の予約と実行後の精算を管理。 |
@@ -214,4 +222,4 @@ Ubuntu で `npm run check` を実行すると、型検査とビルド、合成�
 
 対応する QuickJS 管理サービスを用意したホストでは、ビルド後に `node examples/check-sandbox.mjs /run/example/sandbox.sock` を実行して接続を確認できます。パスはホストの設定に合わせてください。実際の Worker と模擬の天気・推論・通知を使い、通常実行の初期化、Program の呼び出しと重複通知の抑制を確認します。OS の隔離設定は別途検証してください。
 
-[Discord Bot の移行確認](docs/discord-migration.md) では、定期通知の組み立て、旧 Program の互換性、送信途中の停止と切り戻しを扱います。
+[Discord Bot の移行確認](docs/discord-migration.md) では、定期通知の組み立て、天気データの形式変換、送信途中の停止と切り戻しを扱います。

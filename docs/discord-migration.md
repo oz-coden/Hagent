@@ -1,13 +1,17 @@
 # Discord Bot の移行確認
 
-## 統合経路
+既存の Discord Bot に予約通知を追加する開発者向けの例です。毎朝 7 時に横浜の予報を調べ、条件に合う日にだけ文章を生成して指定チャンネルへ送ります。新規に構築する場合は、データ移行の手順を省略できます。
 
-[予報通知ホスト](../examples/discord-forecast.mjs) は [定期実行用 Program](../examples/scheduled-program.mjs) に SQLite、回数予算、現在の権限検査、Discord への送信を接続する例です。スケジュールを作成できるのは信頼されたホストに限ります。登録した forecast ハンドラーを起動する前に以下を指定します。
+## 定期通知の組み立て
+
+[予報通知ホスト](../examples/discord-forecast.mjs) は [定期実行用 Program](../examples/scheduled-program.mjs) に SQLite、回数予算、現在の権限検査、Discord への送信を接続する例です。スケジュールを作成できるのは信頼されたホストに限ります。ホストで次の依存先を用意し、`attachForecast({ clock, db, runtime, weather, provider, model, budget, allow, send })` に渡してハンドラーを登録します。
 
 - clock は専用の Job テーブルを持つ Scheduler、db は単一の書き込み元が所有する SQLite ストアです。
 - runtime はホストの隔離環境、weather は天気 Tool、provider と model は単発推論の接続先です。budget は model というキーの要求回数枠を持ちます。費用の見積もりや精算とは別に試行数を記録します。
 - allow(data, method, signal) は作成者と Bot の現在の権限を確認します。send(channel, payload, signal) は送信先の再確認と実際の配送を担当し、送信成功を確認できた場合だけ正常終了します。
 - 予約データの owner と channel はホストが認証済みの情報から決めます。任意のコードや自由入力を送信先の決定に使用しません。
+
+`userId` は予約者の Discord ユーザー ID、`channelId` は通知先のチャンネル ID です。次の例は新規登録時に一度だけ実行し、同じ予約を再起動のたびに作成しないでください。
 
 ```js
 clock.schedule({
@@ -26,7 +30,7 @@ clock.schedule({
 ## 移行前の確認
 
 1. 旧 DB は整合したバックアップから読み取ります。WAL の未反映分を含む複製を用意し、別スキーマの DB を storage-sqlite で直接開きません。新しい保存先を作成し、サーバー設定、モデル、記憶の出所・利用同意・削除状態、利用量、未確定の費用、予約、通知履歴、Program 状態を突き合わせます。
-2. 保存済みコードごとに入力、出力、例外、権限と状態キーを照合します。例えば従来の current.condition と current.temp_c は新しい天気 Tool では condition と temperature です。[変換例](../examples/weather-compat.mjs) はこの形式を参照する Program のみに適用します。全フィールド、検索結果、他の Action との互換性は個別に確認します。QuickJS で前置される input と tools の名前衝突や文字数上限にも注意してください。
+2. 保存済みコードごとに入力、出力、例外、権限と状態キーを照合します。例えば、処理が `current.condition` と `current.temp_c` を読む場合、`@hagent/tool-weather` の出力の `condition` と `temperature` をその形式に変換します。[変換例](../examples/weather-compat.mjs) はこの形式を参照する Program のみに適用します。この例は current に condition、temp_c、humidity だけを追加します。元の API 応答全体は復元しません。QuickJS で前置される input と tools の名前衝突や文字数上限にも注意してください。
 3. 予約ごとに所有者、送信先、タイムゾーン、次回日時、停止状態、期限、Agent 使用許可を照合します。既に実行中だった回と到達不明の通知は自動実行対象から除きます。新規に再登録すると予約 ID が変わるため、旧 ID と配送記録の対応を維持します。
 4. 専用環境で隔離サービス、通信制限、停止、実 Provider の費用、テストチャンネルの閲覧権限、非公開応答、予約取消、通知の到達を確認します。通常の試験は実サービスに接続しません。
 5. 切り替え時は旧ホストの受付と送信を停止し、実行中の処理を照合して差分を反映します。新旧を同時に配送可能にしません。切り戻し時も新ホストを停止し、送信済み・不明の記録を旧側と照合してから再開します。
@@ -35,4 +39,4 @@ clock.schedule({
 
 `npm ci --ignore-scripts` と `npm run check` で、Discord の直接コマンド、検索・ページ取得、予約、権限失効、予算不足、配送不明時の停止と再起動を試験します。テスト専用の子プロセスを送信処理で強制終了します。通常の試験は Program の呼び出しを模擬します。
 
-対応する QuickJS 管理サービスのあるホストでは `node tests/forecast-quickjs.mjs /run/example/sandbox.sock` を実行します。パスはホストの設定に合わせます。SQLite の再オープン、実際の Program、旧天気データ変換を確認します。天気と推論は公式アダプターへの模擬応答、Discord 送信はメモリ上の記録です。本番データは使用しません。
+対応する QuickJS 管理サービスのあるホストでは `node tests/forecast-quickjs.mjs /run/example/sandbox.sock` を実行します。パスはホストの設定に合わせます。SQLite の再オープン、実際の Program、天気データの形式変換を確認します。天気と推論は公式アダプターへの模擬応答、Discord 送信はメモリ上の記録です。本番データは使用しません。

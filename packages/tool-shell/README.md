@@ -12,4 +12,4 @@ const tools = [shell({ cwd: ".", env: { PATH: "/usr/bin:/bin" }, timeoutMs: 3000
 
 run の tools に渡すと、モデルは実行ユーザーの権限で任意のコマンドを実行できます。cwd は開始位置です。env 省略時は親の環境を継承します。標準出力・標準エラー、終了コード、シグナル、期限切れ、切り詰めの有無を含む ShellResult を返します。`invokeTool` からは `result.stdout` などを直接参照できます。モデルへの返却時に Core が JSON に変換します。
 
-[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hagent#readme)

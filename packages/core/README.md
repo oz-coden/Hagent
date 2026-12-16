@@ -17,7 +17,7 @@ console.log(result.status, result.text);
 
 Tool.parameters は同期の draft-07 オブジェクトです。Ajv と ajv-formats で検証し、未知の format は拒否します。実行上限は未指定時に無制限です。必要に応じて maxTurns、maxCalls、signal、authorize を指定してください。
 
-[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hagent#readme)
 
 invokeTool(tool, args, { authorize, signal }) はモデルを介さず検証と認可を経て Tool を直接実行します。画像入力は imageInput(name, mimeType, bytes) で作成し、run の images に渡します。vision(prompt, files) で true（現在のモデル）、モデル名（今回の切り替え）、false（メタデータだけ）を選択します。選択先が実際に画像に対応していることはホストが確認してください。
 

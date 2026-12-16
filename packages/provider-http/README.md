@@ -14,7 +14,7 @@ export function compatible(apiKey, endpoint) {
 
 endpoint には信頼する HTTPS の完全な URL を渡してください。実行時に Bearer 認証で鍵が送られます。任意の第3引数は `{ streamUsage, reasoningDetails }` です。`streamUsage` は既定で true で、使用量を要求します。false で stream_options を省略します。`reasoningDetails` は既定で false です。対応する接続先で true にすると reasoning_details を保存し、後続の要求に含めます。通常の導入では各社の Provider を直接利用できます。
 
-[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+[ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hagent#readme)
 
 ## Provider の設定
 

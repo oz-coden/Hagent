@@ -2,6 +2,8 @@
 
 長期記憶の保存・検索・更新・削除を提供します。保存先を省略するとそのインスタンス内だけで保持します。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。導入コマンドは `npm install @hagent/memory` です。
+
 ```js
 import { memory, memoryTools } from "@hagent/memory";
 

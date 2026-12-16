@@ -2,10 +2,16 @@
 
 `webSearch(provider)` は検索サービスの数にかかわらず、モデルに一つの `web_search` を提供します。入力は query、limit（1〜10、既定 5）、mode です。出力は source と results（url、title、snippet）です。検索結果は外部の参照情報として扱ってください。
 
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系で ESM として利用します。以下の例で使うパッケージは `npm install @hagent/tool-web-search @hagent/core` です。
+
+環境変数 `TAVILY_API_KEY` に API キーを設定します。次の例は外部サービスに接続し、契約に応じて利用枠を消費します。
+
 ```ts
 import { invokeTool } from "@hagent/core";
 import { tavily, webSearch } from "@hagent/tool-web-search";
 
+const apiKey = process.env.TAVILY_API_KEY;
+if (!apiKey) throw new Error("Missing TAVILY_API_KEY");
 const provider = tavily({ apiKey, parameters: { search_depth: "basic" } });
 const tool = webSearch(provider);
 const result = await invokeTool(tool, { query: "Yokohama", limit: 3 });

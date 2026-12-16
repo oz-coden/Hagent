@@ -13,7 +13,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/oz-coden/Hargeness.git",
+    "url": "git+https://github.com/oz-coden/Hagent.git",
     "directory": "packages/sandbox"
   },
   "files": [
