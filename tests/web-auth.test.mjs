@@ -363,3 +363,83 @@ test("authenticated single-user upgrade requires password and ends old sessions"
   assert.equal(users.owner, u.id);
   assert.equal((await api("/manage", token, { action: "view" })).status, 401);
 });
+
+import { memory } from "@hagent/memory";
+test("Web memory checks owner, scope, version and live permissions on every operation", async (t) => {
+  const users = identity({ pepper: randomBytes(32) });
+  const owner = await users.setup("owner", "example-owner");
+  const guest = await users.create(owner.id, "guest", "example-guest");
+  const store = new Map();
+  const mine = memory({ ownerId: owner.id, scope: "home" }, store);
+  const secret = memory({ ownerId: guest.id, scope: "home" }, store).save(
+    "private",
+  );
+  const note = mine.save("alpha");
+  let deny = "";
+  const host = await serveWeb({
+    auth: { ...users, canUse: () => true },
+    agent() {
+      throw Error();
+    },
+    memory: {
+      store,
+      targets: () => ["home", "work"].map((id) => ({ id, name: id })),
+      authorize: (id, q) => id === owner.id && q.operation !== deny,
+    },
+  });
+  t.after(() => host.close());
+  const api = client(host.url);
+  const { token } = await (
+    await api("/login", null, { name: "owner", password: "example-owner" })
+  ).json();
+  const post = (action, data = {}) =>
+    api("/memory", token, {
+      action,
+      scope: "home",
+      ownerId: guest.id,
+      ...data,
+    });
+  assert.deepEqual(
+    (await (await post("list")).json()).items.map((e) => e.text),
+    ["alpha"],
+  );
+  for (const action of ["delete", "disable", "move", "edit"])
+    assert.equal(
+      (await post(action, { ...secret, destination: "work" })).status,
+      403,
+    );
+  assert.equal((await post("delete", { ...note, updatedAt: 0 })).status, 403);
+  assert.equal(
+    (await post("move", { ...note, destination: "other" })).status,
+    403,
+  );
+  for (deny of ["delete", "create", "read"])
+    assert.equal(
+      (await post("move", { ...note, destination: "work" })).status,
+      403,
+    );
+  assert.deepEqual((await (await post("list")).json()).items, []);
+  deny = "";
+  assert.equal(
+    (await post("move", { ...note, destination: "work" })).status,
+    200,
+  );
+  assert.equal(mine.list().length, 0);
+  assert.equal(store.get(secret.id).text, "private");
+  assert.equal(store.get(note.id).scope, "work");
+});
+
+test("Memory revisions advance even within a single clock tick", (t) => {
+  t.mock.method(Date, "now", () => 1000);
+  const store = new Map();
+  const view = memory({ scope: "home", access: () => true }, store);
+  const note = view.save("first");
+  const edited = view.update(note.id, "second");
+  view.setEnabled(note.id, false);
+  const disabled = store.get(note.id);
+  view.move(note.id, "work");
+  const moved = store.get(note.id);
+  assert.ok(note.updatedAt < edited.updatedAt);
+  assert.ok(edited.updatedAt < disabled.updatedAt);
+  assert.ok(disabled.updatedAt < moved.updatedAt);
+});

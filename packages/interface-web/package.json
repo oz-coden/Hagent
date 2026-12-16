@@ -28,6 +28,7 @@
     }
   },
   "dependencies": {
+    "@hagent/memory": "^0.1.2",
     "@hagent/scheduler": "^0.1.1",
     "@hagent/turns": "^0.1.1",
     "@hagent/instructions": "^0.1.1"
