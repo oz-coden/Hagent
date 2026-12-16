@@ -133,3 +133,27 @@ export function publicTools(key: string) {
     webFetch({ allow: () => false }),
   ];
 }
+
+import {
+  programs,
+  quickJS,
+  programTool,
+  programManagementTools,
+  sandboxTool,
+  type State,
+} from "@hargeness/sandbox";
+export function sandboxTools(db: ReturnType<typeof sqlite>) {
+  const runtime = quickJS("/run/example.sock");
+  const host = programs(runtime, {
+    catalog: db.table<string>("programs"),
+    state: db.table<State>("program-state"),
+  });
+  return [
+    sandboxTool(runtime),
+    programTool(host, () => ({
+      tools: publicTools("synthetic"),
+      agent: { generate: ({ prompt }) => prompt },
+    })),
+    ...programManagementTools(host, ["create"], () => false),
+  ];
+}

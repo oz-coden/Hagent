@@ -60,6 +60,9 @@
     },
     {
       "path": "packages/tool-weather"
+    },
+    {
+      "path": "packages/sandbox"
     }
   ]
 }

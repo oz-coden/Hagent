@@ -45,6 +45,7 @@ try {
   for (const name of [
     "tool-web-search",
     "tool-weather",
+    "sandbox",
     "tool-web-fetch",
     "cache",
     "fallback",
@@ -83,7 +84,7 @@ try {
       stdio: "inherit",
     });
   }
-  console.log("Verified thirteen isolated extension installs");
+  console.log("Verified fourteen isolated extension installs");
   writeFileSync(
     join(root, "package.json"),
     JSON.stringify({ private: true, type: "module" }),

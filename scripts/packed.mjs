@@ -3,6 +3,14 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hargeness/" + name);
 switch (name) {
+  case "sandbox": {
+    const host = api.programs({
+      execute: async ({ code }) => ({ value: code, logs: [] }),
+    });
+    host.register("test", "ok");
+    assert.equal((await host.run({ id: "test" })).value, "ok");
+    break;
+  }
   case "tool-web-search":
     assert.equal(api.webSearch(api.exa({ apiKey: "test" })).name, "web_search");
     break;
