@@ -4,13 +4,14 @@ import { programs, quickJS } from "@hargeness/sandbox";
 export function registerForecast({
   clock,
   socketPath,
+  runtime,
   weather,
   generate,
   notify,
   authorize,
   stores,
 }) {
-  const host = programs(quickJS(socketPath), stores);
+  const host = programs(runtime ?? quickJS(socketPath), stores);
   host.register(
     "rain",
     `
@@ -26,7 +27,8 @@ export function registerForecast({
  return false;
  `,
   );
-  clock.register("forecast", async ({ taskId, signal, data }) => {
+  clock.register("forecast", async ({ id, taskId, signal, data }) => {
+    const context = { id, taskId, data: structuredClone(data) };
     const result = await host.run(
       { id: "rain" },
       {
@@ -34,9 +36,12 @@ export function registerForecast({
         input: data,
         stateKey: taskId,
         tools: [weather],
-        agent: { generate },
-        notify,
-        authorize,
+        agent: {
+          generate: (request, active) => generate(request, active, context),
+        },
+        notify: (message, active) => notify(message, active, context),
+        authorize: (access, active) =>
+          authorize ? authorize(access, active, context) : true,
       },
     );
     return result.value;

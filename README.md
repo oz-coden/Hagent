@@ -191,3 +191,5 @@ Ubuntu で `npm run check` を実行すると、型検査とビルド、合成�
 [Sandbox](packages/sandbox) はホストが用意した QuickJS サービスや独自 Runtime に接続します。[定期予報の例](examples/scheduled-program.mjs) は Scheduler に forecast ハンドラーを登録します。ホストが `clock.schedule({ type: "forecast", cron: "0 7 * * *", timezone: "Asia/Tokyo", data: { city: "Yokohama" }, overlap: "skip" })` を設定すると、毎朝 7 時に天気を確認します。降水確率が 50% 以上で当日分が未通知のときだけ、ホストが提供した推論と通知を呼びます。再起動後も状態を維持するには Scheduler と Program の両方に保存先を指定してください。
 
 対応する QuickJS 管理サービスを用意したホストでは、ビルド後に `node examples/check-sandbox.mjs /run/example/sandbox.sock` を実行して接続を確認できます。パスはホストの設定に合わせてください。実際の Worker と模擬の天気・推論・通知を使い、通常実行の初期化、Program の呼び出しと重複通知の抑制を確認します。OS の隔離設定は別途検証してください。
+
+[Discord Bot の移行確認](docs/discord-migration.md) では、定期通知の組み立て、旧 Program の互換性、送信途中の停止と切り戻しを扱います。

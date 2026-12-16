@@ -23,3 +23,19 @@ const bot = createDiscordInterface({
 - commands の独自処理は Agent の待機列を経由しません。権限は独自処理でも必ず検査してください。toolCommand は引数変換・Core の検証・ホストの認可・結果整形を経てモデルを呼ばず実行できます。
 
 返信元の照会中も同じキーの受付順を保持します。照会自体は Bot 全体の実行枠を消費しません。Bot 宛てでない返信、照会失敗、照会中の取消の場合は順番を解放します。
+
+## 構造化された Tool の直接実行
+
+文字列以外を返す Tool には第4引数で表示用の変換関数を渡します。引数と結果の型は Tool から推論されます。コマンドの登録、権限、表示はホストが管理します。
+
+```ts
+import { toolCommand } from "@hargeness/interface-discord";
+import { weather, weatherApi } from "@hargeness/tool-weather";
+
+const command = toolCommand(
+  weather(weatherApi({ apiKey })),
+  interaction => ({ location: interaction.options.getString("city", true) }),
+  interaction => ({ authorize: () => interaction.channelId === allowedChannel }),
+  result => result.location + " " + result.temperature + " °C",
+);
+```

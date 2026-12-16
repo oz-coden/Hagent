@@ -157,3 +157,17 @@ export function sandboxTools(db: ReturnType<typeof sqlite>) {
     ...programManagementTools(host, ["create"], () => false),
   ];
 }
+
+import { toolCommand } from "@hargeness/interface-discord";
+export function weatherCommand() {
+  const forecast = weather(weatherApi({ apiKey: "test" }));
+  const args = () => ({ location: "Yokohama" });
+  // @ts-expect-error A structured value needs an explicit Discord formatter.
+  toolCommand(forecast, args, () => ({}));
+  return toolCommand(
+    forecast,
+    args,
+    () => ({}),
+    (day) => day.temperature.toFixed(1),
+  );
+}

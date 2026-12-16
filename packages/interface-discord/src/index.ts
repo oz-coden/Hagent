@@ -5,7 +5,6 @@ import {
   imageInput,
   type Tool,
   type Options,
-  type Fields,
   type ImageInput,
 } from "@hargeness/core";
 
@@ -20,19 +19,24 @@ export interface Context {
   signal: AbortSignal;
 }
 type Command = (source: ChatInputCommandInteraction) => unknown;
-export function toolCommand(
-  tool: Tool,
-  args: (s: ChatInputCommandInteraction) => Fields,
+export function toolCommand<I extends object, O>(
+  tool: Tool<I, O>,
+  args: (s: ChatInputCommandInteraction) => NoInfer<I>,
   policy: (
     s: ChatInputCommandInteraction,
   ) => Pick<Options, "authorize" | "signal">,
-  format: (output: string) => string = (text) => text,
+  ...format: [O] extends [string]
+    ? [format?: (output: O) => string]
+    : [format: (output: O) => string]
 ): Command {
   return async (s) => {
     await s.deferReply();
     const result = await invokeTool(tool, args(s), policy(s));
+    const content = format[0] ? format[0](result) : result;
+    if (typeof content !== "string")
+      throw Error("Expected Discord text formatter");
     await s.editReply({
-      content: format(result),
+      content,
       allowedMentions: { parse: [] },
     });
   };
