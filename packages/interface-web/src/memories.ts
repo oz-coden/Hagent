@@ -4,6 +4,11 @@ export interface MemoryAccess {
   store: MemoryStore;
   /** Stable owner for a local launch link. Ignored on authenticated hosts. */
   localOwnerId?: string;
+  /** Map server-owned conversation metadata to a host scope. */
+  sourceScope?(
+    userId: string,
+    source: { id: string; group: string | null },
+  ): string;
   targets(userId: string): readonly { id: string; name: string }[];
   authorize(
     userId: string,
@@ -20,7 +25,7 @@ export function memories(
   config: MemoryAccess,
   ownerId: string,
   body: Record<string, unknown>,
-  conversationId?: string,
+  source?: { id: string; group: string | null },
 ) {
   const targets = config
     .targets(ownerId)
@@ -30,20 +35,27 @@ export function memories(
   if (body.action === "targets") return { targets };
   const scope = required(body.scope);
   if (!ids.has(scope)) throw Error("Unknown target");
+  const from = source
+    ? required(
+        config.sourceScope
+          ? config.sourceScope(ownerId, source)
+          : (source.group ?? source.id),
+      )
+    : scope;
   // Cross-scope reads available to an Agent must not expand this management view.
   const view = memory(
     {
       ownerId,
-      ...(conversationId && { conversationId }),
+      ...(source && { conversationId: source.id }),
       scope,
       access: (q) =>
         ids.has(q.to) &&
         (q.to === scope || q.operation === "create") &&
-        config.authorize(ownerId, q) === true,
+        config.authorize(ownerId, { ...q, from }) === true,
     },
     config.store,
   );
-  if (body.action === "save" || (body.action === "remember" && conversationId)) {
+  if (body.action === "save" || (body.action === "remember" && source)) {
     view.save(required(body.text));
     return {};
   }

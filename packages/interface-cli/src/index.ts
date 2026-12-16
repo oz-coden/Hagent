@@ -1,9 +1,49 @@
+import { bindMemory, type RequestMemory } from "@hagent/memory";
 import {
   resolveProfile,
   type Profile,
   type ResolvedSettings,
 } from "@hagent/instructions";
 import { run, type Options, type Result } from "@hagent/core";
+
+export type CliMemory = (context: {
+  prompt: string;
+  signal: AbortSignal;
+  userId?: string;
+  settings?: ResolvedSettings;
+  turnId?: string;
+}) => RequestMemory | undefined;
+
+function attach(
+  provider: Options["provider"],
+  prompt: string,
+  signal: AbortSignal,
+  temporary: boolean,
+  profile: Profile | undefined,
+  open: CliMemory | undefined,
+  terminal: Terminal,
+  turnId?: string,
+) {
+  const userId = profile?.userId;
+  return bindMemory(provider, {
+    settings: () => {
+      if (profile?.userId !== userId) throw Error("Profile changed");
+      return profile && resolveProfile(profile, temporary);
+    },
+    open:
+      !temporary && open
+        ? (settings) =>
+            open({
+              prompt,
+              signal,
+              ...(userId && { userId }),
+              ...(turnId && { turnId }),
+              ...(settings && { settings }),
+            })
+        : undefined,
+    onError: () => terminal.progress?.("[memory] operation failed\n"),
+  });
+}
 
 export interface Terminal {
   output?(text: string): void;
@@ -20,6 +60,7 @@ export async function cli(
   prompt: string,
   options: Options & {
     profile?: Profile;
+    memory?: CliMemory;
     temporary?: boolean;
     temporaryTools?: readonly string[];
   },
@@ -39,8 +80,19 @@ export async function cli(
   try {
     const resolved =
       options.profile && resolveProfile(options.profile, !!options.temporary);
+    const bound = attach(
+      options.provider,
+      prompt,
+      signal,
+      !!options.temporary,
+      options.profile,
+      options.memory,
+      terminal,
+    );
     const result = await run(prompt, {
       ...options,
+      provider: bound.provider,
+      authorize: bound.guard(options.authorize),
       ...(resolved && {
         model: resolved.model,
         system: [options.system, resolved.text].filter(Boolean).join("\n\n"),
@@ -78,6 +130,7 @@ export async function cli(
         plain("[" + result.status + "] " + (result.error?.message ?? "")) +
           "\n",
       );
+    if (result.status === "completed") await bound.finish(result.text, signal);
     return result;
   } finally {
     process.off("SIGINT", cancel);
@@ -95,6 +148,7 @@ import {
 import type { Message, ImageInput } from "@hagent/core";
 
 export interface SessionOptions {
+  memory?: CliMemory;
   profile?: Omit<Profile, "once">;
   agent: (ctx: {
     temporary: boolean;
@@ -132,6 +186,7 @@ function openSession(
     if (
       settings.profile?.userId !== bound ||
       closed ||
+      capturing ||
       state?.status === "running" ||
       state?.status === "waiting" ||
       !Number.isSafeInteger(keep) ||
@@ -153,6 +208,7 @@ function openSession(
     abort: AbortController | undefined,
     timer: string | undefined;
   let running: Promise<Result> | undefined,
+    capturing = false,
     closed = false;
   const clock = scheduler({
     onError: (error) => settings.terminal?.progress?.(String(error)),
@@ -188,8 +244,23 @@ function openSession(
           turnId: t.id,
           data: t.wake?.data,
         });
+        const signal = agent.signal
+          ? AbortSignal.any([agent.signal, control.signal])
+          : control.signal;
+        const boundMemory = attach(
+          agent.provider,
+          t.prompt,
+          signal,
+          !!settings.temporary,
+          profile,
+          settings.memory,
+          settings.terminal ?? {},
+          t.id,
+        );
         const result = await advance(t, {
           ...agent,
+          provider: boundMemory.provider,
+          authorize: boundMemory.guard(agent.authorize),
           ...(resolved && {
             model: resolved.model,
             system: [agent.system, resolved.text].filter(Boolean).join("\n\n"),
@@ -198,9 +269,7 @@ function openSession(
             ),
           }),
           ...(images && { images }),
-          signal: agent.signal
-            ? AbortSignal.any([agent.signal, control.signal])
-            : control.signal,
+          signal,
           ...(settings.temporary && {
             tools: (agent.tools ?? []).filter(
               (tool) =>
@@ -217,6 +286,12 @@ function openSession(
         if (result.status === "completed") {
           history = committedHistory(t);
           ends.push(history.length);
+          capturing = true;
+          try {
+            await boundMemory.finish(result.text, signal);
+          } finally {
+            capturing = false;
+          }
         }
         if (!closed && result.status === "waiting")
           timer = clock.schedule({ type: "resume", at: t.wake!.at });
@@ -242,8 +317,9 @@ function openSession(
     }
     abort?.abort();
   }
-  return {
+  const handle: Session = {
     submit(prompt: string, images?: ImageInput[]) {
+      if (capturing) return running!.then(() => handle.submit(prompt, images));
       if (closed || !prompt.trim())
         throw Error("Inactive session or empty prompt");
       if (state && (state.status === "waiting" || state.status === "running")) {
@@ -300,4 +376,5 @@ function openSession(
       running = undefined;
     },
   };
+  return handle;
 }

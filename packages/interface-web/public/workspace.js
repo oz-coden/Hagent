@@ -410,7 +410,29 @@ export function organizer(request, selectChat, current) {
       );
       const memory = tri(box, "記憶を利用", s.memory),
         history = tri(box, "履歴を検索", s.history);
+      const extraction = select(
+        box,
+        "記憶の自動抽出",
+        [
+          ["", "継承"],
+          ["off", "無効"],
+          ...(catalog.extraction?.models ?? []).map((id) => [
+            "model:" + id,
+            id,
+          ]),
+        ],
+        s.extraction === false
+          ? "off"
+          : s.extraction
+            ? "model:" + s.extraction
+            : "",
+      );
       read.push(({ settings }) => {
+        if (extraction?.value)
+          settings.extraction =
+            extraction.value === "off"
+              ? false
+              : extraction.value.slice("model:".length);
         if (model.value) {
           settings.model = model.value;
           settings.values = Object.fromEntries(
@@ -487,6 +509,7 @@ export function organizer(request, selectChat, current) {
             !Object.keys(once.tools).length &&
             !Object.keys(once.instructions).length &&
             once.history === undefined &&
+            once.extraction === undefined &&
             once.memory === undefined
           )
             once = undefined;

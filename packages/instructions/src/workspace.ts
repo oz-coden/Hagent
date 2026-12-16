@@ -13,6 +13,7 @@ export interface Settings {
   instructions?: Record<string, boolean>;
   text?: string;
   memory?: boolean;
+  extraction?: string | false;
   history?: boolean;
   preset?: string;
 }
@@ -32,6 +33,8 @@ export interface Group extends Preset {
   policy?: Boundaries;
 }
 export interface Catalog {
+  /** Only the host can offer extraction models. No default means off. */
+  extraction?: { models: readonly string[]; defaultModel?: string };
   models: readonly {
     id: string;
     name: string;
@@ -112,6 +115,7 @@ function validate(
   catalog: Catalog,
   state: Workspace,
   preset = false,
+  stored = false,
 ) {
   object(settings);
   check(
@@ -123,11 +127,17 @@ function validate(
         "tools",
         "instructions",
         "memory",
+        "extraction",
         "history",
         "preset",
       ].includes(k),
     ),
   );
+  if (settings.extraction !== undefined && settings.extraction !== false)
+    check(
+      typeof settings.extraction === "string" &&
+        (stored || catalog.extraction?.models.includes(settings.extraction)),
+    );
   if (settings.preset !== undefined)
     check(
       !preset &&
@@ -182,6 +192,15 @@ export function workspace(options: WorkspaceOptions) {
       catalog.models.length &&
         new Set(catalog.models.map((m) => m.id)).size === catalog.models.length,
     );
+    const policy = catalog.extraction;
+    if (policy)
+      check(
+        Array.isArray(policy.models) &&
+          policy.models.every((id) => typeof id === "string" && id.trim()) &&
+          new Set(policy.models).size === policy.models.length &&
+          (policy.defaultModel === undefined ||
+            policy.models.includes(policy.defaultModel)),
+      );
     return { state, catalog };
   }
   function resolve(
@@ -206,6 +225,9 @@ export function workspace(options: WorkspaceOptions) {
       overrides = new Map<string, boolean>();
     let model = catalog.models[0]!,
       values = new Map<string, Value>(),
+      extraction: string | false | undefined = catalog.extraction
+        ? (catalog.extraction.defaultModel ?? false)
+        : undefined,
       memory = true,
       history = true;
     function apply(s: Settings) {
@@ -217,16 +239,17 @@ export function workspace(options: WorkspaceOptions) {
       for (const [k, v] of Object.entries(s.tools ?? {})) tools.set(k, v);
       for (const [k, v] of Object.entries(s.instructions ?? {}))
         overrides.set(k, v);
+      extraction = s.extraction ?? extraction;
       memory = s.memory ?? memory;
       history = s.history ?? history;
     }
     for (const layer of layers) {
-      validate(layer, catalog, state);
+      validate(layer, catalog, state, false, layer !== once);
       if (layer.preset) {
         const p = [...(catalog.presets ?? []), ...state.presets].find(
           (p) => p.id === layer.preset,
         )!;
-        validate(p.settings, catalog, state, true);
+        validate(p.settings, catalog, state, true, true);
         apply(p.settings);
         if (p.settings.text) presets.push(p.settings.text);
       }
@@ -252,6 +275,14 @@ export function workspace(options: WorkspaceOptions) {
         policy: g.policy ?? {},
       })),
       memory: !temporary && memory,
+      extraction:
+        temporary ||
+        !memory ||
+        state.defaults.extraction === false ||
+        (typeof extraction === "string" &&
+          !catalog.extraction?.models.includes(extraction))
+          ? (false as const)
+          : extraction,
       history: !temporary && history,
       tools: catalog.tools.filter(
         (k) =>

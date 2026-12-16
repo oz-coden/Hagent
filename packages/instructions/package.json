@@ -1,6 +1,6 @@
 {
   "name": "@hagent/instructions",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Ordered custom instructions and preset overrides for Hagent",
   "publishConfig": {
     "access": "public",

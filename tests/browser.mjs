@@ -448,6 +448,7 @@ test(
   async (t) => {
     const log = [];
     const notes = new Map();
+    const selectors = [];
     const chats = new Map();
     const host = await serveWeb({
       store: chats,
@@ -459,6 +460,7 @@ test(
       },
       workspace: {
         catalog: () => ({
+          extraction: { models: ["fast", "deep"], defaultModel: "fast" },
           models: [
             {
               name: "Chat",
@@ -477,6 +479,7 @@ test(
         }),
       },
       agent({ settings, temporary }) {
+        selectors.push(settings.extraction);
         return {
           model: "chat",
           provider: {
@@ -513,6 +516,7 @@ test(
     await click("モデル・実行設定");
     await p.getByLabel("モデル").selectOption("chat");
     await p.getByLabel("推論強度").selectOption("low");
+    await p.getByLabel("記憶の自動抽出").selectOption("model:deep");
     await p.getByLabel("解除するまで維持（推論設定を含む）").check();
     await click("適用");
     await p.locator("#preferences").waitFor({ state: "hidden" });
@@ -545,6 +549,7 @@ test(
     await p.locator(".status select").first().selectOption("side");
     await p.getByText("サイドチャット", { exact: true }).waitFor();
     await send("C", "B/C");
+    assert.deepEqual(selectors, ["deep", "fast", false]);
     await actions.waitFor();
     assert.equal(await p.locator('.status option[value="answer"]').count(), 0);
     await click("← 元の会話へ");

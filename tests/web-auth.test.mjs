@@ -384,15 +384,17 @@ test("Web memory checks owner, scope, version and live permissions on every oper
       userId: id === "other" ? guest.id : owner.id,
       temporary: id === "temporary",
       history: [],
-      tasks: [{
-        id: "task",
-        prompt: "hello",
-        createdAt: 1,
-        status: id === "failed" ? "failed" : "completed",
-        excluded: id === "excluded",
-        turns: [],
-        artifacts: [],
-      }],
+      tasks: [
+        {
+          id: "task",
+          prompt: "hello",
+          createdAt: 1,
+          status: id === "failed" ? "failed" : "completed",
+          excluded: id === "excluded",
+          turns: [],
+          artifacts: [],
+        },
+      ],
     });
   }
   const host = await serveWeb({
@@ -474,4 +476,76 @@ test("Memory revisions advance even within a single clock tick", (t) => {
   assert.ok(note.updatedAt < edited.updatedAt);
   assert.ok(edited.updatedAt < disabled.updatedAt);
   assert.ok(disabled.updatedAt < moved.updatedAt);
+});
+
+test("Web remember authorizes from the actual conversation group, not the supplied destination", async (t) => {
+  const { workspace } = await import("@hagent/instructions");
+  const ws = workspace({
+    catalog: () => ({ models: [{ id: "mock", name: "test" }], tools: [] }),
+  });
+  ws.edit(
+    undefined,
+    { kind: "group", revision: 0, name: "A", parent: null, settings: {} },
+    [],
+  );
+  const group = ws.read(undefined).state.groups[0].id;
+  const chats = new Map([
+    [
+      "c",
+      {
+        id: "c",
+        format: 1,
+        history: [],
+        chat: { group, settings: {} },
+        tasks: [
+          {
+            id: "t",
+            prompt: "p",
+            createdAt: 1,
+            status: "completed",
+            turns: [],
+            artifacts: [],
+          },
+        ],
+      },
+    ],
+  ]);
+  const store = new Map(),
+    seen = [];
+  let permit = false;
+  const host = await serveWeb({
+    workspace: ws,
+    store: chats,
+    agent() {
+      throw Error();
+    },
+    memory: {
+      localOwnerId: "local",
+      store,
+      targets: () => [{ id: "B", name: "B" }],
+      authorize(_, q) {
+        seen.push(q);
+        return q.from === q.to || permit;
+      },
+    },
+  });
+  t.after(() => host.close());
+  const token = new URL(host.url).hash.slice(1);
+  const save = () =>
+    client(host.url)("/memory", token, {
+      action: "remember",
+      taskId: "t",
+      conversationId: "c",
+      scope: "B",
+      from: "B",
+      text: "saved",
+    });
+  assert.equal((await save()).status, 403);
+  assert.equal(store.size, 0);
+  assert.deepEqual(seen, [
+    { from: group, to: "B", operation: "create", resource: "memory" },
+  ]);
+  permit = true;
+  assert.equal((await save()).status, 200);
+  assert.equal([...store.values()][0].scope, "B");
 });

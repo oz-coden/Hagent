@@ -416,3 +416,80 @@ test("Discord does not run post-reply memory for failed model requests", async (
   await bot.handle(ask("q"));
   assert.equal(captures, 0);
 });
+
+test("Discord rechecks memory after asynchronous input and before each provider request", async (t) => {
+  const { workspace } = await import("@hagent/instructions");
+  const ws = workspace({
+    catalog: () => ({ models: [{ id: "mock", name: "test" }], tools: [] }),
+  });
+  const disable = () =>
+    ws.edit(
+      "me",
+      {
+        kind: "defaults",
+        revision: ws.read("me").state.revision,
+        settings: { memory: false },
+      },
+      [],
+    );
+  const received = [],
+    calls = [];
+  const bot = createDiscordInterface({
+    client: client(),
+    history: false,
+    profile: () => ({ workspace: ws, userId: "me", authorize: () => true }),
+    async images() {
+      await Promise.resolve();
+      disable();
+      return [];
+    },
+    memory() {
+      calls.push("read");
+      return { items: ["private"] };
+    },
+    agent: agent(async (r) => {
+      received.push(r.messages.map((m) => m.text));
+      return { text: "ok" };
+    }),
+  });
+  t.after(() => bot.close());
+  await bot.handle(ask("public"));
+  assert.deepEqual(calls, []);
+  assert.deepEqual(received, [["public"]]);
+});
+
+test("A changing host profile cannot disclose memory after input preparation", async (t) => {
+  const { workspace } = await import("@hagent/instructions");
+  const ws = workspace({
+    catalog: () => ({ models: [{ id: "mock", name: "test" }], tools: [] }),
+  });
+  let allowed = true,
+    read = false;
+  const sent = [];
+  const bot = createDiscordInterface({
+    client: client(),
+    history: false,
+    profile: () => ({
+      workspace: ws,
+      userId: "me",
+      authorize: () => true,
+      once: { memory: allowed },
+    }),
+    async images() {
+      allowed = false;
+      return [];
+    },
+    memory() {
+      read = true;
+      return { items: ["private"] };
+    },
+    agent: agent(async (r) => {
+      sent.push(r.messages.map((m) => m.text));
+      return { text: "ok" };
+    }),
+  });
+  t.after(() => bot.close());
+  await bot.handle(ask("public"));
+  assert.equal(read, false);
+  assert.deepEqual(sent, [["public"]]);
+});

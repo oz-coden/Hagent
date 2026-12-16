@@ -69,3 +69,7 @@ rewind(n) は先頭から正常完了した n 件を残します。branch(n) と
 ## 個人設定の利用
 
 cli の第 2 引数と session のオプションは profile を受け取れます。例えばログイン後に取得した ID を使い、`profile: { workspace: shared, userId, authorize: id => accounts.session(token)?.id === id && accounts.allowed(id, "cli.use") }` と指定します。継続セッションでは要求・再開ごとに権限と設定を再確認します。利用者が変わる場合は新しいセッションを作成してください。agent が受け取る settings.values の Provider 固有の変換はホストが行います。Tool はホスト提供分と設定の共通部分に限ります。
+
+## 記憶の参照と抽出
+
+`cli` と `session` のオプションに同期関数 `memory({ prompt, signal, userId, settings, turnId })` を指定できます。userId と settings は Profile 使用時、turnId はセッション利用時に渡ります。ホストが許可した場合に `@hagent/memory` の memoryContext の結果を返します。省略時、一時利用、サイドチャットでは参照・抽出しません。モデル要求ごとに再評価し、回答完了後に抽出処理を待ちます。Profile の設定から抽出モデルを渡す場合は Workspace の catalog.extraction を設定します。
