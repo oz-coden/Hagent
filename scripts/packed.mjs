@@ -3,6 +3,43 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hargeness/" + name);
 switch (name) {
+  case "core":
+    assert.equal(
+      await api.invokeTool(
+        { name: "echo", description: "", parameters: {}, execute: () => 5 },
+        {},
+      ),
+      5,
+    );
+    break;
+  case "provider-http":
+    assert.equal(
+      api.chat({ apiKey: "stub" }, "https://example.org").capabilities.tools,
+      true,
+    );
+    break;
+  case "provider-gemini":
+  case "provider-openai":
+  case "provider-openrouter":
+    assert.equal(
+      api[name.slice("provider-".length)]({ apiKey: "stub" }).capabilities
+        .streaming,
+      true,
+    );
+    break;
+  case "skills":
+    assert.equal(
+      await api
+        .skillTool([
+          { name: "demo", description: "demo", read: async () => "text" },
+        ])
+        .execute({ name: "demo" }, { signal: new AbortController().signal }),
+      "text",
+    );
+    break;
+  case "tool-shell":
+    assert.equal(api.shell().name, "shell");
+    break;
   case "sandbox": {
     const host = api.programs({
       execute: async ({ code }) => ({ value: code, logs: [] }),

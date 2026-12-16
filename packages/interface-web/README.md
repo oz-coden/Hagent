@@ -39,3 +39,5 @@ process.once("SIGINT", () => host.close());
 一時チャットは会話ストアに書き込まず、同じホストの稼働中は再接続できます。終了ボタンで破棄します。ホストの agent には temporary が渡ります。システム指示への記憶注入もホスト側で停止してください。許可する Tool 名を temporaryTools に指定します。既定は空です。外部サービスの保存や Tool による副作用は別途管理してください。
 
 turnLimits から maxResumes、maxRequests、maxCalls、deadline を返すと論理タスク単位の上限を指定できます。自律再開の既定は0回です。再開待ちだけが復旧対象で、再開時に agent が受け取る resumeData は予約の追加データです。
+
+一時チャットでも turnLimits の maxRequests、maxCalls、deadline を適用します。自律再開は無効です。

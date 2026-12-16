@@ -62,9 +62,7 @@ test(
     const tool = shell({ cwd, maxBytes: 4, env: { VALUE: "hello" } });
     const controller = new AbortController();
     const run = (command) => tool.execute({ command }, controller);
-    const out = JSON.parse(
-      await run('printf "$VALUE"; printf oops >&2; exit 7'),
-    );
+    const out = await run('printf "$VALUE"; printf oops >&2; exit 7');
     assert.deepEqual(out, {
       code: 7,
       signal: null,
@@ -77,7 +75,7 @@ test(
       { command: "sleep 20" },
       controller,
     );
-    assert.equal(JSON.parse(timeout).timedOut, true);
+    assert.equal(timeout.timedOut, true);
     const pending = run("(sleep 0.5; touch late)& echo ok > ready; wait");
     for (let i = 0; i < 100; i++) {
       if (await readFile(join(cwd, "ready"), "utf8").catch(() => "")) break;

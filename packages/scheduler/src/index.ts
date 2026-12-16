@@ -387,6 +387,7 @@ export function scheduler(options: Settings = {}) {
       return true;
     },
     resume(id: string) {
+      if (stopped) throw Error("Stopped");
       const j = get(id);
       if (j.state !== "paused") return false;
       j.state = "active";

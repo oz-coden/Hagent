@@ -196,3 +196,93 @@ test("vision selection survives manual and automatic wakes, and denies revoked a
     );
   }
 });
+
+test("temporary CLI retains host limits without exposing wake", async (t) => {
+  for (const limits of [{ maxRequests: 0 }, { deadline: 0 }]) {
+    let calls = 0;
+    const s = session({
+      temporary: true,
+      limits: { maxResumes: 2, ...limits },
+      agent: () =>
+        model(async () => {
+          calls++;
+          return { text: "ok" };
+        }),
+    });
+    t.after(() => s.close());
+    assert.equal((await s.submit("test")).status, "limited");
+    assert.equal(calls, 0);
+  }
+});
+test("CLI recovers from agent setup failure and owns its history", async (t) => {
+  let first = true;
+  const seen = [];
+  const s = session({
+    agent: () => {
+      if (first) {
+        first = false;
+        throw Error("setup");
+      }
+      return model(async ({ messages }) => {
+        seen.push(messages.map((m) => m.text));
+        return { text: "done" };
+      });
+    },
+  });
+  t.after(() => s.close());
+  await assert.rejects(async () => s.submit("lost"), /setup/);
+  const result = await s.submit("first");
+  result.messages[0].text = "edited";
+  await s.submit("second");
+  assert.deepEqual(seen, [["first"], ["first", "done", "second"]]);
+});
+test("one turn cannot consume its remaining request twice", async () => {
+  const state = turn("start", { maxResumes: 0, maxRequests: 1 });
+  const gate = Promise.withResolvers();
+  let requests = 0;
+  const config = model(async () => {
+    if (++requests === 1) await gate.promise;
+    return { text: "ok" };
+  });
+  const first = advance(state, config);
+  try {
+    await assert.rejects(advance(state, config), /in progress/);
+  } finally {
+    gate.resolve();
+    await first;
+  }
+  assert.equal(requests, 1);
+});
+
+test("CLI history is detached from the returned result", async (t) => {
+  const seen = [];
+  const s = session({
+    agent: () =>
+      model(async ({ messages }) => {
+        seen.push(messages.map((m) => m.text));
+        return { text: "done" };
+      }),
+  });
+  t.after(() => s.close());
+  const first = await s.submit("original");
+  first.messages[0].text = "changed";
+  await s.submit("later");
+  assert.deepEqual(seen[1], ["original", "done", "later"]);
+});
+
+test("simultaneous manual inputs claim a waiting CLI turn once", async (t) => {
+  const prompts = [];
+  const cli = session({
+    limits: { maxResumes: 1 },
+    agent: () =>
+      model(async ({ messages }) => {
+        prompts.push(messages.at(-1).text);
+        return prompts.length === 1 ? later : { text: "ok" };
+      }),
+  });
+  t.after(() => cli.close());
+  assert.equal((await cli.submit("start")).status, "waiting");
+  const results = await Promise.all([cli.submit("one"), cli.submit("two")]);
+  assert.equal(results[0], results[1]);
+  assert.deepEqual(prompts, ["start", "one\ntwo"]);
+});

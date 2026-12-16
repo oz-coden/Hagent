@@ -669,3 +669,30 @@ test("persistent scheduled turn resumes once after restart, manual steering repl
   );
   assert.deepEqual(seen, ["start", "check", "start", "now"]);
 });
+
+test("temporary web requests respect the host turn budget", async (t) => {
+  let calls = 0;
+  const web = await serveWeb({
+    turnLimits: () => ({ maxRequests: 0, maxResumes: 2 }),
+    agent: () => ({
+      model: "demo",
+      provider: {
+        capabilities,
+        async generate() {
+          calls++;
+          return { text: "ok" };
+        },
+      },
+    }),
+  });
+  t.after(() => web.close());
+  const api = client(web);
+  const res = await api.request("/tasks", { prompt: "test", temporary: true });
+  assert.equal(res.status, 202);
+  const { conversationId: id } = await res.json();
+  const chats = await api.waitFor((map) =>
+    ["completed", "failed", "limited"].includes(map.get(id)?.tasks[0]?.status),
+  );
+  assert.equal(chats.find((c) => c.id === id).tasks[0].status, "limited");
+  assert.equal(calls, 0);
+});

@@ -120,19 +120,28 @@ if (result.status === "completed") console.log(result.text);
 else console.error(result.status, result.error?.message);
 ```
 
-同じ設定の次の依頼に `history: result.messages` を渡すと会話を継続できます。中断した一連の Tool 呼び出しは履歴に含まれない場合があります。副作用は個別に確認してください。Core の回数上限は未指定時に無制限です。`onEvent` は同期の観測用で、例外を投げない関数を使います。`usage` はモデル要求ごとの最終報告値で、未報告は `undefined` です。原価は推定しません。
+正常完了した場合だけ、同じ設定の次の依頼に `history: result.messages` を渡すと会話を継続できます。中断した一連の Tool 呼び出しは履歴に含まれない場合があります。副作用は個別に確認してください。Core の回数上限は未指定時に無制限です。`onEvent` は同期の観測用で、例外を投げない関数を使います。`usage` はモデル要求ごとの最終報告値で、未報告は `undefined` です。原価は推定しません。
 
 | パッケージ | 公開機能 |
 | --- | --- |
 | `@hargeness/core` | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
 | `@hargeness/provider-openai`、`@hargeness/provider-openrouter`、`@hargeness/provider-gemini` | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 `@hargeness/provider-http` は依存として導入されます。 |
-| `@hargeness/interface-cli` | `cli(prompt, options, terminal?)`。任意の Provider を使い、出力先を差し替えられます。 |
+| `@hargeness/interface-cli` | `cli(prompt, options, terminal?)` と継続会話用の `session`。任意の Provider を使い、出力先を差し替えられます。 |
 | `@hargeness/tool-shell` | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
 | `@hargeness/skills` | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
 | [`@hargeness/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |
 | [`@hargeness/storage-sqlite`](packages/storage-sqlite/README.md) | `sqlite` で JSON データをローカルに永続化。 |
-| [`@hargeness/accounting`](packages/accounting/README.md) | `accounting` でモデル要求や外部操作を集計し、複数の利用枠を適用。 |
+| [`@hargeness/accounting`](packages/accounting/README.md) | `accounting` で利用実績を記録。`createBudget` で実行前の予約と実行後の精算を管理。 |
 | [`@hargeness/memory`](packages/memory/README.md) | `memory` と `memoryTools` でホストと Agent が長期記憶を利用。 |
+| [`@hargeness/interface-discord`](packages/interface-discord/README.md) | `createDiscordInterface` で既存の Client に接続。`toolCommand` はモデルを使わずに Tool を実行。 |
+| [`@hargeness/scheduler`](packages/scheduler/README.md) | `scheduler` で任意の処理を予約。モデルや永続化は任意。 |
+| [`@hargeness/turns`](packages/turns/README.md) | `turn` と `advance` で再開時の上限と履歴を管理。`scheduleTools` は許可した予約操作を公開。 |
+| [`@hargeness/cache`](packages/cache/README.md) | `createCache` で範囲別の一時保存、強制更新、同時取得の共有を管理。 |
+| [`@hargeness/fallback`](packages/fallback/README.md) | `createFallback` で候補の順番と切り替え条件を指定。 |
+| [`@hargeness/tool-web-search`](packages/tool-web-search/README.md) | `webSearch` に Tavily、Brave、Exa または独自の検索処理を接続。 |
+| [`@hargeness/tool-web-fetch`](packages/tool-web-fetch/README.md) | `webFetch` で静的ページを取得し、保存した本文を範囲指定で参照。 |
+| [`@hargeness/tool-weather`](packages/tool-weather/README.md) | `weather` に WeatherAPI または独自の予報取得処理を接続。 |
+| [`@hargeness/sandbox`](packages/sandbox/README.md) | `execute` と `programs` でホストが提供する隔離環境を利用。 |
 
 Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
@@ -174,7 +183,7 @@ Responses は `store: false` で動作します。ホストは同じモデルと
 
 ## 検証
 
-Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。拡張 8 パッケージは個別の導入と実行も検査します。
+Ubuntu で `npm run check` を実行すると、型検査とビルド、合成通信・実プロセスを使う自動テスト、npm アーカイブの別環境への導入、外部 TypeScript プロジェクトでの型検査（`strict: true`、`types: []`、`skipLibCheck: false`）と直接実行を確認します。全パッケージをそれぞれ宣言した依存先と一緒に別ディレクトリへ導入し、公開エントリーポイントを確認します。
 
 ビルド後の `npm run test:browser` はインストール済みの Google Chrome を使い、タブを閉じている間の Shell 実行、再接続、追加指示、成果物のダウンロードと取消を検証します。Chromium を使う場合は `CHROME_PATH` に実行ファイルの絶対パスを指定してください。CI は Node.js 24 と 26 で両方の手順を実行します。実サービスへの推論要求は送りません。
 

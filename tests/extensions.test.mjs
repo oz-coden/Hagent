@@ -415,3 +415,16 @@ test("unknown record versions are rejected before recovery", () => {
     /Unsupported/,
   );
 });
+
+test("direct memory tools return typed values without JSON parsing", async () => {
+  const { invokeTool } = await import("@hargeness/core");
+  const { memory, memoryTools } = await import("@hargeness/memory");
+  const [save, search, update, remove] = memoryTools(
+    memory({ scope: "demo" }),
+    ["save", "search", "update", "delete"],
+  );
+  const entry = await invokeTool(save, { text: "old" });
+  const changed = await invokeTool(update, { id: entry.id, text: "new" });
+  assert.deepEqual(await invokeTool(search, { query: "new" }), [changed]);
+  assert.equal(await invokeTool(remove, { id: entry.id }), true);
+});

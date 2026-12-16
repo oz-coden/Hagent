@@ -103,7 +103,9 @@ export async function discoverSkills(
   });
 }
 
-export function skillTool(skills: readonly Skill[]): Tool {
+export function skillTool(
+  skills: readonly Skill[],
+): Tool<{ name: string; path?: string }, string> {
   const selected = new Map(skills.map((skill) => [skill.name, skill]));
   if (!selected.size || selected.size !== skills.length)
     throw new Error("Select distinct skills");

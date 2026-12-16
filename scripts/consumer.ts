@@ -171,3 +171,34 @@ export function weatherCommand() {
     (day) => day.temperature.toFixed(1),
   );
 }
+
+import { chat } from "@hargeness/provider-http";
+export async function directOperations() {
+  const [save, search, remove] = memoryTools(memory({ scope: "example" }), [
+    "save",
+    "search",
+    "delete",
+  ]);
+  const entry: MemoryEntry = await invokeTool(save, { text: "demo" });
+  const found: MemoryEntry[] = await invokeTool(search, { query: "demo" });
+  const removed: boolean = await invokeTool(remove, { id: entry.id });
+  const [list, create] = scheduleTools(
+    scheduler(),
+    ["list", "create"],
+    () => true,
+  );
+  const jobs: Job[] = await invokeTool(list, {});
+  const id: string = await invokeTool(create, {
+    schedule: { type: "test", after: 100 },
+  });
+  const out = await invokeTool(shell(), { command: "echo hello" });
+  const text: string = out.stdout;
+  // @ts-expect-error An ID cannot be used as a memory search.
+  await invokeTool(search, { id: "x" });
+  // @ts-expect-error The shell requires a string command.
+  await invokeTool(shell(), { command: 123 });
+  const provider = chat({ apiKey: "example" }, "https://example.org", {
+    streamUsage: false,
+  });
+  return { found, removed, jobs, id, text, provider };
+}

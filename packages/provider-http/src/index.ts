@@ -114,7 +114,7 @@ export async function* events(
   }
 }
 
-function message(m: Message, router: boolean) {
+function message(m: Message, reasoningDetails: boolean) {
   if (m.role === "user")
     return {
       role: m.role,
@@ -133,7 +133,9 @@ function message(m: Message, router: boolean) {
   return {
     role: m.role,
     content: m.text || null,
-    reasoning_details: router ? m.metadata?.reasoning_details : undefined,
+    reasoning_details: reasoningDetails
+      ? m.metadata?.reasoning_details
+      : undefined,
     tool_calls: m.calls?.length
       ? m.calls.map((call) => ({
           type: "function",
@@ -169,11 +171,18 @@ function collect(chunks: Map<number, Fragment>, delta: Fields) {
   chunks.set(index, item);
 }
 
+export interface ChatOptions {
+  /** Request usage snapshots through stream_options. Defaults to true. */
+  streamUsage?: boolean;
+  /** Round-trip reasoning_details in assistant messages. Defaults to false. */
+  reasoningDetails?: boolean;
+}
+
 /** Shared Chat Completions wire format. No automatic request retries. */
 export function chat(
   connection: Connection,
   url: string,
-  router: boolean,
+  { streamUsage = true, reasoningDetails = false }: ChatOptions = {},
 ): Provider {
   return {
     capabilities: { streaming: true, tools: true },
@@ -182,10 +191,10 @@ export function chat(
       const body = {
         model,
         stream: true,
-        stream_options: router ? undefined : { include_usage: true },
+        stream_options: streamUsage ? { include_usage: true } : undefined,
         messages: [
           ...(system ? [{ role: "system", content: system }] : []),
-          ...req.messages.map((m) => message(m, router)),
+          ...req.messages.map((m) => message(m, reasoningDetails)),
         ],
         tools: tools.length
           ? tools.map((def) => ({ type: "function", function: def }))
@@ -221,7 +230,7 @@ export function chat(
           const delta = object(choice.delta ?? {});
           const parts = list(delta.tool_calls);
           const content = string(delta.content ?? delta.refusal ?? "");
-          // OpenRouter may repeat the terminal reason in its final usage chunk.
+          // Some services repeat the terminal reason in its final usage chunk.
           if (
             finish &&
             (parts.length ||
@@ -233,7 +242,7 @@ export function chat(
             text += content;
             req.onText(content);
           }
-          if (router) details.push(...list(delta.reasoning_details));
+          if (reasoningDetails) details.push(...list(delta.reasoning_details));
           for (const part of parts) collect(chunks, part);
           if (choice.finish_reason != null)
             finish = string(choice.finish_reason);

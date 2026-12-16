@@ -1,6 +1,7 @@
 import { scheduler } from "@hargeness/scheduler";
 import {
   advance,
+  committedHistory,
   turn,
   type Limits,
   type Turn as LogicalTurn,
@@ -186,8 +187,11 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       const state = (t.checkpoint ??= turn(
         t.prompt,
         c.temporary
-          ? { maxResumes: 0 }
-          : (options.turnLimits?.(ids) ?? { maxResumes: 0 }),
+          ? { ...options.turnLimits?.(ids), maxResumes: 0 }
+          : (options.turnLimits?.(ids) ?? {
+              ...options.turnLimits?.(ids),
+              maxResumes: 0,
+            }),
         c.history,
         t.id,
       ));
@@ -254,11 +258,7 @@ export function tasks(options: WebOptions, notify: (event: unknown) => void) {
       if (result.status === "completed") {
         t.turns.at(-1)!.text = result.text;
         // A resumed prompt belongs to the same committed turn on restore.
-        c.history = result.messages.map((m) => {
-          if (m.role !== "user" || !m.images) return m;
-          const { images, ...rest } = m;
-          return rest;
-        });
+        c.history = committedHistory(state);
       }
       if (result.error) options.onError?.(result.error);
     } catch (error) {

@@ -136,7 +136,7 @@ test("host policy applies to direct and tool operations", async () => {
   const s = scheduler({ now: () => 0 }),
     id = s.schedule({ type: "run", after: 100 });
   const [list, cancel] = scheduleTools(s, ["list", "cancel"], () => false);
-  assert.equal(await invokeTool(list, {}), "[]");
+  assert.deepEqual(await invokeTool(list, {}), []);
   await assert.rejects(invokeTool(cancel, { id }), /Denied/);
   await assert.rejects(invokeTool(cancel, {}), /Invalid/);
   assert.ok(s.pause(id));
@@ -243,4 +243,30 @@ test("grace period includes queue latency and accepts its exact boundary", async
     );
     await s.stop();
   }
+});
+
+test("resume after stop cannot reactivate a persisted paused job", async () => {
+  const store = new Map(),
+    clock = scheduler({ store });
+  const id = clock.schedule({ type: "check", after: 1000 });
+  clock.pause(id);
+  await clock.stop();
+  assert.throws(() => clock.resume(id), /Stopped/);
+  assert.equal(scheduler({ store }).get(id).state, "paused");
+});
+
+test("direct schedule operations keep native return values", async (t) => {
+  const s = scheduler({ now: () => 0 });
+  t.after(() => s.stop());
+  const [create, list, get, cancel, history] = scheduleTools(
+    s,
+    ["create", "list", "get", "cancel", "history"],
+    () => true,
+  );
+  const id = await invokeTool(create, {
+    schedule: { type: "note", after: 100 },
+  });
+  assert.deepEqual(await invokeTool(list, {}), [await invokeTool(get, { id })]);
+  assert.equal(await invokeTool(cancel, { id }), true);
+  assert.equal((await invokeTool(history, { id }))[0].status, "cancelled");
 });
