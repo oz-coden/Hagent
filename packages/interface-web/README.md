@@ -110,3 +110,39 @@ const host = await serveWeb({ auth, agent });
 ホスト独自の権限名は permissions、利用枠名は allowances に列挙します。未登録の項目を含むロールは管理画面から変更できません。実際の Tool の公開や利用枠の適用はホストで行います。利用量は利用者 ID を渡した userLimits で記録し、原価の換算と確定はホストが行います。metrics に全体と user の両方の集計軸を持つ createMetrics の戻り値を渡すと Tool 実行回数も表示します。全体には削除済み利用者の消費も残り、ロール別では現在の所属者だけを数えます。
 
 削除を提供する場合は削除可能な会話ストアと、記憶などホスト側の個人データを消す async purge(userId) を指定します。無効化後に名前を入力して削除を確定します。アカウント、会話、ホスト側データの順に消去します。ストアをまたぐ処理は一括でロールバックできません。失敗時は表示された ID で残存データを確認し、消去を完了してください。
+
+## チャットグループとプリセット
+
+`workspace` を指定すると、サイドバーからグループを作成し、個人の既定値、プリセット、カスタム指示を編集できます。新規チャットは開いているグループに入ります。既存の会話は「会話設定」で移動します。「今回のみ」は次の新規タスクだけに適用され、実行中のタスクがある場合はキューに入ります。
+
+```js
+const host = await serveWeb({
+  auth,
+  store: db.table("conversations"),
+  workspace: {
+    store: db.table("workspace"),
+    catalog(userId) {
+      return {
+        models: [{
+          id: "example", name: "Example",
+          fields: {
+            effort: { name: "推論強度", type: "select",
+              choices: ["low", "high"], default: "low" }
+          }
+        }],
+        tools: ["weather"],
+        presets: [{ id: "short", name: "要約", settings: { text: "短く要約してください。" } }],
+      };
+    },
+  },
+  agent({ userId, settings }) {
+    return makeAgent(userId, settings.model, settings.values);
+  },
+});
+```
+
+- 上の makeAgent はホストで用意する関数です。catalog にはその利用者に提供できる公開情報だけを返します。先頭モデルが既定です。モデル ID は Provider に渡す実際の名前を指定します。認証なしの利用では userId は undefined です。設定の保存先を省くとホスト終了時に失われます。会話と設定は別テーブルに保存し、一緒にバックアップしてください。
+- ホストの defaults、個人、親から子のグループ、会話、今回の順に解決します。各段階でプリセットを先に適用します。設定値はモデルを明示した階層で指定し、別モデルに変えるとリセットします。select、multiSelect、boolean、number、string の値を実行時に検査します。モデル固有の値はホストが Provider 用に変換してください。
+- Tool は catalog と agent が共に提供する範囲に限ります。一時チャットでは temporaryTools でも制限します。個人の指示は順序と有効状態を持ち、プリセットなどで有効状態を上書きできます。利用者の追加指示は agent の system の後に連結します。アクセス制御はホストのコードで行ってください。
+- 記憶と履歴検索は settings.memory、settings.history で利用意向を受け取ります。無効時は memory_ で始まる Tool と history_search をそれぞれ除外します。独自の検索や情報注入もホストで制限してください。settings.groups は親から子への ID 列、settings.scopes は利用者のグループと方向別の参照設定です。ホストは共通の親を付けて Scope に渡し、本人確認と権限による制約を重ねます。画面の設定だけで外部の保存先にはアクセスしません。
+- グループ移動は次回から継承内容を変えます。既存の会話履歴と保存済みの記憶は書き換えません。使用中のグループ・プリセット・指示を削除するには、先に所属や参照を外してください。実行中や再開待ちの会話は終了後に移動できます。

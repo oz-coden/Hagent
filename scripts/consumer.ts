@@ -72,6 +72,10 @@ export async function extensions(provider: Provider) {
   const ledger = accounting(db.table<Charge>("charges"));
   const notes = memory({ scope: "a" }, db.table<MemoryEntry>("notes"));
   const web = await serveWeb({
+    workspace: {
+      store: db.table<import("@hagent/interface-web").Workspace>("workspace"),
+      catalog: () => ({ models: [{ id: "test", name: "Test" }], tools: [] }),
+    },
     store: db.table<Conversation>("web"),
     agent({ taskId, publish }) {
       publish("hello.txt", "Hello");

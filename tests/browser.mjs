@@ -353,3 +353,92 @@ test(
     );
   },
 );
+
+test(
+  "Web groups inherit live defaults and request overrides expire",
+  { timeout: 30000 },
+  async (t) => {
+    const observed = [];
+    const host = await serveWeb({
+      workspace: {
+        catalog: () => ({
+          models: [
+            { id: "a", name: "Alpha" },
+            { id: "b", name: "Beta" },
+          ],
+          tools: [],
+        }),
+      },
+      agent({ settings }) {
+        observed.push(settings);
+        return {
+          model: "host",
+          system: "host",
+          provider: {
+            capabilities: { streaming: false, tools: false },
+            async generate({ model, system }) {
+              return { text: model + " - " + system.replaceAll("\n", " ") };
+            },
+          },
+        };
+      },
+    });
+    t.after(() => host.close());
+    const browser = await chromium.launch(
+      process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: "chrome" },
+    );
+    t.after(() => browser.close());
+    const p = await browser.newPage();
+    p.setDefaultTimeout(4500);
+    p.on("pageerror", (e) => console.error(e));
+    await p.goto(host.url);
+    const click = (name) =>
+      p.getByRole("button", { name, exact: true }).click();
+    let depth = 0;
+    for (const name of ["A", "B", "C", "D"]) {
+      await click("＋ グループ");
+      await p.getByLabel("名前").fill(name);
+      if (!depth) await p.getByLabel("モデル").selectOption("b");
+      await p.getByLabel("追加指示", { exact: true }).fill(name);
+      await click("保存");
+      await p.locator("#preferences").waitFor({ state: "hidden" });
+      await p.locator(".folder").filter({ hasText: name }).click();
+      depth++;
+    }
+    async function send(i, model) {
+      await p.locator("footer textarea").fill("question " + i);
+      await p.click("#send");
+      await p.locator(".text").nth(i).waitFor();
+      await p
+        .locator(".text")
+        .nth(i)
+        .filter({ hasText: model + " - host A B C D" })
+        .waitFor();
+    }
+    await send(0, "b");
+    await click("今回のみ");
+    await p.getByLabel("モデル").selectOption("a");
+    await click("適用");
+    await send(1, "a");
+    await send(2, "b");
+    assert.equal(observed[0].groups.length, 4);
+    await p.reload();
+    await p.getByRole("button", { name: "D", exact: true }).waitFor();
+    await click("会話設定");
+    await p.getByLabel("所属グループ").selectOption("");
+    p.once("dialog", (d) => d.accept());
+    await click("保存");
+    await p.locator("#preferences").waitFor({ state: "hidden" });
+    await p.locator("nav button").waitFor();
+    await p.locator("footer textarea").fill("after move");
+    await p.click("#send");
+    await p.locator(".text").nth(3).filter({ hasText: "a - host" }).waitFor();
+    assert.equal(observed[3].groups.length, 0);
+    assert.equal(
+      (await p.locator(".text").first().textContent()).replace(/\s+/g, " "),
+      "b - host A B C D",
+    );
+  },
+);

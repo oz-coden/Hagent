@@ -1,3 +1,10 @@
+import {
+  workspace,
+  type WorkspaceOptions,
+  type ChatSettings,
+  type Settings,
+  type ResolvedSettings,
+} from "./workspace.js";
 import { scheduler } from "@hagent/scheduler";
 import {
   advance,
@@ -23,6 +30,7 @@ interface Turn {
   tools: { name: string; output?: string }[];
 }
 interface Task {
+  once?: Settings;
   checkpoint?: LogicalTurn;
   images?: ImageInput[];
   additions?: string[];
@@ -34,6 +42,7 @@ interface Task {
   artifacts: Artifact[];
 }
 export interface Conversation {
+  chat?: ChatSettings;
   userId?: string;
   temporary?: boolean;
   format: 1;
@@ -49,6 +58,7 @@ export interface WebStore {
 }
 
 export interface TaskContext {
+  settings?: ResolvedSettings;
   userId?: string;
   temporary: boolean;
   resumeData?: unknown;
@@ -75,6 +85,7 @@ export interface WebAuth {
 }
 
 export interface WebOptions {
+  workspace?: WorkspaceOptions;
   auth?: WebAuth;
   publicOrigin?: string;
   legacyOwnerId?: string;
@@ -107,8 +118,9 @@ function completedHistory(history: Message[]) {
 function visible(c: Conversation) {
   return {
     id: c.id,
+    ...(c.chat && { chat: c.chat }),
     temporary: !!c.temporary,
-    tasks: c.tasks.map(({ artifacts, checkpoint, images, ...task }) => ({
+    tasks: c.tasks.map(({ artifacts, checkpoint, images, once, ...task }) => ({
       ...task,
       artifacts: artifacts.map(({ id, name, data }) => ({
         id,
@@ -123,6 +135,8 @@ export function tasks(
   options: WebOptions,
   notify: (event: unknown, userId?: string) => void,
 ) {
+  const ws = options.workspace && workspace(options.workspace);
+  const emptyChat = (): ChatSettings => ({ group: null, settings: {} });
   const conversations = new Map<string, Conversation>();
   const active = new Map<
     string,
@@ -184,6 +198,8 @@ export function tasks(
       conversations.has(c.id)
     )
       throw new Error("Unsupported conversation");
+    if (c.chat && !ws)
+      throw Error("Workspace required for configured conversations");
     const restored = structuredClone({
       ...c,
       history: completedHistory(c.history),
@@ -245,7 +261,14 @@ export function tasks(
         c.history,
         t.id,
       ));
+      const settings = ws?.resolve(
+        c.userId,
+        c.chat ?? emptyChat(),
+        t.once,
+        !!c.temporary,
+      );
       const agent = options.agent({
+        ...(settings && { settings: structuredClone(settings) }),
         temporary: !!c.temporary,
         resumeData: state.wake?.data,
         ...ids,
@@ -273,12 +296,21 @@ export function tasks(
         : controller.signal;
       const result = await advance(state, {
         ...agent,
+        ...(settings && {
+          model: settings.model,
+          system: [agent.system, settings.text].filter(Boolean).join("\n\n"),
+          tools:
+            agent.tools?.filter((tool) => settings.tools.includes(tool.name)) ??
+            [],
+        }),
         signal,
         ...(t.images && !state.wake && { images: t.images }),
         ...(c.temporary && {
           tools:
-            agent.tools?.filter((tool) =>
-              options.temporaryTools?.includes(tool.name),
+            agent.tools?.filter(
+              (tool) =>
+                options.temporaryTools?.includes(tool.name) &&
+                (!settings || settings.tools.includes(tool.name)),
             ) ?? [],
         }),
         onEvent(event) {
@@ -354,7 +386,41 @@ export function tasks(
   }
 
   return {
+    configure(userId: string | undefined, body: Record<string, unknown>) {
+      if (!ws) throw Error();
+      const owned = Array.from(conversations.values()).filter(
+        (c) => c.userId === userId,
+      );
+      if (body.kind === "chat") {
+        const c = owned.find((c) => c.id === body.id);
+        if (
+          !c ||
+          c.temporary ||
+          active.has(c.id) ||
+          c.tasks.some((t) => t.status === "waiting")
+        )
+          throw Error();
+        const chat = {
+          group: body.parent as string | null,
+          settings: body.settings as Settings,
+        };
+        if ((c.chat?.group ?? null) !== chat.group && body.confirm !== true)
+          throw Error();
+        ws.resolve(userId, chat);
+        const next = { ...c, chat };
+        save(next);
+        c.chat = chat;
+      } else {
+        ws.edit(
+          userId,
+          body,
+          owned.map((c) => c.chat ?? emptyChat()),
+        );
+        notify({ workspace: ws.read(userId) }, userId);
+      }
+    },
     async purge(userId: string) {
+      ws?.purge(userId);
       for (const [id, c] of conversations) {
         if (c.userId !== userId) continue;
         const run = active.get(id);
@@ -393,6 +459,7 @@ export function tasks(
     owns: (id: string, userId: string | undefined) =>
       conversations.has(id) && conversations.get(id)?.userId === userId,
     snapshot: (userId?: string) => ({
+      ...(ws && { workspace: ws.read(userId) }),
       conversations: Array.from(conversations.values())
         .filter((c) => c.userId === userId)
         .map(visible),
@@ -412,12 +479,16 @@ export function tasks(
       follow = false,
       images?: ImageInput[],
       userId?: string,
+      group?: string | null,
+      once?: Settings,
     ) {
       if (closed) throw new Error("Host stopped");
       const c: Conversation | undefined =
         id === undefined
           ? {
               format: 1,
+              ...(ws &&
+                !temporary && { chat: { group: group ?? null, settings: {} } }),
               ...(userId && { userId }),
               ...(temporary && { temporary: true }),
               id: crypto.randomUUID(),
@@ -426,10 +497,17 @@ export function tasks(
             }
           : conversations.get(id);
       if (!c || c.userId !== userId || (temporary && !c.temporary)) return;
+      if (ws) {
+        try {
+          ws.resolve(userId, c.chat ?? emptyChat(), once, !!c.temporary);
+        } catch {
+          return;
+        }
+      } else if (once || group) return;
       const current = c.tasks.find(
         (t) => t.status === "running" || t.status === "waiting",
       );
-      if (follow && current?.checkpoint) {
+      if (follow && !once && current?.checkpoint) {
         if (images?.length) throw Error("Attach images to a new task");
         const state = current.checkpoint;
         if (state.status === "waiting" || state.status === "running") {
@@ -450,6 +528,7 @@ export function tasks(
         }
       }
       const task: Task = {
+        ...(once && { once }),
         ...(images?.length && { images }),
         id: crypto.randomUUID(),
         prompt,

@@ -260,3 +260,5 @@ unset HAGENT_OWNER_PASSWORD
 表示された URL で owner と指定したパスワードを入力します。再起動は同じ作業ディレクトリで `export HAGENT_PEPPER="$(cat "$HOME/.hagent-pepper")"` を実行し、 `node examples/web-login.mjs` を実行します。既定の保存先は web-login.sqlite です。複数利用者、旧会話の移行、HTTPS 経由の利用条件は [Web の認証設定](packages/interface-web/README.md) を参照してください。
 
 この起動例の Owner はサイドバーから[管理画面](packages/interface-web/README.md#管理画面)を開けます。一般利用者を追加するときは「ロール」で「チャットを利用」を許可したロールを作成し、「利用者」で対象者に割り当ててください。合成 Provider は利用量と原価を報告しないため、要求回数以外は未確定として表示されます。
+
+サイドバーの「＋ グループ」で階層を作り、モデルに Uppercase を指定すると、そのグループ内の新しい会話では英字を大文字に変換して返します。「今回のみ」で Echo を選ぶと、次の依頼だけ元の表記を保ちます。[グループとプリセットの接続方法](packages/interface-web/README.md#チャットグループとプリセット)も参照してください。

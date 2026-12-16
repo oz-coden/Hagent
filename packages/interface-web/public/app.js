@@ -1,3 +1,4 @@
+import { organizer } from "./workspace.js";
 const $ = (selector) => document.querySelector(selector);
 const localLink =
   location.protocol === "http:" && location.hash.startsWith("#link=")
@@ -50,7 +51,9 @@ function element(tag, text, css) {
 function controls() {
   $("#send").disabled = !online || sending || !input.value.trim();
 }
+const workspace = organizer(request, select, () => chats.get(selected));
 function select(id) {
+  if (id !== selected) workspace.reset();
   drafts.set(selected, input.value);
   selected = id;
   $("#image").value = "";
@@ -118,6 +121,7 @@ $("form").onsubmit = async (e) => {
       });
     }
     const res = await request("/tasks", {
+      ...workspace.payload(),
       images,
       temporary: id === "temp",
       follow: !file,
@@ -126,6 +130,7 @@ $("form").onsubmit = async (e) => {
     });
     if (!res.ok) throw new Error();
     const { conversationId } = await res.json();
+    workspace.reset();
     if (selected === id) {
       if (input.value === prompt) input.value = "";
       select(conversationId);
@@ -249,9 +254,10 @@ function render(follow = bottom()) {
       ? "一時チャット"
       : (chat?.tasks[0].prompt ?? "新しい会話");
   input.placeholder = chat ? "追加の指示を入力…" : "作業内容を入力…";
-  const byRecent = [...chats.values()].sort(
-    (a, b) => b.tasks.at(-1).createdAt - a.tasks.at(-1).createdAt,
-  );
+  workspace.render();
+  const byRecent = workspace
+    .filter([...chats.values()])
+    .sort((a, b) => b.tasks.at(-1).createdAt - a.tasks.at(-1).createdAt);
   $("nav").replaceChildren(
     ...byRecent.map((c) => {
       const button = element("button");
@@ -281,6 +287,10 @@ function connection(label, connected) {
   controls();
 }
 function receive(event) {
+  if (event.workspace) {
+    workspace.update(event.workspace);
+    if (!event.conversations) render();
+  }
   if (event.removed) {
     chats.delete(event.removed);
     if (selected === event.removed) select("");
@@ -297,6 +307,7 @@ function receive(event) {
     chats.clear();
     for (const c of event.conversations) chats.set(c.id, c);
     if (!chats.has(selected)) selected = "";
+    if (selected) workspace.restore();
     render();
     connection(event.closed ? "停止中" : "接続済み", !event.closed);
   } else if (event.conversation) {

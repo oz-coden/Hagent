@@ -440,3 +440,85 @@ dialog::backdrop {
 #management[hidden] {
   display: none;
 }
+#organizer {
+  overflow: auto;
+  max-height: 34dvh;
+  flex: none;
+}
+#organizer button,
+#chat-options button,
+#preferences button {
+  color: var(--deep);
+  padding: 5px 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#organizer .folder {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-weight: 600;
+}
+#chat-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#preferences {
+  width: min(94%, 540px);
+  max-height: 86dvh;
+  padding: 20px;
+  color: inherit;
+}
+#preferences #dismiss {
+  float: right;
+}
+#editor h2,
+#editor h3 {
+  color: inherit;
+  margin: 6px 0 14px;
+  font-size: 18px;
+}
+#editor h3 {
+  font-size: 15px;
+  margin-top: 22px;
+}
+#editor label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+#editor input,
+#editor select,
+#editor textarea {
+  width: 58%;
+  min-width: 0;
+  font: inherit;
+  background: white;
+  color: inherit;
+  border-radius: 8px;
+  border: 1px solid #bbccc6;
+  padding: 7px;
+}
+#editor textarea {
+  min-height: 80px;
+  border: 1px solid #bbccc6;
+  resize: vertical;
+}
+#editor input[type="checkbox"] {
+  width: auto;
+}
+#editor .apply {
+  display: block;
+  margin-left: auto;
+  background: var(--deep);
+  color: white;
+  padding: 8px 24px;
+}
+#editor [role="alert"] {
+  color: #aa351c;
+}
