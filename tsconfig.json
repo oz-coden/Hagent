@@ -66,6 +66,15 @@
     },
     {
       "path": "packages/sandbox"
+    },
+    {
+      "path": "packages/identity"
+    },
+    {
+      "path": "packages/scope"
+    },
+    {
+      "path": "packages/instructions"
     }
   ]
 }

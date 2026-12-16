@@ -3,6 +3,20 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hagent/" + name);
 switch (name) {
+  case "identity": {
+    const a = api.identity({ pepper: new Uint8Array(32) });
+    assert.equal(a.session(a.exchange(a.localLink())).id, a.single.id);
+    break;
+  }
+  case "scope":
+    assert.deepEqual(api.scopes([{ id: "root" }]).ancestors("root"), ["root"]);
+    break;
+  case "instructions": {
+    const notes = api.instructions("test");
+    notes.add("ok");
+    assert.equal(api.compose({ personal: notes.list() }), "ok");
+    break;
+  }
   case "core":
     assert.equal(
       await api.invokeTool(

@@ -135,18 +135,25 @@ if (
   const records = {};
   for (const d of readdirSync("packages")) {
     const name = "@hagent/" + d;
-    const data = JSON.parse(
-      npm([
-        "view",
-        name + "@>=0.0.0",
-        "version",
-        "dependencies",
-        "peerDependencies",
-        "dist.integrity",
-        "--json",
-      ]),
-    );
-    records[name] = [data].flat();
+    try {
+      const data = JSON.parse(
+        npm([
+          "view",
+          name + "@>=0.0.0",
+          "version",
+          "dependencies",
+          "peerDependencies",
+          "dist.integrity",
+          "--json",
+        ]),
+      );
+      records[name] = [data].flat();
+    } catch (error) {
+      // A workspace can precede its first npm release.
+      if (!error.stdout || !/"code"\s*:\s*"E404"/.test(error.stdout))
+        throw error;
+      console.warn("Not on npm:", name);
+    }
   }
   const rows = matrix(records);
   assert.ok(rows.length);

@@ -12,6 +12,9 @@ test("workspace imports use declared package roots and independent modules stay 
     "scheduler",
     "storage-sqlite",
     "cache",
+    "scope",
+    "identity",
+    "instructions",
     "metrics",
     "fallback",
   ]);
