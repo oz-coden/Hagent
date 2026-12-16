@@ -43,6 +43,7 @@ export interface Conversation {
 }
 
 export interface WebStore {
+  delete?(id: string): boolean;
   values(): Iterable<Conversation>;
   set(id: string, value: Conversation): unknown;
 }
@@ -60,6 +61,7 @@ export interface TaskContext {
 }
 
 export interface WebAuth {
+  admin?: import("./admin.js").AdminApi;
   login(
     name: string,
     password: string,
@@ -352,6 +354,18 @@ export function tasks(
   }
 
   return {
+    async purge(userId: string) {
+      for (const [id, c] of conversations) {
+        if (c.userId !== userId) continue;
+        const run = active.get(id);
+        run?.controller.abort();
+        await run?.done;
+        for (const t of c.tasks) unschedule(t);
+        if (!c.temporary && options.store && !options.store.delete?.(id))
+          throw Error("Cannot purge conversation");
+        conversations.delete(id);
+      }
+    },
     disable(userId: string) {
       for (const c of conversations.values()) {
         if (c.userId !== userId) continue;

@@ -1,3 +1,4 @@
+export { webAdmin, type AdminOptions } from "./admin.js";
 import { describeImage, type ImageInput } from "@hagent/core";
 import { createServer, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -41,6 +42,11 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
     ["/app.js", page("app.js", "text/javascript")],
     ["/app.css", page("app.css", "text/css")],
   ]);
+  if (auth?.admin) {
+    pages.set("/admin", page("admin.html", "text/html"));
+    pages.set("/admin.js", page("admin.js", "text/javascript"));
+    pages.set("/admin.css", page("admin.css", "text/css"));
+  }
   const token = randomBytes(32).toString("hex");
   const streams = new Map<
     ServerResponse,
@@ -153,7 +159,10 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         res.write(
           JSON.stringify({
             ...host.snapshot(userId),
-            ...(user && { username: user.name }),
+            ...(user && {
+              username: user.name,
+              admin: auth?.admin?.visible(user.id),
+            }),
           }) + "\n",
         );
         streams.set(res, { userId, credential });
@@ -179,14 +188,15 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       }
       if (
         req.method !== "POST" ||
-        !["/tasks", "/cancel", "/forget"].includes(path)
+        !["/tasks", "/cancel", "/forget", "/manage"].includes(path)
       )
         return end(404);
       if (req.headers["content-type"] !== "application/json") return end(415);
       let input = "";
       for await (const chunk of req.setEncoding("utf8")) {
         input += chunk;
-        if (input.length > 12 * 1024 * 1024) return end(413);
+        if (input.length > (path === "/manage" ? 65536 : 12 * 1024 * 1024))
+          return end(413);
       }
       let body;
       try {
@@ -198,6 +208,19 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         return end(400);
       if (accounts && accounts.resolve(credential)?.id !== userId)
         return end(401);
+      if (path === "/manage") {
+        if (!userId || !auth?.admin) return end(403);
+        if (body.action === "remove" && options.store && !options.store.delete)
+          return end(409);
+        try {
+          const result = await auth.admin.handle(userId, body, host.purge);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(result));
+        } catch {
+          return end(403);
+        }
+        return;
+      }
       const { conversationId, taskId, prompt } = body;
       if (
         accounts &&

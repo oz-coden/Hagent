@@ -1,0 +1,260 @@
+:root {
+  font:
+    15px/1.65 system-ui,
+    sans-serif;
+  color: #172e2b;
+  background: #f5f8f6;
+  --accent: #115e4b;
+  --line: #dbe5e0;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main,
+header div {
+  width: min(1040px, 92%);
+  margin: auto;
+}
+header {
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+header div,
+footer,
+.row,
+.bar,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header div,
+.bar {
+  justify-content: space-between;
+}
+header div {
+  height: 68px;
+}
+b {
+  font-size: 19px;
+}
+b span {
+  display: inline-block;
+  background: var(--accent);
+  color: white;
+  padding: 0 9px;
+  border-radius: 9px;
+  margin-right: 6px;
+}
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+main {
+  padding: 30px 0 64px;
+}
+h1 {
+  font-size: 26px;
+  margin: 0 0 20px;
+}
+h2 {
+  font-size: 19px;
+  margin: 0;
+}
+nav {
+  border-bottom: 1px solid var(--line);
+  gap: 6px;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #cddbd5;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: white;
+  max-width: 100%;
+}
+button {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+button:hover {
+  background: #e5f1eb;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+button.primary {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+button.primary:hover {
+  background: #074535;
+}
+nav button {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  padding: 10px 16px;
+}
+nav button[aria-current="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 3px solid #66b7a1;
+  outline-offset: 2px;
+}
+.panel,
+dialog,
+.tile {
+  border-radius: 15px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 18px 22px;
+}
+.panel,
+.bar,
+.tiles {
+  margin-top: 20px;
+}
+.row {
+  padding: 15px 0;
+  overflow-wrap: anywhere;
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.row > div {
+  flex: 1;
+  min-width: 140px;
+}
+small,
+.hint {
+  display: block;
+  color: #61766f;
+  font-size: 13px;
+}
+.tag {
+  font-size: 13px;
+  color: #115e4b;
+  background: #e0efe8;
+  padding: 3px 9px;
+  border-radius: 20px;
+}
+.muted {
+  background: #eee;
+  color: #555;
+}
+dialog {
+  color: inherit;
+  width: min(540px, 94%);
+  max-height: 90dvh;
+  box-shadow: 0 20px 60px #122d2730;
+}
+dialog::backdrop {
+  background: #142e2866;
+}
+label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+label input:not([type="checkbox"]),
+label select {
+  width: 53%;
+}
+label:has([type="checkbox"]) {
+  justify-content: start;
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+}
+fieldset {
+  border: 0;
+  margin: 20px 0 0;
+  padding: 0;
+}
+legend {
+  font-weight: 650;
+  padding: 0;
+}
+footer {
+  justify-content: end;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.danger,
+[role="alert"] {
+  color: #a43226;
+}
+[role="alert"]:empty {
+  display: none;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.tile strong {
+  display: block;
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.scroll {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+td,
+th {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+td:first-child,
+th:first-child {
+  text-align: left;
+}
+@media (max-width: 550px) {
+  .panel,
+  .tile,
+  dialog {
+    padding: 14px;
+  }
+  .row > div {
+    flex-basis: 100%;
+  }
+  nav button {
+    padding: 9px;
+  }
+  .tiles {
+    grid-template-columns: 1fr 1fr;
+  }
+  .tile:last-child {
+    grid-column: 1/-1;
+  }
+  label {
+    font-size: 14px;
+  }
+}

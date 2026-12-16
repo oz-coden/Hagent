@@ -7,7 +7,7 @@ import { gemini } from "@hagent/provider-gemini";
 import { shell } from "@hagent/tool-shell";
 import { discoverSkills, skillTool } from "@hagent/skills";
 
-import { serveWeb, type Conversation } from "@hagent/interface-web";
+import { serveWeb, webAdmin, type Conversation } from "@hagent/interface-web";
 import { accounting, userLimits, type Charge } from "@hagent/accounting";
 import { memory, memoryTools, type MemoryEntry } from "@hagent/memory";
 import { sqlite } from "@hagent/storage-sqlite";
@@ -27,6 +27,10 @@ export async function checkTypes() {
     canUse: (id) => accounts.allowed(id, "web.use"),
   };
   void webAuth;
+  webAdmin(accounts, {
+    canUse: (id) => accounts.allowed(id, "web.use"),
+    ledger: accounting(),
+  });
   const notes = instructions(scope, database.table<Instruction>("notes"));
   compose({ personal: notes.list() });
   scopes([{ id: scope }]).ancestors(scope);

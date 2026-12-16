@@ -77,3 +77,36 @@ const host = await serveWeb({
 - 所有者のない旧形式の保存先は legacyOwnerId を明示した場合のみ、その ID に割り当てて書き戻します。バックアップ後、旧利用者の ID を指定して一度起動してください。所有者付きの会話を認証なしで開くことはできません。
 - ローカル接続では、ホスト管理者が `host.url + "#link=" + accounts.localLink()` を生成できます。5分以内に一度だけログインできる秘密です。SSH で同一ポートを転送し、ログに残さず利用してください。
 - ドメインで利用する場合は `publicOrigin: "https://chat.example.com"` のように末尾のスラッシュなしで指定します。待受は 127.0.0.1 のままです。専用の HTTPS リバースプロキシで公開 Host・Origin・Authorization を維持し、HTTP の平文アクセスを禁止し、応答のキャッシュ・ストリームのバッファリングを無効にしてください。POST には正しい Origin が必要です。公開用サーバーはローカルリンクを交換できません。認証なしのサーバーをプロキシで公開しないでください。
+
+## 管理画面
+
+`serveWeb` の auth に `webAdmin` の戻り値を渡すと、チャットのサイドバーから管理画面を開けます。管理機能は明示的に接続した場合だけ有効です。
+
+```js
+import { serveWeb, webAdmin } from "@hagent/interface-web";
+
+const auth = webAdmin(accounts, {
+  canUse: id => accounts.allowed(id, "web.use"),
+  ledger, // accounting() または compactAccounting() の戻り値
+  costUnit: "円", // ホストが記録する原価の単位
+  permissions: ["memory.read", "memory.create"],
+});
+const host = await serveWeb({ auth, agent });
+```
+
+初期 Owner は全項目を操作できます。一般利用者には web.use、管理画面を開く人にはさらに web.admin を許可します。管理画面では利用者名、所属ロール、有効状態を確認できます。次の権限は操作ごとにサーバーで再確認します。
+
+| 権限 | 操作 |
+| --- | --- |
+| identity.users.create | 利用者を追加。初期所属は全員共通ロールのみ |
+| identity.users.manage | 無効化・再有効化 |
+| identity.users.reset | パスワードの再設定 |
+| identity.users.delete | 無効化した利用者の削除。purge の接続が必要 |
+| identity.roles.manage | ロールの作成・編集・削除と所属変更 |
+| web.usage.read | ホスト全体、利用者別、選択したロールの累積利用量。ledger の接続が必要 |
+
+利用枠の変更と管理者権限の付与には Owner または管理者権限が必要です。管理者でも自身と同順位以上の利用者・ロールを操作できません。Owner の移譲には現在のパスワードが必要で、全セッションが失効します。単独アカウントから移行する場合はログイン後に全員共通ロールを確認し、パスワードで確定します。
+
+ホスト独自の権限名は permissions、利用枠名は allowances に列挙します。未登録の項目を含むロールは管理画面から変更できません。実際の Tool の公開や利用枠の適用はホストで行います。利用量は利用者 ID を渡した userLimits で記録し、原価の換算と確定はホストが行います。metrics に全体と user の両方の集計軸を持つ createMetrics の戻り値を渡すと Tool 実行回数も表示します。全体には削除済み利用者の消費も残り、ロール別では現在の所属者だけを数えます。
+
+削除を提供する場合は削除可能な会話ストアと、記憶などホスト側の個人データを消す async purge(userId) を指定します。無効化後に名前を入力して削除を確定します。アカウント、会話、ホスト側データの順に消去します。ストアをまたぐ処理は一括でロールバックできません。失敗時は表示された ID で残存データを確認し、消去を完了してください。

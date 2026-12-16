@@ -159,7 +159,14 @@ try {
       const { filename, version, integrity, files } = byName.get(name);
       const assets = new Set(
         name === "@hagent/interface-web"
-          ? ["public/app.css", "public/app.js", "public/index.html"]
+          ? [
+              "public/app.css",
+              "public/app.js",
+              "public/index.html",
+              "public/admin.css",
+              "public/admin.js",
+              "public/admin.html",
+            ]
           : [],
       );
       for (const { path } of files) {

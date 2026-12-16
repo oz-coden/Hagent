@@ -436,3 +436,7 @@ dialog::backdrop {
   margin-top: auto;
   overflow-wrap: anywhere;
 }
+
+#management[hidden] {
+  display: none;
+}
