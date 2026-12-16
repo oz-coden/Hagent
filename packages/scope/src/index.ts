@@ -78,3 +78,4 @@ export function scopes(nodes: readonly Scope[], rules: readonly Rule[] = []) {
   }
   return { allows, ancestors: (id: string) => path(id).map((n) => n.id) };
 }
+export * from "./sharing.js";

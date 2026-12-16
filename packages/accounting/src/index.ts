@@ -1,3 +1,5 @@
+import type { UsageTags } from "./report.js";
+export * from "./report.js";
 import { notifyMeasurement, type Observer } from "@hagent/core";
 import type { Provider, Usage } from "@hagent/core";
 
@@ -7,9 +9,13 @@ export interface Limit {
   calls?: number;
   tokens?: number;
   cost?: number;
+  points?: number;
 }
 
 export interface Charge {
+  trackPoints?: boolean;
+  points?: number;
+  tags?: UsageTags;
   format: 1;
   id: string;
   label: string;
@@ -30,6 +36,8 @@ export interface LedgerStore {
 }
 
 export interface Plan {
+  tags?: UsageTags;
+  points?(usage: Usage | undefined, model: string): number | undefined;
   onMeasure?: Observer;
   limits: readonly Limit[];
   /** Return undefined when the reported fields are insufficient. */
@@ -39,7 +47,7 @@ export interface Plan {
 export class BudgetExceeded extends Error {
   constructor(
     readonly key: string,
-    readonly metric: "calls" | "tokens" | "cost",
+    readonly metric: "calls" | "tokens" | "cost" | "points",
   ) {
     super("Budget unavailable: " + key + " (" + metric + ")");
   }
@@ -65,6 +73,7 @@ function tokens(usage: Usage) {
 }
 
 interface Report {
+  points?: number;
   usage?: Usage;
   cost?: number;
 }
@@ -75,6 +84,7 @@ function apply(record: Charge, report: Report, provisional = false) {
     record.usageState =
       provisional || total === undefined ? "provisional" : "final";
   }
+  if (report.points !== undefined) record.points = amount(report.points);
   if (report.cost !== undefined) {
     record.cost = amount(report.cost);
     record.costState = "final";
@@ -97,7 +107,8 @@ function empty(): Sums {
     unknownCost: 0,
   };
 }
-function adjust(s: Sums, entry: Charge, sign: 1 | -1) {
+type Counters = Sums & { knownPoints?: number; unknownPoints?: number };
+function adjust(s: Counters, entry: Charge, sign: 1 | -1) {
   const count =
     entry.usageState === "final" && entry.usage
       ? tokens(entry.usage)
@@ -105,13 +116,17 @@ function adjust(s: Sums, entry: Charge, sign: 1 | -1) {
   const cost = entry.costState === "final" ? entry.cost : undefined;
   return {
     calls: amount(s.calls + sign),
+    knownPoints: amount((s.knownPoints ?? 0) + sign * (entry.points ?? 0)),
+    unknownPoints: amount(
+      (s.unknownPoints ?? s.calls) + sign * Number(entry.points === undefined),
+    ),
     knownTokens: amount(s.knownTokens + sign * (count ?? 0)),
     knownCost: amount(s.knownCost + sign * (cost ?? 0)),
     unknownTokens: amount(s.unknownTokens + sign * Number(count === undefined)),
     unknownCost: amount(s.unknownCost + sign * Number(cost === undefined)),
   };
 }
-type Summary = { format: "summary-v1"; key: string | null; sums: Sums };
+type Summary = { format: "summary-v1"; key: string | null; sums: Counters };
 export type CompactRow = Charge | Summary;
 export interface CompactStore {
   get(id: string): CompactRow | undefined;
@@ -122,7 +137,7 @@ export interface CompactStore {
 }
 /** Archive resolved charges atomically. Retain unresolved entries for reconciliation. */
 export function compactAccounting(table: CompactStore) {
-  const index = new Map<string | null, Sums>();
+  const index = new Map<string | null, Counters>();
   const pending: Charge[] = [];
   for (const row of table.values()) {
     if (row.format !== "summary-v1") {
@@ -140,6 +155,8 @@ export function compactAccounting(table: CompactStore) {
       throw Error("Invalid accounting summary");
     index.set(row.key, {
       calls: amount(calls),
+      knownPoints: amount(row.sums.knownPoints ?? 0),
+      unknownPoints: amount(row.sums.unknownPoints ?? calls),
       knownTokens: amount(knownTokens),
       knownCost: amount(knownCost),
       unknownTokens,
@@ -159,6 +176,7 @@ export function compactAccounting(table: CompactStore) {
       set(id, value) {
         if (
           value.status === "running" ||
+          (value.trackPoints && value.points === undefined) ||
           value.costState !== "final" ||
           value.usageState !== "final"
         ) {
@@ -187,11 +205,11 @@ export function accounting(store: LedgerStore = new Map<string, Charge>()) {
 }
 function ledger(
   store: LedgerStore,
-  index: Map<string | null, Sums>,
+  index: Map<string | null, Counters>,
   existing = Array.from(store.values()),
 ) {
   function update(record: Charge, previous?: Charge, persist = true) {
-    const changes = new Map<string | null, Sums>();
+    const changes = new Map<string | null, Counters>();
     for (const key of [null, ...record.keys]) {
       const current = index.get(key) ?? empty();
       changes.set(
@@ -221,7 +239,8 @@ function ledger(
       .map((e) => structuredClone(e));
   }
   function totals(key?: string) {
-    const sums = index.get(key ?? null) ?? empty();
+    const { knownPoints, unknownPoints, ...sums }: Counters =
+      index.get(key ?? null) ?? empty();
     return {
       ...sums,
       tokens: sums.unknownTokens ? undefined : sums.knownTokens,
@@ -241,12 +260,40 @@ function ledger(
       cost: result.unknownCost ? undefined : result.knownCost,
     };
   }
-  function begin(label: string, limits: readonly Limit[]) {
+  function pointTotals(key?: string) {
+    const row = index.get(key ?? null);
+    const known = row?.knownPoints ?? 0,
+      unknown = row?.unknownPoints ?? 0;
+    return { known, unknown, points: unknown ? undefined : known };
+  }
+  function pointTotalsForUsers(ids: Iterable<string>, window: UserWindow = {}) {
+    let known = 0,
+      unknown = 0;
+    for (const id of new Set(ids)) {
+      const p = pointTotals(userKey(id, window));
+      known = amount(known + p.known);
+      unknown = amount(unknown + p.unknown);
+    }
+    return { known, unknown, points: unknown ? undefined : known };
+  }
+  function begin(
+    label: string,
+    limits: readonly Limit[],
+    tags?: UsageTags,
+    trackPoints = false,
+  ) {
     const keys = new Set<string>();
     for (const limit of limits) {
       if (!limit.key.trim() || keys.has(limit.key))
         throw new Error("Invalid or duplicate budget key");
       keys.add(limit.key);
+      if (limit.points !== undefined) {
+        trackPoints = true;
+        const cap = amount(limit.points),
+          used = pointTotals(limit.key).points;
+        if (used === undefined || used >= cap)
+          throw new BudgetExceeded(limit.key, "points");
+      }
       if (
         limit.calls === undefined &&
         limit.tokens === undefined &&
@@ -268,6 +315,8 @@ function ledger(
       format: 1,
       id,
       label,
+      ...(trackPoints && { trackPoints: true }),
+      ...(tags && { tags: structuredClone(tags) }),
       keys: [...keys],
       startedAt: Date.now(),
       status: "running",
@@ -300,6 +349,7 @@ function ledger(
     if (record.status === "running") throw new Error("Charge still running");
     if (
       (report.usage !== undefined && record.usageState === "final") ||
+      (report.points !== undefined && record.points !== undefined) ||
       (report.cost !== undefined && record.costState === "final")
     )
       throw new Error("Already settled");
@@ -315,9 +365,9 @@ function ledger(
       async generate(request) {
         const { model, signal } = request;
         signal.throwIfAborted();
-        const { limits, price, onMeasure } =
+        const { limits, price, onMeasure, tags, points } =
           typeof plan === "function" ? plan(model) : plan;
-        const id = begin(model, limits);
+        const id = begin(model, limits, tags, !!points);
         let latest: Usage | undefined;
         let reply;
         let completed = false;
@@ -358,6 +408,10 @@ function ledger(
           signal.aborted ? "cancelled" : "completed",
           latest ? { usage: latest } : {},
         );
+        if (!signal.aborted && points) {
+          const value = points(latest, model);
+          if (value !== undefined) settle(id, { points: value });
+        }
         if (!signal.aborted && latest && price) {
           const cost = price(latest, model);
           if (cost !== undefined) settle(id, { cost });
@@ -366,7 +420,17 @@ function ledger(
       },
     };
   }
-  return { wrap, begin, finish, settle, records, totals, totalsForUsers };
+  return {
+    pointTotals,
+    pointTotalsForUsers,
+    wrap,
+    begin,
+    finish,
+    settle,
+    records,
+    totals,
+    totalsForUsers,
+  };
 }
 export * from "./budget.js";
 
@@ -378,6 +442,7 @@ export interface UserBudget extends UserWindow {
   userId: string;
   host?: readonly Limit[];
   allowance(id: string, key: string): number | "unlimited" | undefined;
+  pointsKey?: string;
   keys?: Record<"calls" | "tokens" | "cost", string>;
 }
 
@@ -409,6 +474,12 @@ export function userLimits(options: UserBudget): Limit[] {
     const value = options.allowance(userId, keys[metric]);
     if (value !== undefined && value !== "unlimited")
       selected[metric] = amount(value);
+  }
+  if (options.pointsKey !== undefined) {
+    if (!options.pointsKey.trim()) throw Error("Invalid points key");
+    const value = options.allowance(userId, options.pointsKey);
+    if (value !== undefined && value !== "unlimited")
+      selected.points = amount(value);
   }
   const tracked = new Set([userKey(userId, {})]);
   if (period) tracked.add(userKey(userId, { period }));

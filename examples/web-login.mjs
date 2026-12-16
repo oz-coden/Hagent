@@ -1,8 +1,8 @@
 // Local, synthetic provider. No network API, file tools or self-registration.
 import { identity } from "@hagent/identity";
 import { sqlite } from "@hagent/storage-sqlite";
-import { serveWeb, webAdmin } from "@hagent/interface-web";
-import { accounting, userLimits } from "@hagent/accounting";
+import { serveWeb, webAdmin, webHistory } from "@hagent/interface-web";
+import { accounting, userLimits, usageReport } from "@hagent/accounting";
 
 const pepper = Buffer.from(process.env.HAGENT_PEPPER ?? "", "hex");
 if (pepper.length !== 32) throw Error("Supply HAGENT_PEPPER as 64 hex digits");
@@ -14,6 +14,39 @@ if (!accounts.owner) {
   await accounts.setup("owner", password);
 }
 const ledger = accounting(db.table("usage"));
+const usage = {
+  report: usageReport(ledger, {
+    timezone: "UTC",
+    pointUnit: "デモポイント",
+    limits: (user) => {
+      const maximum = accounts.allowance(user, "calls"),
+        cap = accounts.allowance(user, "points"),
+        used = ledger.pointTotalsForUsers([user]).points;
+      return [
+        ...(typeof maximum === "number"
+          ? [
+              {
+                metric: "calls",
+                used: ledger.totalsForUsers([user]).calls,
+                maximum,
+                period: "累計",
+              },
+            ]
+          : []),
+        ...(typeof cap === "number" && used !== undefined
+          ? [{ metric: "points", used, maximum: cap, period: "累計" }]
+          : []),
+      ];
+    },
+  }),
+  disclosure: (_actor, mode) => ({
+    fields: ["calls", "points", "limits"],
+    axes:
+      mode === "admin"
+        ? ["model", "provider", "interfaceId", "purpose", "trigger"]
+        : ["model", "trigger"],
+  }),
+};
 const provider = {
   capabilities: { streaming: false, tools: false },
   async generate({ messages, model }) {
@@ -28,9 +61,18 @@ const provider = {
 };
 const host = await serveWeb({
   port: 8787,
+  usage,
+  sharing: {
+    limit: 25,
+    characters: 240,
+    store: db.table("sharing"),
+    context: (_owner, _from, groups) => webHistory(groups),
+  },
   auth: webAdmin(accounts, {
     canUse: (id) => accounts.allowed(id, "web.use"),
     ledger,
+    reports: usage,
+    allowances: ["points"],
   }),
   store: db.table("conversations"),
   workspace: {
@@ -43,11 +85,22 @@ const host = await serveWeb({
       tools: [],
     }),
   },
-  agent({ userId }) {
+  agent({ userId, side }) {
     return {
       model: "local-echo",
       provider: ledger.wrap(provider, () => ({
-        limits: userLimits({ userId, allowance: accounts.allowance }),
+        limits: userLimits({
+          userId,
+          pointsKey: "points",
+          allowance: accounts.allowance,
+        }),
+        tags: {
+          interfaceId: "web",
+          provider: "local",
+          purpose: "reply",
+          trigger: side ? "side" : "manual",
+        },
+        points: () => 1,
       })),
     };
   },

@@ -1,3 +1,10 @@
+import { discovery, withDiscovery, type WebSharing } from "./discovery.js";
+import type { usageReport, Disclosure, ReportQuery } from "@hagent/accounting";
+export interface WebUsage {
+  report: ReturnType<typeof usageReport>;
+  disclosure(actor: string, mode: "self" | "admin"): Disclosure | undefined;
+  localOwnerId?: string;
+}
 import { webSchedules } from "./schedules.js";
 import { bindMemory, type RequestMemory } from "@hagent/memory";
 import {
@@ -77,6 +84,7 @@ export interface TaskContext {
   settings?: ResolvedSettings;
   userId?: string;
   temporary: boolean;
+  side?: boolean;
   resumeData?: unknown;
   conversationId: string;
   taskId: string;
@@ -101,6 +109,8 @@ export interface WebAuth {
 }
 
 export interface WebOptions {
+  usage?: WebUsage;
+  sharing?: WebSharing;
   context?(scope: {
     userId: string | undefined;
     conversationId: string | undefined;
@@ -196,6 +206,13 @@ export function tasks(
       : workspace(options.workspace));
   const emptyChat = (): ChatSettings => ({ group: null, settings: {} });
   const conversations = new Map<string, Conversation>();
+  const shared =
+    options.sharing &&
+    discovery(
+      options.sharing,
+      conversations,
+      (id) => ws?.read(id).state.groups ?? [],
+    );
   const active = new Map<
     string,
     { controller: AbortController; done: Promise<void> }
@@ -441,6 +458,7 @@ export function tasks(
       const agent = options.agent({
         ...(settings && { settings: structuredClone(settings) }),
         temporary: !!c.temporary,
+        ...(c.source?.kind === "side" && { side: true }),
         resumeData: state.wake?.data,
         ...ids,
         prompt: t.prompt,
@@ -465,7 +483,19 @@ export function tasks(
       const signal = agent.signal
         ? AbortSignal.any([controller.signal, agent.signal])
         : controller.signal;
-      const bound = bindMemory(agent.provider, {
+      const cross =
+        shared && !c.temporary
+          ? withDiscovery(
+              agent.provider,
+              () => {
+                if (!open || signal.aborted || !permitted(c))
+                  throw Error("Unavailable conversation");
+                return shared(c.userId, c);
+              },
+              fresh,
+            )
+          : undefined;
+      const bound = bindMemory(cross?.provider ?? agent.provider, {
         settings: fresh,
         open:
           !c.temporary && options.requestMemory
@@ -502,7 +532,11 @@ export function tasks(
               return c.history;
             }, p.search)
           : [];
-      const tools = [...(agent.tools ?? []), ...search].filter(
+      const tools = [
+        ...(agent.tools ?? []),
+        ...search,
+        ...(cross?.tools ?? []),
+      ].filter(
         (tool) =>
           (!settings || settings.tools.includes(tool.name)) &&
           (!c.temporary || options.temporaryTools?.includes(tool.name)),
@@ -618,6 +652,16 @@ export function tasks(
       const { action, conversationId: id, args } = b;
       const c = typeof id === "string" ? conversations.get(id) : undefined;
       if (id !== undefined && (!c || c.userId !== userId)) throw Error();
+      if (action === "usage" && options.usage) {
+        const owner = userId ?? options.usage.localOwnerId;
+        const policy = owner && options.usage.disclosure(owner, "self");
+        if (!policy) throw Error();
+        return options.usage.report([owner], policy, b.query as ReportQuery);
+      }
+      if (shared && ["sharing", "find", "open-hit"].includes(String(action))) {
+        if (b.temporary === true) throw Error();
+        return shared(userId, c, b.group as string | null).command(b);
+      }
       if (action === "schedule" && reservations)
         return reservations.handle(userId, b);
       if (
@@ -845,6 +889,15 @@ export function tasks(
     snapshot: (userId?: string) => ({
       commandOptions: {
         context: !!options.context,
+        sharing: !!shared,
+        usage: !!(
+          options.usage &&
+          (userId ?? options.usage.localOwnerId) &&
+          options.usage.disclosure(
+            (userId ?? options.usage.localOwnerId)!,
+            "self",
+          )
+        ),
         schedule: reservations?.available(userId),
         custom: Object.entries(options.commands ?? {})
           .filter(([, cmd]) => cmd.allowed(userId))

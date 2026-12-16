@@ -55,6 +55,7 @@ function controls() {
 }
 const workspace = organizer(request, select, () => chats.get(selected));
 const slash = commands({
+  select,
   $,
   element,
   input,

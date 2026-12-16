@@ -1,3 +1,4 @@
+import { reports } from "./reports.js";
 const $ = (s) => document.querySelector(s);
 const area = $("#workspace"),
   dialog = $("dialog"),
@@ -16,6 +17,7 @@ const labels = {
   calls: "要求回数",
   tokens: "トークン数",
   cost: "原価",
+  points: "ポイント",
 };
 let state,
   tab = "users",
@@ -340,7 +342,7 @@ function roles() {
   }
 }
 async function usage() {
-  bar("累積利用量");
+  bar(state.reports ? "利用統計" : "累積利用量");
   const filters = panel(),
     choices = el("div", undefined, "row");
   filters.append(
@@ -366,6 +368,15 @@ async function usage() {
     const request = ++revision;
     output.replaceChildren();
     try {
+      if (state.reports) {
+        const root = el("div");
+        output.replaceChildren(root);
+        return reports(
+          root,
+          (query) => api("usage", { roles: [...selected], query }),
+          new Map(state.users.map((u) => [u.id, u.name])),
+        );
+      }
       const { total, rows } = await api("usage", { roles: [...selected] });
       if (request !== revision) return;
       const tiles = el("div", undefined, "tiles");

@@ -1,5 +1,7 @@
+import { reports } from "./reports.js";
 export function commands({
   $,
+  select,
   element,
   input,
   request,
@@ -72,6 +74,199 @@ export function commands({
       panel.showModal();
     }
   }
+  const resources = {
+    history: "過去の会話",
+    memory: "個人記憶",
+    instructions: "個人指示",
+    preset: "プリセット",
+  };
+  function home() {
+    const id = current();
+    if (id === "temp" || chats.get(id)?.temporary) throw Error();
+    return {
+      conversationId: chats.get(id)?.id,
+      group: workspace.payload().group,
+    };
+  }
+  function visibility() {
+    $("#usage").hidden = !options.usage;
+    const hidden =
+      !options.sharing ||
+      current() === "temp" ||
+      chats.get(current())?.temporary;
+    $("#sharing").hidden = $("#find-all").hidden = !!hidden;
+  }
+  async function usage() {
+    const root = element("div");
+    open("利用統計", root);
+    await reports(root, async (query) => ({
+      report: await send({ action: "usage", query }),
+    }));
+  }
+  async function sharing() {
+    const base = home(),
+      { from, rows } = await send({ ...base, action: "sharing" });
+    const names = {
+      manual: "本人が探す",
+      agent: "Agent が検索",
+      automatic: "自動で使う",
+    };
+    open(
+      "共有設定",
+      element(
+        "p",
+        "使う場所 · " + (rows.find((r) => r.scope === from)?.name ?? from),
+      ),
+      element(
+        "small",
+        "参照先ごとに設定します。逆方向と書き込みの権限は変わりません。",
+      ),
+    );
+    for (const r of rows) {
+      const row = element("section");
+      row.append(
+        element("strong", r.name + " · " + resources[r.resource]),
+        element("br"),
+      );
+      function check(label, checked, disabled) {
+        const box = element("input");
+        box.type = "checkbox";
+        box.checked = checked;
+        box.disabled = disabled;
+        const l = element("label");
+        l.append(box, label);
+        row.append(l);
+        return box;
+      }
+      const choices = Object.entries(names).map(([k, n]) => [
+        k,
+        check(n, r.effective.includes(k), !r.allowed.includes(k)),
+      ]);
+      const earlier =
+        r.prelink &&
+        check("連携前の本人の記憶も含める", r.includeEarlier, false);
+      if (r.allowed.length < choices.length)
+        row.append(
+          element("small", "選択できない項目はホストまたは所属先の制限です。"),
+        );
+      if (r.allowed.length)
+        row.append(
+          button("保存", async () => {
+            const uses = choices.filter(([, e]) => e.checked).map(([k]) => k);
+            await send({
+              ...base,
+              action: "sharing",
+              scope: r.scope,
+              resource: r.resource,
+              from,
+              binding: r.binding,
+              value: { uses, prelink: !!earlier?.checked },
+            });
+            row.append(element("small", "保存しました"));
+          }),
+        );
+      panel.append(row);
+    }
+  }
+  async function findAll(query = "") {
+    const base = home(),
+      { rows } = await send({ ...base, action: "sharing" });
+    const field = element("input"),
+      scope = element("select"),
+      start = element("input"),
+      end = element("input"),
+      hits = element("div");
+    hits.className = "hits";
+    field.placeholder = "検索語";
+    field.value = query;
+    scope.add(new Option("すべての会話", ""));
+    const choices = rows.filter((r) => r.effective.includes("manual"));
+    for (const [i, r] of choices.entries())
+      scope.add(
+        new Option(
+          [r.interfaceId, r.name, resources[r.resource]].join(" · "),
+          String(i),
+        ),
+      );
+    start.type = end.type = "date";
+    start.setAttribute("aria-label", "開始日");
+    end.setAttribute("aria-label", "終了日");
+    let seq = 0;
+    async function load() {
+      const id = ++seq;
+      const source = scope.value === "" ? null : choices[+scope.value];
+      const until = end.value && new Date(end.value + "T00:00:00");
+      if (until) until.setDate(until.getDate() + 1);
+      hits.replaceChildren();
+      const result = await send({
+        ...base,
+        action: "find",
+        query: field.value,
+        scope: source?.scope,
+        resource: source?.resource,
+        start: start.value ? +new Date(start.value + "T00:00:00") : undefined,
+        end: until ? +until : undefined,
+      });
+      if (seq !== id) return;
+      for (const h of result.hits) {
+        const row = button(h.text, async () => {
+          try {
+            const full = await send({
+              ...base,
+              action: "open-hit",
+              id: h.id,
+              conversation: h.conversationId,
+              scope: h.scope,
+              resource: h.resource,
+            });
+            if (full.conversationId) {
+              const chat = chats.get(full.conversationId),
+                i = chat?.tasks.findIndex((t) => t.id === h.id && !t.excluded);
+              if (!(i >= 0)) throw Error();
+              panel.close();
+              select(chat.id);
+              workspace.restore();
+              workspace.render();
+              $("#timeline").children[i]?.scrollIntoView();
+            } else open(resources[h.resource], element("pre", full.text));
+          } catch {
+            hits.replaceChildren();
+            error();
+          }
+        });
+        row.prepend(
+          element(
+            "small",
+            (choices.find((r) => r.scope === h.scope)?.name ?? "") +
+              " · " +
+              new Date(h.at).toLocaleString(),
+          ),
+        );
+        hits.append(row);
+      }
+      if (!result.hits.length)
+        hits.append(element("p", "一致する記録がありません。"));
+    }
+    open(
+      "横断検索",
+      field,
+      scope,
+      element("small", "開始日 〜 終了日"),
+      start,
+      end,
+      button("検索", load),
+      hits,
+    );
+    field.onkeydown = (e) => {
+      if (!e.isComposing && e.key === "Enter") load().catch(error);
+    };
+    field.focus();
+    await load();
+  }
+  $("#usage").onclick = () => usage().catch(error);
+  $("#sharing").onclick = () => sharing().catch(error);
+  $("#find-all").onclick = () => findAll().catch(error);
+
   function catalog() {
     const chat = chats.get(current());
     const entries = [
@@ -80,6 +275,9 @@ export function commands({
     ];
     if (options.context && ring.isConnected)
       entries.push(["context", "コンテキスト使用量"]);
+    if (options.usage) entries.push(["usage", "利用統計"]);
+    if (options.sharing && current() !== "temp" && !chat?.temporary)
+      entries.push(["find", "過去の会話を横断検索"], ["sharing", "共有設定"]);
     if (options.schedule) entries.push(["schedule", "予約を管理"]);
     if ($("#chat-options").querySelector("button:not(#context-window)"))
       entries.push(["model", "モデル・実行設定"]);
@@ -167,6 +365,7 @@ export function commands({
     return stats;
   }
   function refresh() {
+    visibility();
     clearTimeout(timer);
     const seq = ++version;
     if (!options.context) return;
@@ -357,7 +556,10 @@ export function commands({
       );
       return false;
     }
-    if (name === "context" || name === "compact") await context();
+    if (name === "usage") await usage();
+    else if (name === "sharing") await sharing();
+    else if (name === "find") await findAll(args);
+    else if (name === "context" || name === "compact") await context();
     else if (name === "help")
       open(
         "コマンド",

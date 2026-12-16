@@ -127,3 +127,16 @@ function forUser(provider, accounts, userId) {
 period を省くと累積、interfaceId を省くと全 Interface 共通の枠です。指定するとその組み合わせで制限し、累積と指定した各軸の小計も記録します。途中から加えた軸の過去分は復元できません。ロール名をキーに含めず、変更前の消費も引き継ぎます。
 
 閲覧権限を確認した後で `ledger.totalsForUsers(accounts.memberIds(["staff"]), { period: "2026-12" })` を呼ぶと、現在の所属者の対象月の合計を取得できます。重複 ID は一度だけ数え、未確定分は totals と同じ形式で返します。
+
+## 用途別のレポートとポイント
+
+`usageReport(ledger, { timezone, costUnit, pointUnit, tools, limits })` は利用者 ID の配列、公開ポリシー、集計条件を受け取る関数を返します。利用者は `userLimits` のキーで特定します。ID の重複は除きます。空配列は対象なし、`undefined` は未帰属の処理を含む全体です。全体へのアクセスは管理者の権限を確認してから許可します。
+
+- `fields` は calls、input、output、tokens、cost、points、tools、limits から選びます。上限は対応する指標の公開も必要です。`axes` は interfaceId、provider、model、purpose、trigger から選びます。非公開の軸での集計と絞り込みは拒否します。
+- `month` は指定タイムゾーンでの要求開始月（YYYY-MM、既定は当月）、または all です。`by` で内訳を、`filter` で公開軸の一致条件を指定します。モデルは要求のラベル、それ以外は Plan の tags で記録します。要約・記憶抽出も対象 Provider をラップして計測します。tags に本文や秘密情報を含めないでください。
+- `tools` は Metrics の history など、対象期間を網羅する実行記録を返す任意の関数です。dimensions.user に利用者 ID を、その他の軸にもモデル要求と共通の名前を使います。上限判定には使用しません。
+- 合計は確定分、Missing で終わる値は未確定の件数です。集約済みの台帳では、明細を復元できないときに incomplete を返し、累計など算出可能な値だけを返します。月別・用途別の分析には明細の保持が必要です。
+
+Plan の `points(usage, model)` が返す非負の安全な整数を、API 原価とは別に記録します。使用量が未報告なら usage は undefined です。未確定分は `settle(id, {points})` で精算できます。手動で開始し、圧縮台帳でもポイント精算を待つ場合は begin の第 4 引数に true を指定します。
+
+`Limit.points` または `userLimits` の pointsKey を設定すると、開始前にそのキーの確定消費量を判定します。上限到達時や未確定の要求がある場合は新たな要求を拒否します。既存データにポイントのないキーは未確定になるため、導入時には新しい期間キーなどを使用してください。実行後に決まる消費で上限を超える場合があります。残高の販売、入金、返金はホストが管理します。

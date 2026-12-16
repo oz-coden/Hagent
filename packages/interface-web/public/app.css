@@ -570,3 +570,15 @@ dialog::backdrop {
 #side-panel>div{overflow:auto;max-height:58dvh;white-space:pre-wrap;overflow-wrap:anywhere}
 .signed-out #side-panel{display:none}
 @media(max-width:940px){#side-panel{position:fixed;inset:0;width:100%;z-index:5}}
+.report-controls{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.report-controls :is(select,input){flex:1;min-width:9em}
+.usage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:12px 0}
+.usage-cards div{padding:12px;background:#f0f7f4;color:#144637;border-radius:10px}
+.usage-cards strong{display:block;font-size:1.2em;font-variant-numeric:tabular-nums}
+.usage-scroll{overflow:auto;max-height:40dvh;margin:12px 0}
+.usage-scroll :is(th,td){white-space:nowrap;text-align:right;padding:6px}
+#command-panel input[type=checkbox]{display:inline-block;width:auto;margin-right:6px}
+#command-panel label{display:inline-block;margin-right:10px}
+#command-panel .hits button{display:block;width:100%;text-align:left;white-space:pre-wrap}
+#command-panel .hits small{display:block;color:var(--muted)}
+aside{overflow-y:auto}
