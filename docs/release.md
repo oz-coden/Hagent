@@ -16,15 +16,35 @@ release:check はビルド、回帰試験、個別導入、外部の型検査と
 
 成功時に表示された artifacts 配下のディレクトリには、検証済みの tgz と plan.json が入ります。plan.json は依存先を先に並べ、各ファイルの integrity を記録します。リリースに使う一組を選び、対象コミットとともに管理します。
 
-## 公開時の確認
+## GitHub Actions で公開する
 
-1. 対象コミットと CI の結果を照合します。公開用アカウントの認証、@hagent の公開権限と各パッケージの既存バージョンを確認します。匿名での 404 や dry-run の成功だけでは権限を確認できません。
-2. 公開を決定したら、選んだディレクトリで plan.json の順に進めます。ファイルの SHA-512 を照合し、下記の FILE には対象の tgz ファイル名を指定します。再ビルドは不要です。
-3. 各パッケージの公開後に NAME と VERSION を対象の値に置き換えて dist.integrity を照合し、一致を確認してから次へ進みます。
+[公開ワークフロー](../.github/workflows/npm-publish.yml) は main の CI が成功したコミットだけを扱います。通常の push や PR で npm へ送信することはありません。Actions の npm release で main を選び、既定の check を実行すると、検証と配布物の保存だけを行います。
+
+### 初回の 0.1.0
+
+1. npm の hagent スコープに対する公開権限と二要素認証を確認します。npm で対象スコープに限定した短期の Granular Access Token を Read and write (stage only) で作成し、GitHub の Actions の Repository secret に NPM_STAGE_TOKEN として登録します。このトークンには dist-tag 変更などの権限もあるため、ログや Issue に貼らないでください。
+2. Actions の npm release で main を選び、mode を stage にして実行します。resume は空欄にします。新規パッケージのステージング時には 0.0.0-stage が公開されます。0.1.0 の内容は承認まで公開されません。
+3. npm の Staged Packages で名前、版、公開範囲、タグと配布物を確認し、二要素認証で承認します。一括承認が利用できない場合は plan.json の順に承認します。終了後はトークンを失効させて Secret を削除します。
+4. 途中で停止した場合は npm 側と plan.json の順序を照合し、先頭から連続して登録済みの分を確認してから、最初の未登録名（例 `@hagent/core`）を resume に指定します。応答が不明な送信は先に npm 側を確認してください。
+
+ローカルから行う場合は、上記の検証後に npm 11.21.3 で npm login を実行し、`npm stage publish --workspaces --access public --ignore-scripts` を使うこともできます。どちらか一方の方法で登録します。
+
+### 次回以降の自動公開を有効にする
+
+初回の公開後、各パッケージの npm Settings で Trusted Publisher を追加します。GitHub Actions を選び、所有者は `oz-coden`、リポジトリ名は `Hagent`、ファイル名は `npm-publish.yml`、Environment は空欄に設定します。直接公開（npm publish）を許可します。dist-tag の個別変更は不要です。追加パッケージも初回登録と設定が必要です。
+
+npm CLI で設定する場合は、ログインした端末で次のコマンドを各パッケージについて実行できます。既存設定は `npm trust list @hagent/core` で確認できます。
 
 ```sh
-npm publish "./$FILE" --ignore-scripts --access public --tag latest --registry=https://registry.npmjs.org/
-npm view "$NAME@$VERSION" dist.integrity --registry=https://registry.npmjs.org/
+npm trust github @hagent/core --repo oz-coden/Hagent --file npm-publish.yml --allow-publish
 ```
 
-部分的に失敗した場合は停止し、レジストリ上の同一バージョンの integrity が一致したものだけをスキップします。不一致の場合は公開を再開せず、原因とバージョンの変更範囲を確認します。全件完了後は空のプロジェクトからレジストリ経由で導入と実行を確認します。
+### 正式版をリリースする
+
+1. 全ワークスペースのバージョンと内部依存、package-lock.json を揃え、main の CI が成功するまで待ちます。
+2. 対象コミットにバージョンと一致するタグ（例 `v0.1.1`）を付け、GitHub の Releases で正式版を公開します。タグの push だけでは起動しません。プレリリースと v0.1.0 は対象外です。
+3. 検証済みアーカイブが依存順に public、latest で自動公開されます。OIDC を使うため通常の公開用 npm トークンと npm 側での毎回の承認は不要です。リリース作成権限とワークフロー変更権限を管理してください。
+
+公開はパッケージ単位です。途中で失敗しても公開済みの分は残ります。原因を解消して同じ実行を再試行すると、バージョン、latest と SHA-512 が一致する公開済みパッケージをスキップします。内容が異なる場合や latest が先に進んでいる場合は停止します。
+
+[ステージングの仕様](https://docs.npmjs.com/staged-publishing/) · [Trusted Publishing の設定](https://docs.npmjs.com/trusted-publishers/)
