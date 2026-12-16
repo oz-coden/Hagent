@@ -21,7 +21,8 @@
     "web:dev": "node examples/web-develop.mjs",
     "version:patch": "node scripts/version.mjs patch",
     "version:minor": "node scripts/version.mjs minor",
-    "version:major": "node scripts/version.mjs major"
+    "version:major": "node scripts/version.mjs major",
+    "compatibility": "node scripts/compatibility.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
