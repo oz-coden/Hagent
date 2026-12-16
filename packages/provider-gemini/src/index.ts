@@ -1,6 +1,7 @@
 import type { Fields, Message, Provider, ToolCall } from "@hargeness/core";
 import {
   events,
+  prepareConnection,
   list,
   object,
   string,
@@ -58,15 +59,20 @@ function contents(messages: readonly Message[]) {
   return result;
 }
 export function gemini(connection: Connection): Provider {
+  connection = prepareConnection(connection, "gemini");
   return {
     capabilities: { streaming: true, tools: true },
     async generate(req) {
       const { system, model, tools, signal } = req;
-      const endpoint =
-        "https://generativelanguage.googleapis.com/v1beta/models/" +
-        encodeURIComponent(model.replace(/^models\//, "")) +
-        ":streamGenerateContent?alt=sse";
+      const endpoint = (
+        connection.endpoint ??
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
+      ).replaceAll(
+        "{model}",
+        encodeURIComponent(model.replace(/^models\//, "")),
+      );
       const body = {
+        ...connection.parameters,
         systemInstruction: system ? { parts: [{ text: system }] } : undefined,
         contents: contents(req.messages),
         tools: tools.length

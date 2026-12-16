@@ -1,6 +1,7 @@
 import type { Fields, Message, Provider, ToolCall } from "@hargeness/core";
 import {
   events,
+  prepareConnection,
   list,
   object,
   parse,
@@ -49,10 +50,12 @@ function input(message: Message): Fields[] {
 
 /** Stateless Responses API. Only completed output items become tool calls. */
 export function openaiResponses(connection: Connection): Provider {
+  connection = prepareConnection(connection, "max_output_tokens");
   return {
     capabilities: { streaming: true, tools: true },
     async generate(req) {
       const body = {
+        ...connection.parameters,
         model: req.model,
         stream: true,
         store: false,
@@ -71,7 +74,7 @@ export function openaiResponses(connection: Connection): Provider {
       };
       for await (const event of events(
         connection,
-        "https://api.openai.com/v1/responses",
+        connection.endpoint ?? "https://api.openai.com/v1/responses",
         { authorization: "Bearer " + connection.apiKey },
         body,
         req.signal,

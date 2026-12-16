@@ -17,3 +17,14 @@ console.log(result.status, result.text);
 完全な関数引数を返すモデルを使用してください。継続時は署名を含む result.messages を history に渡します。 設定には独自の fetch を渡せます。
 
 [公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+
+## 生成設定
+
+[共通設定](https://github.com/oz-coden/Hargeness/tree/main/packages/provider-http#provider-の設定)の temperature と maxOutputTokens は generationConfig に入ります。追加項目は parameters.generationConfig に指定します。endpoint は SSE 用の完全な URL です。パスの `{model}` はモデル名を URL エンコードした値に展開されます。固定 URL の場合、モデルの切り替えは接続先で管理してください。
+
+```js
+const provider = gemini({
+  apiKey, temperature: 0.3, maxOutputTokens: 1024,
+  parameters: { generationConfig: { topP: 0.9 } }
+});
+```

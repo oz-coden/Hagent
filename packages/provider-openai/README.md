@@ -19,3 +19,17 @@ console.log(result.status, result.text);
 Responses は `store: false` で動作します。会話を続けるときは、暗号化された推論項目などを含む `result.messages` をそのまま `history` に渡します。
 
 [公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+
+## 生成設定
+
+[共通設定](https://github.com/oz-coden/Hargeness/tree/main/packages/provider-http#provider-の設定)の headers、endpoint、temperature、maxOutputTokens、parameters を利用できます。maxOutputTokens は Chat Completions では max_completion_tokens、Responses では max_output_tokens です。Responses の store は false に固定されています。推論設定は対応するモデルで指定してください。
+
+```js
+import { openai, openaiResponses } from "@hargeness/provider-openai";
+
+const chat = openai({ apiKey, parameters: { reasoning_effort: "low" } });
+const responses = openaiResponses({
+  apiKey, maxOutputTokens: 2048,
+  parameters: { reasoning: { effort: "low" } }
+});
+```

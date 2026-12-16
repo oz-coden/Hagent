@@ -17,3 +17,22 @@ console.log(result.status, result.text);
 提供元を含むモデル ID を指定します。継続時は reasoning_details を含む result.messages を history に渡します。 設定には独自の fetch を渡せます。
 
 [公開前のビルド手順と組み合わせ例](https://github.com/oz-coden/Hargeness#readme)
+
+## ルーティングと追加設定
+
+```ts
+import { openrouter } from "@hargeness/provider-openrouter";
+
+const provider = openrouter({
+  apiKey,
+  headers: { "HTTP-Referer": "https://example.org", "X-Title": "Example" },
+  provider: { zdr: true, allow_fallbacks: false, order: ["ExampleProvider"] },
+  temperature: 0,
+  maxOutputTokens: 1024,
+  parameters: { reasoning: { effort: "low" } },
+});
+```
+
+order は対象モデルで利用できる提供元の識別子に置き換えてください。ルーティング設定は各要求の JSON 本文の provider に入ります。provider と parameters.provider の併用はできません。maxOutputTokens は max_tokens に変換します。独自の HTTPS エンドポイントも指定できます。
+
+[OpenRouter の ZDR 設定](https://openrouter.ai/docs/guides/features/zdr)は推論のルーティングに適用されます。アカウントとガードレールの Safety Retention 設定も確認してください。外部 Tool やホストの履歴保存は別に管理します。[共通設定](https://github.com/oz-coden/Hargeness/tree/main/packages/provider-http#provider-の設定)

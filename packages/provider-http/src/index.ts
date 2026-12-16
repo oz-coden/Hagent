@@ -7,10 +7,8 @@ import type {
   Message,
 } from "@hargeness/core";
 
-export interface Connection {
-  apiKey: string;
-  fetch?: typeof fetch;
-}
+import { prepareConnection, type Connection } from "./options.js";
+export { prepareConnection, type Connection } from "./options.js";
 export function object(value: unknown): Fields {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Expected an object from model");
@@ -61,6 +59,7 @@ export async function* events(
   const response = await (connection.fetch ?? fetch)(url, {
     method: "POST",
     headers: {
+      ...connection.headers,
       "content-type": "application/json",
       accept: "text/event-stream",
       ...headers,
@@ -176,19 +175,30 @@ export interface ChatOptions {
   streamUsage?: boolean;
   /** Round-trip reasoning_details in assistant messages. Defaults to false. */
   reasoningDetails?: boolean;
+  outputTokenField?: "max_tokens" | "max_completion_tokens";
 }
 
 /** Shared Chat Completions wire format. No automatic request retries. */
 export function chat(
   connection: Connection,
   url: string,
-  { streamUsage = true, reasoningDetails = false }: ChatOptions = {},
+  {
+    streamUsage = true,
+    reasoningDetails = false,
+    outputTokenField = "max_completion_tokens",
+  }: ChatOptions = {},
 ): Provider {
+  connection = prepareConnection(
+    { ...connection, endpoint: connection.endpoint ?? url },
+    outputTokenField,
+  );
+  url = connection.endpoint!;
   return {
     capabilities: { streaming: true, tools: true },
     async generate(req: Request) {
       const { system, model, tools, signal } = req;
       const body = {
+        ...connection.parameters,
         model,
         stream: true,
         stream_options: streamUsage ? { include_usage: true } : undefined,

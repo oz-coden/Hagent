@@ -202,3 +202,26 @@ export async function directOperations() {
   });
   return { found, removed, jobs, id, text, provider };
 }
+
+import type { OpenRouterOptions } from "@hargeness/provider-openrouter";
+export function configuredProviders() {
+  const options: OpenRouterOptions = {
+    apiKey: "demo",
+    temperature: 0,
+    maxOutputTokens: 128,
+    provider: { zdr: true, allow_fallbacks: false, ignore: ["demo"] },
+    parameters: { reasoning: { effort: "low" } },
+    headers: { "X-Title": "Example" },
+  };
+  // @ts-expect-error The routing policy takes a boolean.
+  openrouter({ apiKey: "demo", provider: { zdr: "true" } });
+  return [
+    openrouter(options),
+    gemini({ apiKey: "demo", parameters: { generationConfig: { topP: 0.7 } } }),
+    openaiResponses({
+      apiKey: "demo",
+      endpoint: "https://gateway.example/responses",
+    }),
+    openai({ apiKey: "demo", parameters: { reasoning_effort: "low" } }),
+  ];
+}

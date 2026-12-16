@@ -145,6 +145,8 @@ else console.error(result.status, result.error?.message);
 
 Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
+追加ヘッダー、接続先、temperature、maxOutputTokens、各社固有の parameters は [Provider の共通設定](packages/provider-http/README.md) を参照してください。[OpenRouter](packages/provider-openrouter/README.md) のルーティングは `openrouter({ apiKey, provider: { zdr: true } })` のように指定できます。
+
 HTTP エラーには接続先のホスト名、ステータス、分類、取得できた場合は `x-request-id` を含めます。エラー本文は表示しません。
 
 ### OpenAI の API を選ぶ
