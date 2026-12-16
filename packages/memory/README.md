@@ -72,7 +72,7 @@ export function prepare(view, request, policy) {
       score: entry => policy.relevance(request, entry),
     },
     capture: {
-      extract: (answer, signal) => policy.extract(request, answer, signal),
+      extract: (answer, signal, model) => policy.extract(request, answer, signal, model),
       accept: text => policy.canSave(request, text),
     },
   });
@@ -80,5 +80,35 @@ export function prepare(view, request, policy) {
 ```
 
 - 参照する場合は上限件数を非負の安全な整数で指定します。0 なら読み取りません。閲覧できる有効な項目を全件評価し、正の有限スコアを持つ本文を降順で選びます。同点ではビューの順序を保ちます。対象が多い場合はホストの検索処理で直接 items を用意できます。
-- 抽出を行う場合だけ capture を指定します。モデル、入力範囲、時間、費用はホストが管理します。extract は保存せず、候補の文字列または undefined を返します。accept は保存直前に現在の設定、出所、長さ、重複、保持件数などを同期判定し、許可する場合のみ true を返します。削除や設定変更の前に開始した抽出を無効にする場合は、開始時の世代番号と現在値も照合してください。
-- ホストから直接使う場合、正常に回答した後に `await context.afterReply?.(answer, signal, current)` を呼びます。current は現在の利用権限を確認する非同期関数です。抽出前後に検査し、中止時や拒否時には保存しません。最後に view.save が作成権限を検査します。保存済みの内容を無断で上書きしたり、古い項目を自動削除したりしません。
+- 抽出を行う場合だけ capture を指定します。モデル、入力範囲、時間、費用はホストが管理します。extract は保存せず、候補の文字列、文字列の配列、または undefined を返します。accept は保存直前に現在の設定、出所、長さ、重複、保持件数などを同期判定し、許可する場合のみ true を返します。削除や設定変更の前に開始した抽出を無効にする場合は、開始時の世代番号と現在値も照合してください。
+- ホストから直接使う場合、正常に回答した後に `await context.afterReply?.(answer, signal, current)` を呼びます。current は現在の利用権限を確認する非同期関数です。抽出前後に検査し、中止時や拒否時には保存しません。既定の追記では view.save が作成権限を検査します。保存済みの内容を無断で上書きしたり、古い項目を自動削除したりしません。
+
+### 複数候補の処理
+
+同一の抽出結果の空白だけの候補を除き、完全一致する文字列を最初の出現順で一つにまとめます。accept を通った候補を既定では個別に追記します。保存済みの記憶との比較、訂正、統合を行う場合は capture.commit で追記処理を置き換えます。
+
+```js
+function captureFor(view, policy) {
+  return {
+    extract: policy.extract,
+    accept: policy.accept,
+    commit(candidates) {
+      for (const text of candidates) {
+        const entries = view.search();
+        if (entries.some(entry => entry.text === text)) continue;
+        const match = policy.match(entries, text);
+        if (match) view.update(match.id, policy.merge(match.text, text));
+        else view.save(text);
+      }
+    },
+  };
+}
+```
+
+commit には許可済みの候補、signal、current が渡ります。非同期処理を挟む場合は保存直前に current、signal、対象の更新状態と権限を再確認してください。複数の更新は自動的にはロールバックされません。一括確定が必要な場合はホストがストアのトランザクションを利用します。
+
+### Interface との接続
+
+Web の requestMemory、CLI と Discord の memory はモデル要求のたびに同期で評価します。いずれも bindMemory を使い、受け取った本文をその要求だけに加えます。会話履歴には注入した本文を追加しません。回答や Tool 出力に転記された内容は履歴に残り得ます。標準の memory_ 系 Tool は実行直前にも設定を確認します。独自 Tool や独自の保存処理ではホストが権限を確認してください。
+
+正常終了後の抽出には最後の要求で選ばれたモデル ID を extract の第3引数として渡します。抽出中にモデルが変わったり、権限や記憶の利用設定が無効になったりした場合は、再確認時に候補を破棄します。既に送信したデータは取り消せません。

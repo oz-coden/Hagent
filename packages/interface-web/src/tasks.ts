@@ -1,3 +1,4 @@
+import { bindMemory, type RequestMemory } from "@hagent/memory";
 import {
   workspace,
   type WorkspaceOptions,
@@ -87,6 +88,12 @@ export interface WebAuth {
 }
 
 export interface WebOptions {
+  requestMemory?(
+    context: Pick<
+      TaskContext,
+      "prompt" | "conversationId" | "taskId" | "settings" | "signal" | "userId"
+    >,
+  ): RequestMemory | undefined;
   memory?: import("./memories.js").MemoryAccess;
   discord?: import("./connections.js").DiscordAccess;
   workspace?: WorkspaceOptions | import("@hagent/instructions").SharedWorkspace;
@@ -265,6 +272,7 @@ export function tasks(
     t.status = "running";
     save(c);
     let open = true;
+    let capture: (() => Promise<void>) | undefined;
     try {
       if (options.auth && options.auth.canUse(c.userId!) !== true)
         throw Error("Web access revoked");
@@ -284,12 +292,9 @@ export function tasks(
         c.history,
         t.id,
       ));
-      const settings = ws?.resolve(
-        c.userId,
-        c.chat ?? emptyChat(),
-        t.once,
-        !!c.temporary,
-      );
+      const fresh = () =>
+        ws?.resolve(c.userId, c.chat ?? emptyChat(), t.once, !!c.temporary);
+      const settings = fresh();
       const agent = options.agent({
         ...(settings && { settings: structuredClone(settings) }),
         temporary: !!c.temporary,
@@ -317,8 +322,26 @@ export function tasks(
       const signal = agent.signal
         ? AbortSignal.any([controller.signal, agent.signal])
         : controller.signal;
+      const bound = bindMemory(agent.provider, {
+        settings: fresh,
+        open:
+          !c.temporary && options.requestMemory
+            ? (current) =>
+                options.requestMemory!({
+                  ...ids,
+                  prompt: t.prompt,
+                  signal,
+                  ...(current && { settings: current }),
+                })
+            : undefined,
+        authorize: () =>
+          !options.auth || options.auth.canUse(c.userId!) === true,
+        onError: (error) => options.onError?.(error),
+      });
       const result = await advance(state, {
         ...agent,
+        provider: bound.provider,
+        authorize: bound.guard(agent.authorize),
         ...(settings && {
           model: settings.model,
           system: [agent.system, settings.text].filter(Boolean).join("\n\n"),
@@ -363,6 +386,7 @@ export function tasks(
         t.turns.at(-1)!.text = result.text;
         // A resumed prompt belongs to the same committed turn on restore.
         c.history = committedHistory(state);
+        capture = () => bound.finish(result.text, signal);
       }
       if (result.error) options.onError?.(result.error);
     } catch (error) {
@@ -376,6 +400,7 @@ export function tasks(
     // An intermediate write can fail the run. Only release the queue once
     // its terminal state (including a failure) has been saved.
     save(c);
+    await capture?.();
   }
 
   function dispatch(c: Conversation) {
@@ -429,7 +454,7 @@ export function tasks(
         };
         if ((c.chat?.group ?? null) !== chat.group && body.confirm !== true)
           throw Error();
-        ws.resolve(userId, chat);
+        ws.resolve(userId, { ...chat, settings: {} }, chat.settings);
         const next = { ...c, chat };
         save(next);
         c.chat = chat;
@@ -489,7 +514,7 @@ export function tasks(
         )
       )
         throw Error("Unavailable conversation");
-      return chat.id;
+      return { id: chat.id, group: chat.chat?.group ?? null };
     },
     owns: (id: string, userId: string | undefined) =>
       conversations.has(id) && conversations.get(id)?.userId === userId,

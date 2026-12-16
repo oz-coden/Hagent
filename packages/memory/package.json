@@ -1,6 +1,6 @@
 {
   "name": "@hagent/memory",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Scoped memory storage and retrieval tools for Hagent",
   "publishConfig": {
     "access": "public",

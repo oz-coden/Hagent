@@ -75,7 +75,7 @@ managementCommands(options) は指定した機能に対応する definitions と
 
 ## 任意の記憶の接続
 
-`createDiscordInterface` の `memory(ctx)` は要求ごとにホストが指定する同期関数です。省略時は記憶を取得・保存しません。一時チャットと、Profile で記憶が無効な要求では呼びません。Discord の履歴設定とは独立しています。
+`createDiscordInterface` の `memory(ctx)` はモデルへの送信ごとに呼ばれるホストの同期関数です。省略時は記憶を取得・保存しません。一時チャットと、Profile で記憶が無効な要求では呼びません。Discord の履歴設定とは独立しています。
 
 ```js
 import { createDiscordInterface } from "@hagent/interface-discord";
@@ -96,4 +96,6 @@ export function attach(client, agent, policy) {
 
 ホストは依頼者、連携アカウント、所属、応答の公開範囲を確認し、送信先に開示可能な情報だけを選んでください。保存先、同意の管理、件数制限、検索方法、抽出モデルはホストが決めます。管理コマンドの追加や専用 DB の作成は行いません。
 
-独自実装では `{ items, afterReply }` の片方だけでも返せます。items は指示と区別してモデルに渡す文字列の配列です。正常な回答の送信後に `afterReply(answer, signal, current)` を呼びます。非同期処理後の保存前には中止状態、`await current()`、アプリ固有の権限を再確認してください。処理中は実行枠を使用します。記憶処理の例外は onError に渡します。
+独自実装では `{ items, afterReply }` の片方だけでも返せます。items は指示と区別してモデルに渡す文字列の配列です。正常な回答の送信後に `afterReply(answer, signal, current, model)` を呼びます。非同期処理後の保存前には中止状態、`await current()`、アプリ固有の権限を再確認してください。処理中は実行枠を使用します。記憶処理の例外は onError に渡します。
+
+画像や履歴の取得後と、記憶を含むモデル要求の直前に現在の設定を確認します。allow と profile は同じ依頼中に複数回呼ばれるため、利用枠の消費や登録処理を含めずに実装してください。記憶を使う場合は Profile の本人 ID を維持してください。モデル送信用の本文は応答の公開範囲を考慮して選びます。
