@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deliver, published } from "../scripts/npm-release.mjs";
+import { confirmPublished, deliver, published } from "../scripts/npm-release.mjs";
 const plan = ["core", "tool"].map((name) => ({
   name,
   version: "0.2.0",
@@ -25,7 +25,7 @@ test("release preflight refuses conflicts and older replays before sending", asy
     /integrity mismatch/,
   );
 });
-test("publish checks registry visibility before dependents and resumes safely", async () => {
+test("publish resumes without duplicating visible packages", async () => {
   const sent = [],
     db = new Map();
   const run = () =>
@@ -54,4 +54,27 @@ test("stage never expects public versions before approval", async () => {
     (p) => sent.push(p.name),
   );
   assert.deepEqual(sent, ["core", "tool"]);
+});
+
+test("send all packages before waiting for registry propagation", async () => {
+  const sent = [];
+  let reads = 0;
+  await deliver(plan, "publish", () => {
+    reads++;
+    return null;
+  }, (p) => sent.push(p.name));
+  assert.equal(reads, 2);
+  assert.deepEqual(sent, ["core", "tool"]);
+  const seen = [];
+  let ready = false;
+  await confirmPublished(plan, (name) => {
+    seen.push(name);
+    if (name === "core" && !ready) return null;
+    return data(plan.find((p) => p.name === name));
+  }, () => { ready = true; });
+  assert.deepEqual(seen, ["core", "tool", "core"]);
+});
+test("confirmation fails on mismatched or missing releases", async () => {
+  await assert.rejects(confirmPublished(plan, () => data({ ...plan[0], integrity: "bad" })), /integrity mismatch/);
+  await assert.rejects(confirmPublished(plan, () => null, () => {}), /Not visible on npm: core, tool/);
 });
