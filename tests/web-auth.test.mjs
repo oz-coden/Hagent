@@ -376,7 +376,27 @@ test("Web memory checks owner, scope, version and live permissions on every oper
   );
   const note = mine.save("alpha");
   let deny = "";
+  const chats = new Map();
+  for (const id of ["mine", "other", "temporary", "excluded", "failed"]) {
+    chats.set(id, {
+      format: 1,
+      id,
+      userId: id === "other" ? guest.id : owner.id,
+      temporary: id === "temporary",
+      history: [],
+      tasks: [{
+        id: "task",
+        prompt: "hello",
+        createdAt: 1,
+        status: id === "failed" ? "failed" : "completed",
+        excluded: id === "excluded",
+        turns: [],
+        artifacts: [],
+      }],
+    });
+  }
   const host = await serveWeb({
+    store: chats,
     auth: { ...users, canUse: () => true },
     agent() {
       throw Error();
@@ -427,6 +447,18 @@ test("Web memory checks owner, scope, version and live permissions on every oper
   assert.equal(mine.list().length, 0);
   assert.equal(store.get(secret.id).text, "private");
   assert.equal(store.get(note.id).scope, "work");
+  const remember = (conversationId, taskId = "task") =>
+    post("remember", { conversationId, taskId, text: "edited" });
+  for (const id of ["other", "temporary", "excluded", "failed", "unknown"])
+    assert.equal((await remember(id)).status, 403);
+  assert.equal((await remember("mine", "unknown")).status, 403);
+  deny = "create";
+  assert.equal((await remember("mine")).status, 403);
+  assert.equal(store.size, 2);
+  deny = "";
+  assert.equal((await remember("mine")).status, 200);
+  assert.equal(mine.list()[0].conversationId, "mine");
+  assert.equal(mine.list()[0].text, "edited");
 });
 
 test("Memory revisions advance even within a single clock tick", (t) => {

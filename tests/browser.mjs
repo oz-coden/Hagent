@@ -447,7 +447,16 @@ test(
   { timeout: 35000 },
   async (t) => {
     const log = [];
+    const notes = new Map();
+    const chats = new Map();
     const host = await serveWeb({
+      store: chats,
+      memory: {
+        store: notes,
+        localOwnerId: "local",
+        targets: () => [{ id: "home", name: "個人" }],
+        authorize: (_, q) => q.operation === "create",
+      },
       workspace: {
         catalog: () => ({
           models: [
@@ -508,12 +517,36 @@ test(
     await click("適用");
     await p.locator("#preferences").waitFor({ state: "hidden" });
     await send("A", "A");
+    const actions = p.locator(".status select").first();
+    await actions.selectOption("prompt");
+    const draft = p.getByLabel("新しい記憶");
+    await draft.waitFor();
+    assert.equal(await draft.inputValue(), "A");
+    await p.locator("#memory-panel").getByText("閉じる").click();
+    await actions.selectOption("answer");
+    await draft.waitFor();
+    assert.equal(await draft.inputValue(), "reply A");
+    await click("記憶に保存");
+    await p.getByText("保存先を選び、本文を入力してください。").waitFor();
+    assert.equal(notes.size, 0);
+    await draft.fill("edited");
+    await p.getByLabel("保存先").selectOption("home");
+    await click("記憶に保存");
+    await p.getByText("記憶に保存しました。").waitFor();
+    await p.locator("#memory-panel").getByText("閉じる").click();
+    assert.equal(notes.size, 1);
+    const [note] = notes.values();
+    assert.equal(note.text, "edited");
+    assert.equal(note.ownerId, "local");
+    assert.equal(note.conversationId, chats.keys().next().value);
     await p.click("#new");
     await send("B", "B");
     await p.reload();
     await p.locator(".status select").first().selectOption("side");
     await p.getByText("サイドチャット", { exact: true }).waitFor();
     await send("C", "B/C");
+    await actions.waitFor();
+    assert.equal(await p.locator('.status option[value="answer"]').count(), 0);
     await click("← 元の会話へ");
     await send("D", "B/D");
     await click("Chat · low · 維持を解除");

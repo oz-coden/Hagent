@@ -247,7 +247,11 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         const ownerId = accounts ? userId : options.memory?.localOwnerId;
         if (!options.memory || !ownerId) return end(403);
         try {
-          const result = memories(options.memory, ownerId, body);
+          const source =
+            body.action === "remember"
+              ? host.memorySource(userId, body.conversationId, body.taskId)
+              : undefined;
+          const result = memories(options.memory, ownerId, body, source);
           res.writeHead(200, {
             "Content-Type": "application/json",
             "Cache-Control": "no-store",

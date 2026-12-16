@@ -1,10 +1,11 @@
-export function manageMemory(request, el) {
+export function manageMemory(request, el, source) {
   const dialog = el("dialog"),
     form = el("fieldset"),
     notice = el("p"),
     list = el("div");
   dialog.id = "memory-panel";
-  dialog.setAttribute("aria-label", "記憶を管理");
+  const title = source ? "チャットから記憶に保存" : "記憶を管理";
+  dialog.setAttribute("aria-label", title);
   notice.setAttribute("role", "status");
   function field(tag, name) {
     const input = el(tag);
@@ -21,7 +22,7 @@ export function manageMemory(request, el) {
       (input) => input !== saved && input.value !== input.defaultValue,
     );
     return (
-      (!dirty && !(includeDraft && draft.value)) ||
+      (!dirty && !(includeDraft && draft.value !== draft.defaultValue)) ||
       confirm("保存していない記憶の変更を破棄しますか？")
     );
   }
@@ -129,7 +130,7 @@ export function manageMemory(request, el) {
     if (!canDiscard(undefined, true)) event.preventDefault();
   };
   dialog.onclose = () => dialog.remove();
-  dialog.append(close, el("h2", "記憶を管理"), notice, form);
+  dialog.append(close, el("h2", title), notice, form);
   document.body.append(dialog);
   dialog.showModal();
   let selected;
@@ -151,6 +152,32 @@ export function manageMemory(request, el) {
     targets = (await send("targets")).targets;
     if (!targets.length) {
       notice.textContent = "管理できる保存先がありません。";
+      return;
+    }
+    if (source) {
+      scope.onchange = null;
+      scope.add(new Option("保存先を選択", ""));
+      options(scope, targets);
+      draft.defaultValue = source.text;
+      form.append(
+        el("p", "保存先で参照できる内容になります。必要な部分だけを残してください。"),
+        scope,
+        draft,
+        button("記憶に保存", async () => {
+          if (!scope.value || !draft.value.trim()) {
+            notice.textContent = "保存先を選び、本文を入力してください。";
+            return;
+          }
+          await send("remember", {
+            conversationId: source.conversationId,
+            taskId: source.taskId,
+            text: draft.value,
+          });
+          form.replaceChildren();
+          draft.defaultValue = draft.value = "";
+          notice.textContent = "記憶に保存しました。";
+        }),
+      );
       return;
     }
     options(scope, targets);

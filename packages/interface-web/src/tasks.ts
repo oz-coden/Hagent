@@ -478,6 +478,19 @@ export function tasks(
         }
       }
     },
+    memorySource(userId: string | undefined, id: unknown, taskId: unknown) {
+      const chat = typeof id === "string" && conversations.get(id);
+      if (
+        !chat ||
+        chat.userId !== userId ||
+        chat.temporary ||
+        !chat.tasks.some(
+          (t) => t.id === taskId && !t.excluded && t.status === "completed",
+        )
+      )
+        throw Error("Unavailable conversation");
+      return chat.id;
+    },
     owns: (id: string, userId: string | undefined) =>
       conversations.has(id) && conversations.get(id)?.userId === userId,
     snapshot: (userId?: string) => ({
