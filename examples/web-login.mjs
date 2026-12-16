@@ -1,7 +1,7 @@
 // Local, synthetic provider. No network API, file tools or self-registration.
 import { identity } from "@hagent/identity";
 import { sqlite } from "@hagent/storage-sqlite";
-import { serveWeb } from "@hagent/interface-web";
+import { serveWeb, webAdmin } from "@hagent/interface-web";
 import { accounting, userLimits } from "@hagent/accounting";
 
 const pepper = Buffer.from(process.env.HAGENT_PEPPER ?? "", "hex");
@@ -22,7 +22,10 @@ const provider = {
 };
 const host = await serveWeb({
   port: 8787,
-  auth: { ...accounts, canUse: (id) => accounts.allowed(id, "web.use") },
+  auth: webAdmin(accounts, {
+    canUse: (id) => accounts.allowed(id, "web.use"),
+    ledger,
+  }),
   store: db.table("conversations"),
   agent({ userId }) {
     return {

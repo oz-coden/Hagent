@@ -268,3 +268,88 @@ test(
     assert.ok(!(await b.locator("body").innerText()).includes("guest private"));
   },
 );
+
+import { webAdmin } from "@hagent/interface-web";
+import { accounting, userLimits } from "@hagent/accounting";
+test(
+  "Web management creates a user, edits and assigns a role and reports usage",
+  { timeout: 35000 },
+  async (t) => {
+    const users = identity({ pepper: randomBytes(32) });
+    await users.setup("owner", "example-owner");
+    const ledger = accounting();
+    const host = await serveWeb({
+      auth: webAdmin(users, {
+        canUse: (id) => users.allowed(id, "web.use"),
+        ledger,
+        costUnit: "円",
+      }),
+      agent() {
+        throw Error();
+      },
+    });
+    t.after(() => host.close());
+    const browser = await chromium.launch(
+      process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH }
+        : { channel: "chrome" },
+    );
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    await page.goto(host.url);
+    await page.fill("#username", "owner");
+    await page.fill("#password", "example-owner");
+    await page.click("#login button");
+    await page.click("#management");
+    await click("＋ 利用者を追加");
+    await page.getByLabel("ユーザー名").fill("alex");
+    await page.getByLabel("初期パスワード").fill("example-password");
+    await click("保存");
+    await page.getByText("alex", { exact: true }).waitFor();
+    await page.locator("nav").getByText("ロール").click();
+    await click("＋ ロールを追加");
+    await page.getByLabel("ロール名").fill("Member");
+    await page.getByLabel("優先順位").fill("5");
+    await page.getByLabel("チャットを利用").selectOption("allow");
+    await page.getByLabel("要求回数").fill("10");
+    await click("保存");
+    await page.getByText("Member", { exact: true }).waitFor();
+    await click("利用者");
+    await page
+      .locator("#workspace")
+      .getByRole("button", { name: "ロール" })
+      .click();
+    await page.getByLabel("Member").check();
+    await click("保存");
+    await page.getByText("@everyone · Member").waitFor();
+    const id = users.users().find((u) => u.name === "alex").id;
+    assert.ok(users.allowed(id, "web.use"));
+    assert.equal(users.allowance(id, "calls"), 10);
+    ledger.begin(
+      "model",
+      userLimits({ userId: id, allowance: users.allowance }),
+    );
+    await page.setViewportSize({ width: 390, height: 780 });
+    await click("利用統計");
+    await page.getByLabel("Member").check();
+    await page.locator("td").first().waitFor();
+    assert.equal(await page.locator("td").first().innerText(), "alex");
+    assert.equal(await page.locator(".tile strong").first().innerText(), "1");
+    assert.equal(
+      await page
+        .locator(".tile")
+        .last()
+        .innerText()
+        .then((s) => s.includes("未確定 1 件")),
+      true,
+    );
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  },
+);

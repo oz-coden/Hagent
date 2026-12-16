@@ -177,3 +177,189 @@ test("legacy conversations require explicit assignment before enabling login", a
   t.after(() => host.close());
   assert.equal(store.get("old").userId, users.single.id);
 });
+
+import { createMetrics } from "@hagent/metrics";
+import { webAdmin } from "@hagent/interface-web";
+import { accounting, userLimits } from "@hagent/accounting";
+test("management verifies live grants and hierarchy, deduplicates role usage and cleans up disabled users", async (t) => {
+  const users = identity({ pepper: randomBytes(32) });
+  const owner = await users.setup("owner", "example-owner");
+  const guest = await users.create(owner.id, "guest", "example-guest");
+  const apiUser = await users.create(owner.id, "api", "example-api");
+  const metrics = createMetrics({ groups: [{ by: [] }, { by: ["user"] }] });
+  metrics.observe({ user: guest.id })({
+    kind: "tool",
+    name: "private",
+    status: "completed",
+  });
+  const ledger = accounting(),
+    store = new Map(),
+    removed = [];
+  const host = await serveWeb({
+    store,
+    auth: webAdmin(users, {
+      canUse: () => true,
+      ledger,
+      metrics,
+      purge: async (id) => {
+        removed.push(id);
+      },
+    }),
+    agent: () => ({
+      model: "test",
+      provider: {
+        capabilities: { streaming: false, tools: false },
+        async generate() {
+          return { text: "reply" };
+        },
+      },
+    }),
+  });
+  t.after(() => host.close());
+  const api = client(host.url);
+  const login = async (name) =>
+    (
+      await (
+        await api("/login", null, { name, password: "example-" + name })
+      ).json()
+    ).token;
+  const token = await login("owner"),
+    reader = await login("guest"),
+    other = await login("api");
+  const manage = (key, action, data = {}) =>
+    api("/manage", key, { action, ...data });
+  assert.equal((await manage(reader, "view", { actor: owner.id })).status, 403);
+  for (const [id, priority] of [
+    ["staff", 2],
+    ["audit", 3],
+  ]) {
+    assert.equal(
+      (
+        await manage(token, "role", {
+          id,
+          priority,
+          name: id,
+          permissions: { "web.admin": "allow", "web.usage.read": "allow" },
+        })
+      ).status,
+      200,
+    );
+  }
+  const roles = ["staff", "audit"];
+  await manage(token, "assign", { id: guest.id, roles });
+  const view = await (await manage(reader, "view")).json();
+  assert.deepEqual(view.actions, ["usage"]);
+  assert.ok(!JSON.stringify(view).includes("credential"));
+  assert.equal(
+    (await manage(reader, "enabled", { id: apiUser.id, enabled: false }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await manage(reader, "role", {
+        id: "admin",
+        name: "admin",
+        priority: 5,
+        permissions: { "identity.administrator": "allow" },
+      })
+    ).status,
+    403,
+  );
+  const id = ledger.begin(
+    "confidential",
+    userLimits({ userId: guest.id, allowance: users.allowance }),
+  );
+  ledger.finish(id, "completed", { cost: 2, usage: { totalTokens: 7 } });
+  const usage = await (await manage(reader, "usage", { roles })).json();
+  assert.equal(usage.total.tools, 1);
+  assert.equal(usage.rows.length, 1);
+  assert.equal(usage.total.knownCost, 2);
+  assert.ok(!JSON.stringify(usage).includes("confidential"));
+  await manage(token, "assign", { id: guest.id, roles: [] });
+  assert.equal((await manage(reader, "usage", { roles: [] })).status, 403);
+  await manage(token, "role", {
+    id: "admin",
+    name: "admin",
+    priority: 10,
+    permissions: { "identity.administrator": "allow" },
+  });
+  await manage(token, "assign", { id: guest.id, roles: ["admin"] });
+  assert.equal(
+    (await manage(reader, "reset", { id: owner.id, password: "not-permitted" }))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await manage(reader, "role", {
+        id: "admin",
+        priority: 11,
+        name: "admin",
+        permissions: {},
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await manage(reader, "transfer", {
+        id: apiUser.id,
+        password: "example-guest",
+      })
+    ).status,
+    403,
+  );
+  await api("/tasks", other, { prompt: "private" });
+  assert.equal(store.size, 1);
+  assert.equal(
+    (await manage(token, "remove", { id: apiUser.id, confirm: "api" })).status,
+    403,
+  );
+  await manage(token, "enabled", { id: apiUser.id, enabled: false });
+  assert.equal(
+    (await manage(token, "remove", { id: apiUser.id, confirm: "wrong" }))
+      .status,
+    403,
+  );
+  assert.deepEqual(
+    await (
+      await manage(token, "remove", { id: apiUser.id, confirm: "api" })
+    ).json(),
+    { ok: true },
+  );
+  assert.deepEqual(removed, [apiUser.id]);
+  assert.equal(store.size, 0);
+});
+test("authenticated single-user upgrade requires password and ends old sessions", async (t) => {
+  const users = identity({ pepper: randomBytes(32) });
+  const u = await users.setup("owner", "example-owner", false);
+  const host = await serveWeb({
+    auth: webAdmin(users, { canUse: () => true }),
+    agent() {
+      throw Error();
+    },
+  });
+  t.after(() => host.close());
+  const api = client(host.url),
+    { token } = await (
+      await api("/login", null, { name: "owner", password: "example-owner" })
+    ).json();
+  assert.equal(
+    (await api("/manage", token, { action: "enable", password: "wrong" }))
+      .status,
+    403,
+  );
+  assert.equal(users.owner, null);
+  assert.equal(
+    (
+      await api("/manage", token, {
+        action: "enable",
+        password: "example-owner",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(users.owner, u.id);
+  assert.equal((await api("/manage", token, { action: "view" })).status, 401);
+});

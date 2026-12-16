@@ -290,6 +290,7 @@ function receive(event) {
   }
   if (event.conversations) {
     if (event.username) {
+      $("#management").hidden = !event.admin;
       $("#logout").hidden = false;
       $("#logout").textContent = event.username + " · ログアウト";
     }

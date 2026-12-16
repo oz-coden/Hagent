@@ -1,6 +1,6 @@
 # 利用者管理とチャット設定の設計案
 
-設計全体のうち、Identity・Scope・Instructions と Memory・Accounting・Metrics の連携 API は実装済みです。Web のログイン・会話分離にも対応します。管理画面や他の Interface との連携は計画段階です。[現行の製品仕様](design.md) と区別してください。ホストは Hagent を組み込むアプリケーションです。利用者を識別し、各要求に使える機能を決めます。Core はアカウントや画面構成に依存しません。
+設計全体のうち、Identity・Scope・Instructions と Memory・Accounting・Metrics の連携 API は実装済みです。Web のログイン・会話分離にも対応します。利用者・ロール管理と累積利用統計は Web で利用できます。チャットのグループ管理や他の Interface との連携は計画段階です。[現行の製品仕様](design.md) と区別してください。ホストは Hagent を組み込むアプリケーションです。利用者を識別し、各要求に使える機能を決めます。Core はアカウントや画面構成に依存しません。
 
 ## 単独利用から始める
 
