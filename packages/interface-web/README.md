@@ -171,3 +171,28 @@ const host = await serveWeb({
 認証付きの serveWeb に discord: { links, targets, open } を指定すると、サイドバーに「Discord 連携」が表示されます。links は任意です。自分の Discord ID を入力し、発行されたコードを Discord の /account link に渡します。コードは本人専用です。解除するとログアウトします。
 
 targets(userId) は表示可能な対象の ID と名前を返します。open(userId, target, operation) は対象 ID を信用せず、要求ごとに所属、Discord 権限とホストの許可を検査し、許可した指示ビューだけを返してください。確認できないときは undefined を返します。アカウント連携だけではサーバーの情報は表示されません。
+
+## 個人の記憶を管理する
+
+`serveWeb` に `memory` を渡すと、サイドバーの「記憶を管理」から保存先を選び、項目の追加・検索・編集・無効化・再有効化・移動・削除ができます。以下は単独利用の例です。既存の Agent 設定を返す関数を渡してください。
+
+```js
+import { serveWeb } from "@hagent/interface-web";
+
+export function start(agent, store = new Map()) {
+  const targets = [{ id: "personal", name: "個人" }, { id: "work", name: "仕事" }];
+  return serveWeb({
+    agent,
+    memory: {
+      store,
+      localOwnerId: "local",
+      targets: () => targets,
+      authorize: (id, q) => id === "local" && targets.some(t => t.id === q.to),
+    },
+  });
+}
+```
+
+- 永続化には SQLite の `db.table("notes")` などを渡します。Agent と共有する場合は同じストア、ownerId、scope を使い、Agent 用の Tool と権限は別途指定します。管理画面を有効にしてもプロンプトに自動で記憶を追加することはありません。
+- ログインを使う場合は localOwnerId を省略し、targets と authorize を利用者別に実装してください。所有者はログイン中の内部 ID に固定されます。targets は本人に表示してよい保存先だけを返します。authorize は操作ごとに現在の権限を同期判定し、明示的に true を返した場合に許可します。移動には元の read と delete、移動先への create が必要です。q.from は選択中の保存先、q.to は操作対象です。
+- 無効な記憶も管理画面で検索できます。本文の変更には再有効化が必要です。移動すると参照範囲が変わる場合があります。削除しても過去の回答や Tool 結果に転記された内容は残ります。

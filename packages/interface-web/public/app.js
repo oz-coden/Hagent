@@ -1,3 +1,4 @@
+import { manageMemory } from "./memories.js";
 import { organizer } from "./workspace.js";
 const $ = (selector) => document.querySelector(selector);
 const localLink =
@@ -382,6 +383,7 @@ function receive(event) {
     return;
   }
   if (event.conversations) {
+    if ("memoryManager" in event) $("#memories").hidden = !event.memoryManager;
     if (event.username) {
       $("#discord").hidden = !event.discord;
       $("#management").hidden = !event.admin;
@@ -448,6 +450,7 @@ function clearSession() {
   location.replace("/");
 }
 function showLogin() {
+  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   document.body.classList.add("signed-out");
   $("#signin").hidden = false;
   $("#username").focus();
@@ -636,3 +639,4 @@ $("#discord").onclick = async () => {
     error.textContent = "設定を取得できません。";
   }
 };
+$("#memories").onclick = () => manageMemory(request, element);

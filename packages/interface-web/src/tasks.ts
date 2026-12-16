@@ -87,6 +87,7 @@ export interface WebAuth {
 }
 
 export interface WebOptions {
+  memory?: import("./memories.js").MemoryAccess;
   discord?: import("./connections.js").DiscordAccess;
   workspace?: WorkspaceOptions | import("@hagent/instructions").SharedWorkspace;
   auth?: WebAuth;

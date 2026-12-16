@@ -1,3 +1,5 @@
+import { memories } from "./memories.js";
+export type { MemoryAccess } from "./memories.js";
 import { connections } from "./connections.js";
 export type { DiscordAccess } from "./connections.js";
 export type {
@@ -34,6 +36,8 @@ export interface WebHost {
 
 export async function serveWeb(options: WebOptions): Promise<WebHost> {
   const { auth, publicOrigin } = options;
+  if (options.memory && !auth && !options.memory.localOwnerId?.trim())
+    throw Error("Local memory requires localOwnerId");
   if (options.discord && !auth)
     throw Error("Discord management requires authentication");
   if (
@@ -54,6 +58,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
   }
   const pages = new Map([
     ["/", page("index.html", "text/html")],
+    ["/memories.js", page("memories.js", "text/javascript")],
     ["/workspace.js", page("workspace.js", "text/javascript")],
     ["/app.js", page("app.js", "text/javascript")],
     ["/app.css", page("app.css", "text/css")],
@@ -175,6 +180,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         res.write(
           JSON.stringify({
             ...host.snapshot(userId),
+            memoryManager: !!options.memory,
             ...(user && {
               username: user.name,
               discord: !!options.discord,
@@ -211,6 +217,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
           "/forget",
           "/manage",
           "/workspace",
+          "/memory",
           "/discord",
           "/history",
         ].includes(path)
@@ -220,7 +227,10 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       let input = "";
       for await (const chunk of req.setEncoding("utf8")) {
         input += chunk;
-        if (input.length > (path === "/manage" ? 65536 : 12 * 1024 * 1024))
+        if (
+          input.length >
+          (path === "/manage" || path === "/memory" ? 65536 : 12 * 1024 * 1024)
+        )
           return end(413);
       }
       let body;
@@ -233,6 +243,21 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
         return end(400);
       if (accounts && accounts.resolve(credential)?.id !== userId)
         return end(401);
+      if (path === "/memory") {
+        const ownerId = accounts ? userId : options.memory?.localOwnerId;
+        if (!options.memory || !ownerId) return end(403);
+        try {
+          const result = memories(options.memory, ownerId, body);
+          res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store",
+          });
+          res.end(JSON.stringify(result));
+        } catch {
+          return end(403);
+        }
+        return;
+      }
       if (path === "/discord") {
         if (!options.discord || !accounts || !userId) return end(403);
         try {
