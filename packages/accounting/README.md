@@ -140,3 +140,37 @@ period を省くと累積、interfaceId を省くと全 Interface 共通の枠�
 Plan の `points(usage, model)` が返す非負の安全な整数を、API 原価とは別に記録します。使用量が未報告なら usage は undefined です。未確定分は `settle(id, {points})` で精算できます。手動で開始し、圧縮台帳でもポイント精算を待つ場合は begin の第 4 引数に true を指定します。
 
 `Limit.points` または `userLimits` の pointsKey を設定すると、開始前にそのキーの確定消費量を判定します。上限到達時や未確定の要求がある場合は新たな要求を拒否します。既存データにポイントのないキーは未確定になるため、導入時には新しい期間キーなどを使用してください。実行後に決まる消費で上限を超える場合があります。残高の販売、入金、返金はホストが管理します。
+
+## 障害後の照合と訂正
+
+台帳は引き続き単一の書き手が所有します。ホストが認証・認可した管理操作だけを接続してください。実行状態、送信状態、使用量、原価、ポイントは独立です。失敗や取消だけから料金をゼロと推定しません。
+
+```js
+const id = ledger.begin("model", [
+  { key: "project", cost: 1000, unresolved: "reserve" }
+], undefined, true, {
+  operationId: "request-17", provider: "example",
+  estimate: { cost: 50, points: 5 }
+});
+ledger.mark(id, "sending");
+// 送信後に応答を確認できなかった場合
+ledger.finish(id, "failed");
+ledger.reconcile({
+  id, changeId: "invoice-17", actor: "billing-worker", reason: "statement",
+  source: "provider", requestId: "external-17", submission: "accepted",
+  values: { tokens: 120, cost: 40, points: 4 }
+});
+ledger.correct({
+  id, changeId: "credit-17", revision: 1, actor: "operator", reason: "credit",
+  source: "manual", values: { cost: 30 }
+});
+```
+
+- begin の第 5 引数を渡すと送信状態は unsent です。要求ごとに一意の operationId を指定します。受付確認時は mark(id, "accepted", requestId) を呼びます。sending のまま終了・中断した記録は unknown になります。wrap では Plan.tracking() が要求単位の情報を、任意の Plan.requestId(reply) が外部 ID を返します。応答前に失われた ID は自動復元できません。
+- 見積額は確定額の合計に含みません。unresolved は未確定時に拒否する block が既定です。reserve は未確定分と今回の見積を合算し、見積不足なら拒否します。allow は既知分だけ、関数はキーと指標ごとに可否を判定します。実費が見積を超えることがあります。
+- outstanding(ageMs) は開始から指定時間が経過した終了済みの未解決明細を返します。recover(lookup) は明細ごとにホストの照合関数を呼び、結果がない場合は保留します。個別エラーは failed となり、後続の照合を継続します。実行周期はホストが決めます。pauseRecovery と resumeRecovery はこのインスタンスの照合・訂正を制御します。
+- decodeReviews(text, format, actor, reason) の結果を 1 行ずつ reconcile に渡せます。json は id、changeId、values を持つ配列、csv は引用符なしでヘッダーが `id,changeId,tokens,cost,points` の形式です。独自明細はホストで変換し、提供元・外部 ID・通貨と単位の一致を確認してください。複数行を一括で確定する処理ではありません。
+- reconcile は未確定値を補完し、correct は指定した指標を新しい絶対値に変更します。revision はその明細の reviews と archivedChangeIds の合計件数です。トークン内訳が必要なら input と output を同時に渡します。tokens だけの訂正は合計だけを保存します。原価とポイントは独立し、recalculatePoints を設定した場合は原価訂正時にポイントを再計算できます。
+- accounting または compactAccounting の第 2 引数で authorize、audit、maxUnknown（キー・指標別の未確定件数）、overdueMs と onOverdue（recover 時の長期未解決通知）を設定できます。subscribe で確定した照合・訂正イベントを購読できます。authorize は新しい照合・訂正 API に適用します。従来の settle や管理 API へのアクセスはホストで制限してください。
+- 操作者、理由、変更前後の数値と差額を明細と同時に保存します。理由には機密情報を含めないでください。外部の監査先への送信は補助的で、保存と同じトランザクションにはなりません。archiveReviews(時刻) は指定時刻より前の詳細を消去し、再適用防止用 ID を保持します。必要な履歴を退避してから実行してください。
+- compactAccounting では追跡・照合履歴を持つ明細を集約対象から除きます。以前に集約して破棄した明細は個別に訂正できません。
