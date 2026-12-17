@@ -1,3 +1,4 @@
+import { conversationMatch, conversationExcerpt } from "@hagent/turns";
 import {
   sharing,
   type ShareStore,
@@ -144,8 +145,9 @@ export function discovery(
       resource: Resource,
       full = false,
     ) {
-      const query =
-        typeof q.query === "string" ? q.query.trim().toLowerCase() : "";
+      const match = conversationMatch(
+        typeof q.query === "string" ? q.query.trim() : "",
+      );
       const hits: Hit[] = [];
       if (
         (q.start !== undefined && !Number.isSafeInteger(q.start)) ||
@@ -161,12 +163,14 @@ export function discovery(
           (typeof q.end === "number" && h.at >= q.end)
         )
           return;
-        const at = h.text.toLowerCase().indexOf(query);
+        const at = match(h.text);
         if (at < 0) return;
         if (hits.length === config.limit && hits.at(-1)!.at >= h.at) return;
         hits.push({
           ...h,
-          text: full ? h.text : h.text.slice(at, at + config.characters),
+          text: full
+            ? h.text
+            : conversationExcerpt(h.text, at, config.characters).text,
         });
         hits.sort((a, b) => b.at - a.at);
         if (hits.length > config.limit) hits.pop();

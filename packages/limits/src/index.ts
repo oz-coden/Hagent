@@ -44,7 +44,7 @@ export function limits(options: Settings = {}) {
   function emit(event: Change) {
     for (const listener of listeners)
       try {
-        listener(structuredClone(event));
+        void Promise.resolve(listener(structuredClone(event))).catch(() => {});
       } catch {
         /* Observers cannot revoke a committed admission. */
       }

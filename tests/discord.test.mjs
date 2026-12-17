@@ -493,3 +493,53 @@ test("A changing host profile cannot disclose memory after input preparation", a
   assert.equal(read, false);
   assert.deepEqual(sent, [["public"]]);
 });
+
+test("revoked channel history never reaches the provider after a delayed fetch", async () => {
+  const s = ask("question");
+  let allowed = true,
+    sent = 0;
+  s.channel = {
+    messages: {
+      async fetch() {
+        allowed = false;
+        return new Map([
+          ["m", { id: "m", author: { id: "me" }, content: "prior" }],
+        ]);
+      },
+    },
+  };
+  const host = createDiscordInterface({
+    client: client(),
+    history: { canRead: () => allowed, initial: 1 },
+    agent: agent(async () => {
+      sent++;
+      return { text: "reply" };
+    }),
+    onError: async () => {
+      throw Error("report unavailable");
+    },
+  });
+  await host.handle(s);
+  await host.close();
+  assert.equal(allowed, false);
+  assert.equal(sent, 0);
+});
+
+test("a zero additional history budget hides the tool", async () => {
+  for (const limit of ["characters", "additional", "perCall"]) {
+    const source = ask("request");
+    source.channel = { messages: { fetch: assert.fail } };
+    let received;
+    const bot = createDiscordInterface({
+      client: client(),
+      history: { initial: 0, [limit]: 0 },
+      agent: agent(async ({ tools }) => {
+        received = tools.map((tool) => tool.name);
+        return { text: "ok" };
+      }),
+    });
+    await bot.handle(source);
+    await bot.close();
+    assert.deepEqual(received, []);
+  }
+});

@@ -36,3 +36,5 @@ console.log(accounts.allowed(id, "chat"), accounts.allowance(id, "requests"));
 `accountLinks(accounts, "discord", id => accounts.allowed(id, "discord.link"))` は、認証済みの利用者向けの確認コードを発行します。issue(id, externalId) は前回のコードを失効させます。5分以内に外部サービスで本人確認した ID とコードを redeem(externalId, code) に渡します。ID の入力だけでは連携されません。コードをログや公開チャンネルに残さないでください。
 
 コードの照合情報はプロセス内だけに保持します。unlink(id, externalId) は本人の連携を解除し、その利用者のセッションも失効させます。終了時には close() を呼んでください。
+
+無効化と削除では確定後に onDisabled の各購読者を呼び出します。ある購読者の失敗で他の購読者への通知は止まりません。非同期処理の完了は待たないため、失敗の記録や再試行が必要な処理は購読側で管理してください。

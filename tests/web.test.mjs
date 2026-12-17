@@ -1056,3 +1056,33 @@ test("Cross-chat search checks fresh grants, excludes transient data and does no
     409,
   );
 });
+
+test("a failed diagnostic does not block subsequent Web tasks", async (t) => {
+  let reports = 0;
+  const host = await serveWeb({
+    onError() {
+      reports++;
+      throw Error("diagnostic offline");
+    },
+    agent({ prompt }) {
+      return {
+        model: "local",
+        provider: {
+          capabilities,
+          async generate() {
+            if (prompt === "first") throw Error("provider offline");
+            return { text: "ok" };
+          },
+        },
+      };
+    },
+  });
+  t.after(() => host.close());
+  const c = client(host);
+  const { conversationId } = await c.submit("first");
+  await c.submit("second", conversationId);
+  await c.waitFor(
+    (chats) => chats.get(conversationId)?.tasks[1]?.status === "completed",
+  );
+  assert.equal(reports, 1);
+});

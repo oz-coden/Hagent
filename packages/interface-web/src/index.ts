@@ -26,7 +26,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { sessions } from "./auth.js";
-import { tasks, type WebOptions } from "./tasks.js";
+import { tasks, reportError, type WebOptions } from "./tasks.js";
 export type {
   Conversation,
   TaskContext,
@@ -110,8 +110,13 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
           waiting.add(res);
           res.once("drain", () => {
             waiting.delete(res);
-            if (valid(res))
+            if (!valid(res)) return;
+            try {
               res.write(JSON.stringify(host.snapshot(userId)) + "\n");
+            } catch (error) {
+              res.destroy();
+              reportError(options, error);
+            }
           });
         }
       } else res.write(line);
@@ -383,7 +388,7 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
     } catch (error) {
       if (!res.headersSent) end(500);
       else res.destroy();
-      options.onError?.(error);
+      reportError(options, error);
     }
   });
   await new Promise<void>((resolve, reject) => {

@@ -350,6 +350,13 @@ export function bindMemory<
     onError?(error: unknown): void;
   },
 ) {
+  function report(error: unknown) {
+    try {
+      void Promise.resolve(options.onError?.(error)).catch(() => {});
+    } catch {
+      // Diagnostics must not undo a committed answer.
+    }
+  }
   let last: RequestMemory | undefined;
   let selected: string | false | undefined;
   const wrapped: Provider = {
@@ -365,7 +372,7 @@ export function bindMemory<
         try {
           last = options.open?.(settings);
         } catch (error) {
-          options.onError?.(error);
+          report(error);
         }
       }
       if (!last?.items?.length) return provider.generate(request);
@@ -384,18 +391,18 @@ export function bindMemory<
     },
   };
   return {
-    provider: options.open ? wrapped : provider,
-    /** Preserve host checks and re-resolve the current profile before memory tools run. */
+    provider: options.open || options.authorize ? wrapped : provider,
+    /** Recheck host access and current tool selection at every invocation. */
     guard(previous: Options["authorize"]): NonNullable<Options["authorize"]> {
       return async (call, signal) => {
         if (previous && (await previous(call, signal)) !== true) return false;
-        if (!call.name.startsWith("memory_")) return true;
+        if (signal.aborted) return false;
         if (options.authorize && (await options.authorize()) !== true)
           return false;
         const latest = options.settings();
         return (
           !signal.aborted &&
-          latest?.memory !== false &&
+          (!call.name.startsWith("memory_") || latest?.memory !== false) &&
           (!latest?.tools || latest.tools.includes(call.name))
         );
       };
@@ -421,7 +428,7 @@ export function bindMemory<
         if (await current())
           await context.afterReply(answer, signal, current, selected);
       } catch (error) {
-        options.onError?.(error);
+        report(error);
       }
     },
   };

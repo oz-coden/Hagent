@@ -97,14 +97,24 @@ export function createCache<T>(options: CacheOptions<T>) {
   ): Promise<T> {
     const id = idOf(request),
       mode = request.mode ?? "default";
-    if (request.authorize && (await request.authorize()) !== true)
-      throw Error("Cache access denied");
-    if (mode === "no-store") return loader();
+    const check = async () => {
+      if (request.authorize && (await request.authorize()) !== true)
+        throw Error("Cache access denied");
+    };
+    if (request.authorize) await check();
+    if (mode === "no-store") {
+      const value = await loader();
+      if (request.authorize) await check();
+      return value;
+    }
     if (mode !== "refresh" && mode !== "default")
       throw Error("Invalid cache mode");
     const previous = pending.get(id);
-    if (previous && (mode === "default" || previous.refresh))
-      return structuredClone(await previous.promise);
+    if (previous && (mode === "default" || previous.refresh)) {
+      const value = await previous.promise;
+      if (request.authorize) await check();
+      return structuredClone(value);
+    }
     if (mode === "default") {
       try {
         const hit = store.get(id);
@@ -121,6 +131,7 @@ export function createCache<T>(options: CacheOptions<T>) {
     pending.set(id, current);
     try {
       const value = await promise;
+      if (request.authorize) await check();
       if (
         pending.get(id) === current &&
         !(

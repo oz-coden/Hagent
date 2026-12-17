@@ -32,6 +32,8 @@ export interface Limit {
 export interface Charge {
   tracking?: Tracking;
   submission?: Submission;
+  /** Post-finish settlements since revision tracking was introduced. */
+  settlements?: number;
   reviews?: Audit[];
   archivedChangeIds?: string[];
   trackPoints?: boolean;
@@ -80,6 +82,15 @@ function amount(n: number) {
   if (!Number.isSafeInteger(n) || n < 0)
     throw new RangeError("Expected a nonnegative safe integer");
   return n;
+}
+
+/** Read from the same snapshot used to prepare a correction. */
+export function chargeRevision(record: Charge) {
+  return amount(
+    amount(record.settlements ?? 0) +
+      (record.reviews?.length ?? 0) +
+      (record.archivedChangeIds?.length ?? 0),
+  );
 }
 
 function tokens(usage: Usage) {
@@ -420,9 +431,7 @@ function ledger(
       throw Error("Review unavailable");
     if (
       (action === "correct" || r.revision !== undefined) &&
-      r.revision !==
-        (previous.reviews?.length ?? 0) +
-          (previous.archivedChangeIds?.length ?? 0)
+      r.revision !== chargeRevision(previous)
     )
       throw Error("Stale revision");
     const record = structuredClone(previous);
@@ -612,7 +621,10 @@ function ledger(
     )
       throw new Error("Already settled");
     apply(record, report);
-    update(record, previous);
+    if (!isDeepStrictEqual(record, previous)) {
+      record.settlements = amount((previous.settlements ?? 0) + 1);
+      update(record, previous);
+    }
   }
   function wrap(
     provider: Provider,

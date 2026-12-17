@@ -38,7 +38,7 @@ const bot = createDiscordInterface({
 
 - 既定は同一チャンネルで直列です。key でグループ化を変更できます。DM は dm で有効化します。取消の対象 ID は依頼の Message または Interaction の ID です。指定がなければ同じチャンネルで操作できる最古の依頼が対象です。
 - 応答は受け付け直後に送り、同じ返信を編集します。Interaction の有効期間に収まるよう待機時間・実行時間を制限してください。長文は分割し、メンション通知を抑制します。
-- history は初期5件、返信5段、追加30件ずつ、累計60件・36,000文字が既定です。false で無効化します。temporary または no-context では履歴を取得せず、temporaryTools に許可した Tool だけを提供します。ephemeral は応答の公開範囲です。公開した一時チャットは Discord 上に残ります。
+- history は初期5件、返信5段、追加取得は1回30件、追加分の累計60件・36,000 UTF-16コード単位が既定です。false で無効化します。temporary または no-context では履歴を取得せず、temporaryTools に許可した Tool だけを提供します。ephemeral は応答の公開範囲です。公開した一時チャットは Discord 上に残ります。
 - images コールバックから画像を渡せます。discordImages は現在の依頼の Discord 添付を取得する補助関数です。画像の送信可否はホストが決めます。
 - commands の独自処理は Agent の待機列を経由しません。権限は独自処理でも必ず検査してください。toolCommand のポリシーには Core の InvokeToolOptions（authorize、control、onMeasure、signal）を指定できます。toolCommand は引数変換・Core の検証・ホストの認可・結果整形を経てモデルを呼ばず実行できます。
 
@@ -98,4 +98,4 @@ export function attach(client, agent, policy) {
 
 独自実装では `{ items, afterReply }` の片方だけでも返せます。items は指示と区別してモデルに渡す文字列の配列です。正常な回答の送信後に `afterReply(answer, signal, current, model)` を呼びます。非同期処理後の保存前には中止状態、`await current()`、アプリ固有の権限を再確認してください。処理中は実行枠を使用します。記憶処理の例外は onError に渡します。
 
-画像や履歴の取得後と、記憶を含むモデル要求の直前に現在の設定を確認します。allow と profile は同じ依頼中に複数回呼ばれるため、利用枠の消費や登録処理を含めずに実装してください。記憶を使う場合は Profile の本人 ID を維持してください。モデル送信用の本文は応答の公開範囲を考慮して選びます。
+画像や履歴の取得後に設定を読み直し、記憶参照の有無にかかわらず各モデル要求と Tool 実行の前に認可を確認します。チャンネル履歴を取り込んだ場合は閲覧権限を再確認し、失効した履歴を含む後続要求を止めます。allow と profile は同じ依頼中に複数回呼ばれるため、利用枠の消費や登録処理を含めずに実装してください。記憶を使う場合は Profile の本人 ID を維持してください。モデル送信用の本文は応答の公開範囲を考慮して選びます。

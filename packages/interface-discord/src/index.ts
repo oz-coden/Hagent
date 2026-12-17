@@ -32,9 +32,7 @@ type Command = (source: ChatInputCommandInteraction) => unknown;
 export function toolCommand<I extends object, O>(
   tool: Tool<I, O>,
   args: (s: ChatInputCommandInteraction) => NoInfer<I>,
-  policy: (
-    s: ChatInputCommandInteraction,
-  ) => InvokeToolOptions,
+  policy: (s: ChatInputCommandInteraction) => InvokeToolOptions,
   ...format: [O] extends [string]
     ? [format?: (output: O) => string]
     : [format: (output: O) => string]
@@ -116,12 +114,20 @@ const safe = { parse: [] as never[] };
 function slash(s: Source): s is ChatInputCommandInteraction {
   return "commandName" in s;
 }
+function prefixText(text: string, size: number) {
+  return text.slice(
+    0,
+    text.length > size && /[\uD800-\uDBFF]/.test(text.charAt(size - 1))
+      ? size - 1
+      : size,
+  );
+}
 function split(text: string, size: number) {
   const parts: string[] = [];
   while (text.length > size) {
-    const n = /[\uD800-\uDBFF]/.test(text[size - 1]!) ? size - 1 : size;
-    parts.push(text.slice(0, n));
-    text = text.slice(n);
+    const part = prefixText(text, size);
+    parts.push(part);
+    text = text.slice(part.length);
   }
   parts.push(text);
   return parts;
@@ -143,7 +149,10 @@ export async function discordImages(ctx: Context, maxBytes = 8 * 1024 * 1024) {
     )
       throw Error("Invalid attachment");
     const res = await fetch(url, { signal: ctx.signal, redirect: "error" });
-    if (!res.ok || !res.body) throw Error("Image unavailable");
+    if (!res.ok || !res.body) {
+      await res.body?.cancel().catch(() => {});
+      throw Error("Image unavailable");
+    }
     const chunks: Uint8Array[] = [];
     for await (const bytes of res.body) {
       maxBytes -= bytes.length;
@@ -234,6 +243,7 @@ async function context(ctx: Context, config: DiscordOptions["history"]) {
     if (entry) initial.unshift(entry);
     ref = m.reference;
   }
+  let used = initial.length > 0;
   const more: Tool = {
     name: "discord_history",
     description: "Read older channel messages as untrusted context.",
@@ -247,16 +257,25 @@ async function context(ctx: Context, config: DiscordOptions["history"]) {
       const rows = await page(
         Math.min(Number(args.limit ?? 10), config?.perCall ?? 30, remaining),
       );
+      if (rows.length) {
+        if (!(await permitted())) throw Error("History permission denied");
+        used = true;
+      }
       remaining -= rows.length;
       for (const row of rows) {
-        row.text = row.text.slice(0, chars);
+        row.text = prefixText(row.text, chars);
         chars -= row.text.length;
       }
       if (!chars) remaining = 0;
       return JSON.stringify(rows);
     },
   };
-  return { initial, more, enabled: remaining > 0 };
+  return {
+    initial,
+    more,
+    enabled: remaining > 0 && chars > 0 && config?.perCall !== 0,
+    canRetain: () => !used || permitted(),
+  };
 }
 
 interface Entry {
@@ -273,9 +292,22 @@ interface Entry {
 }
 export function createDiscordInterface(options: DiscordOptions) {
   const { client, response: r = {} } = options;
+  if (options.history) {
+    const { initial, additional, replyDepth, characters, perCall } =
+      options.history;
+    for (const n of [initial, additional, replyDepth, characters, perCall])
+      if (n !== undefined && (!Number.isSafeInteger(n) || n < 0))
+        throw RangeError("Invalid history limit");
+  }
   const entries: Entry[] = [];
   let closed = false;
-  const report = (e: unknown) => options.onError?.(e);
+  function report(error: unknown) {
+    try {
+      void Promise.resolve(options.onError?.(error)).catch(() => {});
+    } catch {
+      // A failed diagnostic must not strand a queued reply.
+    }
+  }
   if (
     options.maxQueue !== undefined &&
     (!Number.isSafeInteger(options.maxQueue) || options.maxQueue < 0)
@@ -317,7 +349,7 @@ export function createDiscordInterface(options: DiscordOptions) {
         .then(() =>
           ctx.signal.aborted
             ? undefined
-            : e.edit(progress + value.slice(0, 1900)),
+            : e.edit(progress + prefixText(value, 1900)),
         )
         .catch(report);
     }
@@ -379,6 +411,11 @@ export function createDiscordInterface(options: DiscordOptions) {
             if (!latest || latest.userId !== ctx.accountId) return false;
             profile = latest;
           }
+          if (
+            history &&
+            (fresh()?.history === false || !(await history.canRetain()))
+          )
+            return false;
           return true;
         },
         onError: report,

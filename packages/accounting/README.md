@@ -146,6 +146,9 @@ Plan の `points(usage, model)` が返す非負の安全な整数を、API 原�
 台帳は引き続き単一の書き手が所有します。ホストが認証・認可した管理操作だけを接続してください。実行状態、送信状態、使用量、原価、ポイントは独立です。失敗や取消だけから料金をゼロと推定しません。
 
 ```js
+import { accounting, chargeRevision } from "@hagent/accounting";
+
+const ledger = accounting();
 const id = ledger.begin("model", [
   { key: "project", cost: 1000, unresolved: "reserve" }
 ], undefined, true, {
@@ -160,8 +163,9 @@ ledger.reconcile({
   source: "provider", requestId: "external-17", submission: "accepted",
   values: { tokens: 120, cost: 40, points: 4 }
 });
+const original = ledger.records().find(row => row.id === id);
 ledger.correct({
-  id, changeId: "credit-17", revision: 1, actor: "operator", reason: "credit",
+  id, changeId: "credit-17", revision: chargeRevision(original), actor: "operator", reason: "credit",
   source: "manual", values: { cost: 30 }
 });
 ```
@@ -170,7 +174,9 @@ ledger.correct({
 - 見積額は確定額の合計に含みません。unresolved は未確定時に拒否する block が既定です。reserve は未確定分と今回の見積を合算し、見積不足なら拒否します。allow は既知分だけ、関数はキーと指標ごとに可否を判定します。実費が見積を超えることがあります。
 - outstanding(ageMs) は開始から指定時間が経過した終了済みの未解決明細を返します。recover(lookup) は明細ごとにホストの照合関数を呼び、結果がない場合は保留します。個別エラーは failed となり、後続の照合を継続します。実行周期はホストが決めます。pauseRecovery と resumeRecovery はこのインスタンスの照合・訂正を制御します。
 - decodeReviews(text, format, actor, reason) の結果を 1 行ずつ reconcile に渡せます。json は id、changeId、values を持つ配列、csv は引用符なしでヘッダーが `id,changeId,tokens,cost,points` の形式です。独自明細はホストで変換し、提供元・外部 ID・通貨と単位の一致を確認してください。複数行を一括で確定する処理ではありません。
-- reconcile は未確定値を補完し、correct は指定した指標を新しい絶対値に変更します。revision はその明細の reviews と archivedChangeIds の合計件数です。トークン内訳が必要なら input と output を同時に渡します。tokens だけの訂正は合計だけを保存します。原価とポイントは独立し、recalculatePoints を設定した場合は原価訂正時にポイントを再計算できます。
+- reconcile は未確定値を補完し、correct は指定した指標を新しい絶対値に変更します。訂正対象の明細を読み取った時点で `chargeRevision(row)` を取得し、訂正時の revision に指定します。照合・訂正に加え、finish 後に settle で値を変更した場合も版が進みます。古い版が拒否された場合は差分を確認し、訂正内容を再評価してください。版だけを更新した自動再送は避けてください。トークン内訳が必要なら input と output を同時に渡します。tokens だけの訂正は合計だけを保存します。原価とポイントは独立し、recalculatePoints を設定した場合は原価訂正時にポイントを再計算できます。
 - accounting または compactAccounting の第 2 引数で authorize、audit、maxUnknown（キー・指標別の未確定件数）、overdueMs と onOverdue（recover 時の長期未解決通知）を設定できます。subscribe で確定した照合・訂正イベントを購読できます。authorize は新しい照合・訂正 API に適用します。従来の settle や管理 API へのアクセスはホストで制限してください。
 - 操作者、理由、変更前後の数値と差額を明細と同時に保存します。理由には機密情報を含めないでください。外部の監査先への送信は補助的で、保存と同じトランザクションにはなりません。archiveReviews(時刻) は指定時刻より前の詳細を消去し、再適用防止用 ID を保持します。必要な履歴を退避してから実行してください。
 - compactAccounting では追跡・照合履歴を持つ明細を集約対象から除きます。以前に集約して破棄した明細は個別に訂正できません。
+
+旧形式のデータでは過去の settle 回数を 0 と扱い、既存の訂正履歴とアーカイブ件数を引き継ぎます。移行前に作成した未送信の訂正案は、最新の明細と照合し直してください。

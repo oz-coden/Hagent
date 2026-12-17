@@ -195,6 +195,14 @@ function visible(c: Conversation) {
   };
 }
 
+export function reportError(options: WebOptions, error: unknown) {
+  try {
+    void Promise.resolve(options.onError?.(error)).catch(() => {});
+  } catch {
+    // Preserve terminal state and queue progression if reporting fails.
+  }
+}
+
 export function tasks(
   options: WebOptions,
   notify: (event: unknown, userId?: string) => void,
@@ -283,10 +291,12 @@ export function tasks(
   }
   const reservations =
     options.schedules &&
-    webSchedules(options.schedules, options.auth, options.onError);
+    webSchedules(options.schedules, options.auth, (error) =>
+      reportError(options, error),
+    );
 
   const clock = scheduler({
-    onError: (e) => options.onError?.(e),
+    onError: (e) => reportError(options, e),
     onEvent: (e) => {
       if (e.status === "completed") clock.delete(e.taskId);
     },
@@ -385,7 +395,7 @@ export function tasks(
       try {
         notify({ workspace: ws.read(user) }, user);
       } catch (error) {
-        options.onError?.(error);
+        reportError(options, error);
       }
     },
   );
@@ -426,7 +436,7 @@ export function tasks(
               .used > p.budget
           )
             throw error;
-          options.onError?.(error);
+          reportError(options, error);
         }
       }
       const summary = current(c, policy(c, t.once));
@@ -445,10 +455,7 @@ export function tasks(
         t.prompt,
         c.temporary
           ? { ...options.turnLimits?.(ids), maxResumes: 0 }
-          : (options.turnLimits?.(ids) ?? {
-              ...options.turnLimits?.(ids),
-              maxResumes: 0,
-            }),
+          : (options.turnLimits?.(ids) ?? { maxResumes: 0 }),
         view,
         t.id,
       ));
@@ -509,7 +516,7 @@ export function tasks(
             : undefined,
         authorize: () =>
           !options.auth || options.auth.canUse(c.userId!) === true,
-        onError: (error) => options.onError?.(error),
+        onError: (error) => reportError(options, error),
       });
       const search =
         p?.search &&
@@ -600,10 +607,10 @@ export function tasks(
         else delete c.lastInput;
         capture = () => bound.finish(result.text, signal);
       }
-      if (result.error) options.onError?.(result.error);
+      if (result.error) reportError(options, result.error);
     } catch (error) {
       t.status = controller.signal.aborted ? "cancelled" : "failed";
-      options.onError?.(error);
+      reportError(options, error);
     } finally {
       open = false;
     }
@@ -639,7 +646,7 @@ export function tasks(
         // Failure to persist the start or terminal state stops dispatch.
         closed = true;
         active.delete(c.id);
-        options.onError?.(error);
+        reportError(options, error);
         notify({ error: "storage" });
       },
     );
@@ -865,7 +872,7 @@ export function tasks(
             save(c);
           } catch (error) {
             closed = true;
-            options.onError?.(error);
+            reportError(options, error);
             notify({ error: "storage" });
           }
         }

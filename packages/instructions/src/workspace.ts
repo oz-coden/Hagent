@@ -402,7 +402,13 @@ export function workspace(options: WorkspaceOptions) {
     }
     state.revision++;
     store.set(key(user), structuredClone(state));
-    for (const listener of listeners) listener(user);
+    for (const listener of [...listeners]) {
+      try {
+        void Promise.resolve(listener(user)).catch(() => {});
+      } catch {
+        // A committed revision must reach the other hosts.
+      }
+    }
   }
   return {
     read,

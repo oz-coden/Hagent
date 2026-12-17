@@ -133,3 +133,33 @@ test("catalog validates values and rechecks access on every resolution", () => {
   data.models.pop();
   assert.throws(() => resolve({ preset: "host" }));
 });
+
+test("a committed revision notifies other hosts even if a listener fails", () => {
+  const ws = workspace({ catalog, store: new Map() });
+  const seen = [];
+  ws.attach(
+    () => [],
+    () => {
+      throw Error("offline");
+    },
+  );
+  ws.attach(
+    () => [],
+    (id) => seen.push(id),
+  );
+  const revision = ws.read("user").state.revision;
+  ws.edit(
+    "user",
+    {
+      revision,
+      kind: "instruction",
+      name: "Style",
+      text: "short",
+      enabled: true,
+      order: 0,
+    },
+    [],
+  );
+  assert.deepEqual(seen, ["user"]);
+  assert.equal(ws.read("user").state.revision, revision + 1);
+});
