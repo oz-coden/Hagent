@@ -2,6 +2,17 @@
 
 Linux 上で要求ごとに一時的な systemd ユニットを作り、Bubblewrap 内で公式 QuickJS Worker を起動します。実行権限はホストが管理します。Worker の起動に失敗しても別の環境には再送しません。
 
+## npm から隔離環境を検査する
+
+下記の Linux 環境要件を確認し、信頼できる固定ディレクトリで実行します。Worker と実行枠の管理ライブラリは依存関係として導入されます。
+
+```sh
+npm install @hagent/sandbox-manager
+npm exec -- hagent-sandbox verify
+```
+
+`verify` は一時ユニットで検査します。サービスを登録して自動起動する場合だけ、同じ場所で `npm exec -- hagent-sandbox setup` を実行します。インストール先の node_modules はサービスの稼働中も必要です。
+
 ## リポジトリからのセットアップ
 
 信頼できる固定の配置先で、利用する非 root ユーザーとして実行してください。Node.js 24.24 以降の 24 系または 26.15 以降の 26 系、npm、systemd 254 以降のユーザーセッション、cgroup v2 の memory・swap・cpu・pids 制御、非特権ユーザー名前空間、/usr/bin/bwrap（--disable-userns 対応）が必要です。OS パッケージの導入やシステムの設定変更は行いません。

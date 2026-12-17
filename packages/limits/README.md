@@ -2,6 +2,21 @@
 
 ホストが指定する複数のレート制限と同時実行枠をまとめて判定する Node.js ライブラリです。Core や特定の Interface に依存しません。制限なしで使う場合は keys に空配列を渡せます。指定したキーの規則が見つからないと実行を拒否します。
 
+```sh
+npm install @hagent/limits
+```
+
+最小構成では、同時に実行したい処理から同じインスタンスを参照します。要求ごとに新しく作ると枠が共有されません。
+
+```js
+import { limits } from "@hagent/limits";
+
+const pool = limits({ rules: { model: { concurrent: 1 } } });
+console.log(await pool.run({ keys: ["model"] }, () => "ok"));
+```
+
+## 利用者ごとのレート制限と待機列
+
 ```js
 import { limits, LimitError } from "@hagent/limits";
 

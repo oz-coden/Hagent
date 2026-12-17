@@ -1,6 +1,6 @@
 {
   "name": "@hagent/provider-openai",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "OpenAI Responses and Chat Completions provider for Hagent",
   "publishConfig": {
     "access": "public",
@@ -27,7 +27,9 @@
     }
   },
   "dependencies": {
-    "@hagent/core": "0.1.1",
-    "@hagent/provider-http": "0.1.1"
+    "@hagent/provider-http": "^0.1.1"
+  },
+  "peerDependencies": {
+    "@hagent/core": "^0.1.1"
   }
 }

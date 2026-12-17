@@ -38,3 +38,17 @@ console.log(accounts.allowed(id, "chat"), accounts.allowance(id, "requests"));
 コードの照合情報はプロセス内だけに保持します。unlink(id, externalId) は本人の連携を解除し、その利用者のセッションも失効させます。終了時には close() を呼んでください。
 
 無効化と削除では確定後に onDisabled の各購読者を呼び出します。ある購読者の失敗で他の購読者への通知は止まりません。非同期処理の完了は待たないため、失敗の記録や再試行が必要な処理は購読側で管理してください。
+
+## アカウントの無効化を処理に反映する
+
+ホストで実行中の処理を利用者ごとに管理している場合、無効化・削除の通知をキャンセルに接続できます。ホストの終了時には返された関数で購読を解除します。
+
+```js
+export function watchAccount(accounts, userId, controller) {
+  return accounts.onDisabled((id) => {
+    if (id === userId) controller.abort();
+  });
+}
+```
+
+通知は購読後の変更に対して届きます。購読を開始してから現在の権限を確認し、処理側にも controller.signal を渡してください。

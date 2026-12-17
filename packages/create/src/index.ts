@@ -101,6 +101,8 @@ ${notes}
 2. \`npm run doctor\` で読み込みと設定を確認します。認証やモデルの利用可否は検査しません。
 3. \`${command}\` で起動します。${ui === "web" ? "表示された非公開リンクを開き、Ctrl+C で終了します。リンクは共有しないでください。" : service === "demo" ? "引数を省略すると Hello を送ります。" : "依頼文の引数が必要です。"}
 
+既存環境の更新後は \`npm ls @hagent/core\` で Core の解決先を確認できます。異なる版が混在する場合は [互換性一覧](https://oz-coden.github.io/Hagent/) と各パッケージの依存範囲を確認してください。
+
 app.mjs で Provider、Tool、実行上限を変更できます。初期構成に Shell と永続化はありません。Tool を追加する場合は結果を使って回答するためのターンも確保してください。
 `;
   return { dependencies, app, env, readme, command };

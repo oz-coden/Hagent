@@ -1,6 +1,6 @@
 {
   "name": "@hagent/tool-control",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Host-controlled tool deduplication and concurrency for Hagent",
   "publishConfig": {
     "access": "public",

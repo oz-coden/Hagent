@@ -31,3 +31,19 @@ Profile には workspace、userId、利用時に再検査する authorize(id) �
 - models が空なら選択できません。defaultModel を省略した場合の初期値は無効です。catalog.extraction 自体を省略した場合は従来のホスト指定の回答後処理を維持し、利用者からモデル ID は指定できません。
 - 一時利用、記憶利用の無効化、個人の既定値での extraction: false は抽出を停止します。自動抽出だけを無効化しても既存の記憶は参照できます。
 - 候補の指定だけで外部 API は呼ばれません。ホストが抽出処理を接続し、実行条件、入力、予算、時間制限を管理します。
+
+## 複数の利用者で保存先を共有する
+
+Scope ID はホストが認証済みの利用者から決めます。第3引数は操作のたびに呼ばれる同期関数です。保存先を共有するだけでは権限の検査は行われません。
+
+```js
+import { instructions } from "@hagent/instructions";
+
+const store = new Map();
+export function forUser(userId, canAccess) {
+  return instructions(userId, store, (action, scope) =>
+    canAccess(userId, action, scope) === true);
+}
+```
+
+非同期の権限確認が必要な場合はホスト側で完了させてから操作します。
