@@ -184,6 +184,8 @@ else console.error(result.status, result.error?.message);
 | [`@hagent/tool-control`](packages/tool-control/README.md) | 操作の重複防止、資源別の同時実行制限、結果不明時の照合。 |
 | [`@hagent/tool-weather`](packages/tool-weather/README.md) | `weather` に WeatherAPI または独自の予報取得処理を接続。 |
 | [`@hagent/sandbox`](packages/sandbox/README.md) | `execute` と `programs` でホストが提供する隔離環境を利用。 |
+| [`@hagent/sandbox-quickjs`](packages/sandbox-quickjs/README.md) | 通常実行と Program 用の単発 QuickJS Worker。 |
+| [`@hagent/sandbox-manager`](packages/sandbox-manager/README.md) | Linux の隔離、実行枠、期限、プロセス回収を管理。 |
 
 Provider の対応範囲はテキスト、単一候補、関数呼び出し、ストリーミング、使用量です。能力表示はアダプターの機能で、個別モデルの対応状況は取得しません。Gemini は完全な関数引数を受け取り、部分引数モードには対応しません。未完了の応答から Tool は実行しません。
 
@@ -242,6 +244,8 @@ Ubuntu で `npm run check` を実行すると、型検査とビルド、合成�
 ## 隔離環境と条件付きの自動化
 
 [Sandbox](packages/sandbox) はホストが用意した QuickJS サービスや独自 Runtime に接続します。[定期予報の例](examples/scheduled-program.mjs) は Scheduler に forecast ハンドラーを登録します。ホストが `clock.schedule({ type: "forecast", cron: "0 7 * * *", timezone: "Asia/Tokyo", data: { city: "Yokohama" }, overlap: "skip" })` を設定すると、毎朝 7 時に天気を確認します。降水確率が 50% 以上で当日分が未通知のときだけ、ホストが提供した推論と通知を呼びます。再起動後も状態を維持するには Scheduler と Program の両方に保存先を指定してください。
+
+Linux の systemd ユーザーセッション、cgroup v2 と Bubblewrap が利用できる場合は、リポジトリ直下の `npm run sandbox:setup` で公式の管理サービスを検査・登録・起動できます。[導入条件と停止手順](packages/sandbox-manager/README.md)を確認してください。Shell と Sandbox の公開範囲は個別に設定します。
 
 対応する QuickJS 管理サービスを用意したホストでは、ビルド後に `node examples/check-sandbox.mjs /run/example/sandbox.sock` を実行して接続を確認できます。パスはホストの設定に合わせてください。実際の Worker と模擬の天気・推論・通知を使い、通常実行の初期化、Program の呼び出しと重複通知の抑制を確認します。OS の隔離設定は別途検証してください。
 

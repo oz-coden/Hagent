@@ -22,7 +22,9 @@
     "version:patch": "node scripts/version.mjs patch",
     "version:minor": "node scripts/version.mjs minor",
     "version:major": "node scripts/version.mjs major",
-    "compatibility": "node scripts/compatibility.mjs"
+    "compatibility": "node scripts/compatibility.mjs",
+    "sandbox:setup": "node scripts/sandbox-setup.mjs",
+    "sandbox:verify": "node packages/sandbox-manager/dist/cli.js verify"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

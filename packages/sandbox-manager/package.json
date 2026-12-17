@@ -1,0 +1,37 @@
+{
+  "name": "@hagent/sandbox-manager",
+  "version": "0.1.0",
+  "description": "Linux isolation and admission for Hagent sandbox workers",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oz-coden/Hagent.git",
+    "directory": "packages/sandbox-manager"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@hagent/sandbox-quickjs": "^0.1.0",
+    "@types/node": "24.19.4",
+    "@hagent/limits": "^0.1.0"
+  },
+  "bin": {
+    "hagent-sandbox": "dist/cli.js"
+  }
+}

@@ -95,6 +95,16 @@ switch (name) {
   case "tool-shell":
     assert.equal(api.shell().name, "shell");
     break;
+  case "sandbox-quickjs": {
+    assert.equal(api.workerModules().length, 3);
+    assert.equal(api.validateRequest({ code: "42" }, api.defaults).code, "42");
+    break;
+  }
+  case "sandbox-manager": {
+    const service = api.manager();
+    await service.close();
+    break;
+  }
   case "sandbox": {
     const host = api.programs({
       execute: async ({ code }) => ({ value: code, logs: [] }),
