@@ -61,3 +61,11 @@ const store = sqliteStore(db);
 - タイムアウト後も外部処理が継続する場合があります。前の処理の停止と外部の状態を確認した管理者だけが `resolve(id, "succeeded")` または `resolve(id, "not-executed")` を呼びます。判定できない場合は unknown として保留します。外部操作と記録更新は単一トランザクションにならず、厳密な一回限りの配送は保証できません。
 - `retainMs` は完了後の保持時間、`maxRecords` はストア全体の完了履歴件数です。既定は無制限です。整理は操作や一覧取得時に行い、処理中や結果不明の記録は削除しません。削除後は同一操作でも再実行できます。共有するストアでは保持方針を統一してください。
 - 組み込みストアはトランザクションごとに記録を走査します。大規模な運用では分割や独自の OperationStore を検討してください。transaction は同期コールバックを直列化し、成功時に全変更を原子的に確定、例外時に破棄します。外部ストアは確定後に Promise を解決できます。
+
+## セッション単位の書き込みと一括実行
+
+`sessionWrites(signal)` を同じ権限・結果の公開範囲を持つ一つのセッションに限定して作成します。run には family（操作の種類）、identity（正規化したJSON引数）、execute、unknown、classify を指定します。重複した呼び出しは実行中の結果を共有します。異なる引数も順次処理するには同じ lane を指定します。別レーンで開始済みの処理は停止しません。
+
+classify は成功を retain、実行前の確実な失敗を retry、結果不明や権限失効を block に分類します。execute の例外は unknown で値に変換し、同じ family の新規操作を停止します。再試行時も実行権限を確認してください。セッションをまたぐ排他や永続化には toolControl を併用します。
+
+`toolBatches({calls, batch, parallel, outputChars, perResultChars, previewChars})` は複数ラウンドにわたる呼び出し回数とJSON出力の合計を管理します。run(calls, signal, {execute, denied, failed}) は入力順に call、value、content を返します。各ハンドラーはJSON化できる結果を返してください。モデルには上限適用後の content のみを渡します。上限はUTF-16コード単位で、切り詰め表示も収まらなければ空文字になります。プレビューは既定で無効です。進行中の run への重複入場は拒否します。

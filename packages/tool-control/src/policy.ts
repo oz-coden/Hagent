@@ -36,7 +36,7 @@ export function json(value: unknown) {
     throw new TypeError("Expected lossless JSON");
   return text;
 }
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
   if (value && typeof value === "object")
     return (
