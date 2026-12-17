@@ -101,3 +101,21 @@ SQLite は専用接続で BEGIN IMMEDIATE を使い、名前単位で状態を�
 処理の本体や Promise は保存しません。待機側は pollMs 間隔で再判定し、実行中は leaseMs の約 3 分の 1 ごとに生存を通知します。期限切れの判定は次の操作や inspect で行います。停止したワーカーの待機は取り消し、実行枠は既定で保留します。処理が停止したことを確認してから resolve(id, outcome) で精算してください。expired を release にすると unknown として解放します。通信断や長いイベントループ停止では元の処理が生きている可能性があり、自動解放時に重複実行の危険があります。
 
 組み込みストアは全体を走査し、キー別のカウンターを保持します。高頻度の要求や増え続けるキーには、分割や独自ストアを検討してください。
+
+## セッションの受付と取消
+
+`sessionQueue({gate, capacity, timeoutMs, request, execute})` は既存の `limits()` に接続するプロセス内のキューです。受付中と実行中の合計が capacity に達すると enqueue は null を返します。待機期限 until は絶対時刻（ミリ秒）、実行期限 timeoutMs は入場後の経過時間です。実行中の取消は協調的です。execute は signal を下流へ渡し、処理終了まで枠を保持してください。
+
+```js
+import { limits, sessionQueue } from "@hagent/limits";
+const queue = sessionQueue({
+  gate: limits({ rules: { shared: { concurrent: 2 } } }),
+  capacity: 10, timeoutMs: 30000,
+  request: () => ({ keys: ["shared"], wait: "queue" }),
+  execute: (job, signal) => job.run(signal),
+});
+const ticket = queue.enqueue({ owner: "local", run: async () => "ok" });
+if (ticket) console.log(await ticket.promise);
+```
+
+accept と start は同期の保存処理です。例外時は実行しません。event と finish は同期の観測用です。finish の第3引数は accept が成功したかを示します。list と cancel の判定関数はホストが信頼できる主体・権限から構築します。cancel は最初の一致だけを取り消します。

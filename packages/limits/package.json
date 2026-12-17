@@ -1,6 +1,6 @@
 {
   "name": "@hagent/limits",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Atomic rate limits, scheduling and concurrency budgets for Hagent",
   "publishConfig": {
     "access": "public",
