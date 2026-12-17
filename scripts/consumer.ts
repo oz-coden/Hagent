@@ -1,4 +1,5 @@
 // Compiled against installed archives with no ambient Node.js types.
+import { delivery } from "@hagent/delivery";
 import { limits } from "@hagent/limits";
 import { run, type Provider, type ToolList } from "@hagent/core";
 import { toolControl } from "@hagent/tool-control";
@@ -27,6 +28,7 @@ import {
   type Instruction,
 } from "@hagent/instructions";
 export async function checkTypes() {
+  await delivery({ adapters: {}, authorize: () => false }).dispatch();
   const available: boolean = await limits().run({ keys: [] }, () => true);
   const database = sqlite(":memory:");
   const accounts = identity({

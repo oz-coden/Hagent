@@ -81,6 +81,9 @@
     },
     {
       "path": "packages/limits"
+    },
+    {
+      "path": "packages/delivery"
     }
   ]
 }

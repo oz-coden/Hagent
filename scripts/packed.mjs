@@ -3,6 +3,22 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hagent/" + name);
 switch (name) {
+  case "delivery": {
+    const q = api.delivery({
+      authorize: () => true,
+      adapters: { out: { send: () => ({ status: "accepted" }) } },
+    });
+    q.enqueue({
+      id: "job",
+      at: 0,
+      owner: "test",
+      contentId: "ref",
+      destinations: [{ target: "test", adapter: "out" }],
+    });
+    await q.dispatch();
+    assert.equal(q.inspect("job").success, true);
+    break;
+  }
   case "limits": {
     const limiter = api.limits({ rules: { task: { concurrent: 1 } } });
     assert.equal(await limiter.run({ keys: ["task"] }, () => 1), 1);
