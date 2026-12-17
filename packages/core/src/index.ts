@@ -120,7 +120,22 @@ export type RunEvent =
   | { type: "tool-end"; call: ToolCall; output: string }
   | { type: "end"; status: Status };
 
+export interface ToolInvocation {
+  call: ToolCall;
+  signal: AbortSignal;
+  runId: string;
+  turn: number;
+  sideEffect: NonNullable<Tool["sideEffect"]>;
+  concurrencyKey?: string;
+  /** Recheck before sharing an earlier result. */
+  authorize(): Promise<void>;
+  /** One-shot execution, including a fresh permission check. */
+  execute(): Promise<unknown>;
+}
+export type ToolControl = (request: ToolInvocation) => Promise<unknown>;
+
 export interface Options {
+  control?: ToolControl;
   onMeasure?: Observer;
   images?: readonly ImageInput[];
   /** Return false for metadata only, true for native input, or select a vision model for this run. */
@@ -186,11 +201,72 @@ function registry(tools: ToolList) {
   return entries;
 }
 
+async function controlled<O>(
+  tool: RegisteredTool,
+  call: ToolCall,
+  signal: AbortSignal,
+  options: Pick<Options, "authorize" | "control" | "onMeasure">,
+  check: ((value: unknown) => boolean) | undefined,
+  runId: string,
+  turn: number,
+  interrupted?: () => boolean,
+): Promise<O> {
+  const execute = () =>
+    perform(
+      tool,
+      call.args,
+      { signal, callId: call.id },
+      check,
+      options.onMeasure,
+    );
+  if (!options.control) return execute();
+  const authorize = async () => {
+    signal.throwIfAborted();
+    if (
+      (options.authorize &&
+        (await options.authorize(structuredClone(call), signal)) !== true) ||
+      interrupted?.()
+    )
+      throw new ToolError({
+        code: "DENIED",
+        message: "Tool denied: " + call.name,
+        outcome: "not-executed",
+      });
+    signal.throwIfAborted();
+  };
+  let started = false;
+  const result = await options.control({
+    call: structuredClone(call),
+    signal,
+    runId,
+    turn,
+    authorize,
+    sideEffect: tool.sideEffect ?? "unknown",
+    ...(tool.concurrencyKey !== undefined && {
+      concurrencyKey: tool.concurrencyKey,
+    }),
+    async execute() {
+      if (started) throw Error("Tool already invoked");
+      started = true;
+      await authorize();
+      return execute();
+    },
+  });
+  signal.throwIfAborted();
+  if (!started && check && !check(result))
+    throw new ToolError({
+      code: "INVALID_OUTPUT",
+      message: "Invalid tool output",
+      outcome: "unknown",
+    });
+  return result as O;
+}
+
 /** Run a host-selected Tool without a model request. */
 export async function invokeTool<I extends object, O>(
   tool: Tool<I, O>,
   args: NoInfer<I>,
-  options: Pick<Options, "authorize" | "signal" | "onMeasure"> = {},
+  options: Pick<Options, "authorize" | "signal" | "onMeasure" | "control"> = {},
 ) {
   const signal = options.signal ?? new AbortController().signal;
   signal.throwIfAborted();
@@ -221,19 +297,13 @@ export async function invokeTool<I extends object, O>(
       outcome: "not-executed",
     });
   signal.throwIfAborted();
-  return perform(
-    tool,
-    call.args as I,
-    { signal, callId: call.id },
-    entry.output,
-    options.onMeasure,
-  );
+  return controlled<O>(tool, call, signal, options, entry.output, call.id, 1);
 }
 
 export async function tryInvokeTool<I extends object, O>(
   tool: Tool<I, O>,
   args: NoInfer<I>,
-  options: Pick<Options, "authorize" | "signal" | "onMeasure"> = {},
+  options: Pick<Options, "authorize" | "signal" | "onMeasure" | "control"> = {},
 ): Promise<ToolResult<O>> {
   try {
     return { ok: true, value: await invokeTool(tool, args, options) };
@@ -316,6 +386,7 @@ async function execute(prompt: string, options: Options): Promise<Result> {
       for (const text of pending.splice(0))
         messages.push({ role: "user", text, additional: true });
     }
+    const runId = options.control ? crypto.randomUUID() : "";
     const available = registry(tools);
     const definitions = tools.map(({ name, description, parameters }) => ({
       name,
@@ -427,12 +498,15 @@ async function execute(prompt: string, options: Options): Promise<Result> {
         try {
           if (problem) throw problem;
           const { tool, output: check } = entry!;
-          const value = await perform(
+          const value = await controlled(
             tool,
-            structuredClone(call.args),
-            { signal, callId: call.id },
+            structuredClone(call),
+            signal,
+            options,
             check,
-            options.onMeasure,
+            runId,
+            usage.length,
+            () => changed() || !!options.pauseAfterTools?.(),
           );
           output = render(tool, value);
         } catch (error) {

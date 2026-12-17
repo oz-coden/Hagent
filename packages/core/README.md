@@ -80,3 +80,9 @@ export const tools = [label] as const satisfies ToolList;
 ```
 
 Core をホストと共有する拡張では、対応する Core を peerDependencies と開発用の devDependencies に指定できます。同じ公開エラー形式に対応する Core が複数インストールされた場合も、`isToolError(error)` で判定できます。公開する code と message に秘密情報を含めないでください。通常の例外はモデルに詳細を公開しません。
+
+## ホストによる実行制御
+
+`run`、`invokeTool`、`tryInvokeTool` の `control` にホストの関数を指定できます。引数検証と最初の認可後に呼ばれます。`request.execute()` は認可を再確認してから一度だけ実行できます。過去の結果を返す場合は直前に `await request.authorize()` を呼んでください。認可関数は複数回呼び出せるようにします。呼び出し回数の課金や一度限りの処理は含めません。
+
+制御関数はホストが信頼するコードです。Provider に制御情報は渡りません。未指定時は従来の動作を維持します。重複防止と排他制御には `@hagent/tool-control` を利用できます。

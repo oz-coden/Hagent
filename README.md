@@ -179,6 +179,7 @@ else console.error(result.status, result.error?.message);
 | [`@hagent/fallback`](packages/fallback/README.md) | `createFallback` で候補の順番と切り替え条件を指定。 |
 | [`@hagent/tool-web-search`](packages/tool-web-search/README.md) | `webSearch` に Tavily、Brave、Exa または独自の検索処理を接続。 |
 | [`@hagent/tool-web-fetch`](packages/tool-web-fetch/README.md) | `webFetch` で静的ページを取得し、保存した本文を範囲指定で参照。 |
+| [`@hagent/tool-control`](packages/tool-control/README.md) | 操作の重複防止、資源別の同時実行制限、結果不明時の照合。 |
 | [`@hagent/tool-weather`](packages/tool-weather/README.md) | `weather` に WeatherAPI または独自の予報取得処理を接続。 |
 | [`@hagent/sandbox`](packages/sandbox/README.md) | `execute` と `programs` でホストが提供する隔離環境を利用。 |
 

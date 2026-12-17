@@ -1,5 +1,6 @@
 // Compiled against installed archives with no ambient Node.js types.
 import { run, type Provider, type ToolList } from "@hagent/core";
+import { toolControl } from "@hagent/tool-control";
 import { cli } from "@hagent/interface-cli";
 import { openai, openaiResponses } from "@hagent/provider-openai";
 import { openrouter } from "@hagent/provider-openrouter";
@@ -162,6 +163,7 @@ export async function typedTools(store: ReturnType<typeof sqlite>) {
     store: store.table<BudgetState>("budgets"),
   });
   return run("test", {
+    control: toolControl({ namespace: "demo" }).control,
     tools: [weather],
     model: "test",
     provider: openai({ apiKey: "test" }),
