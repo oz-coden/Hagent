@@ -1,6 +1,6 @@
 {
   "name": "@hagent/model-registry",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Provider-neutral model catalog and capability selection for Hagent",
   "publishConfig": {
     "access": "public",
