@@ -1152,7 +1152,9 @@ test("first answer may name a chat once, preserving manual edits and stored hist
 });
 
 test("Web schedule results persist, respect permissions and hold the idle gate", async t => {
-  const store = new Map(), started = Promise.withResolvers(), gate = Promise.withResolvers();
+  const db = sqlite(":memory:");
+  t.after(() => db.close());
+  const store = db.table("reservations"), started = Promise.withResolvers(), gate = Promise.withResolvers();
   let allowed = true;
   const options = {
     schedules: {
@@ -1166,7 +1168,14 @@ test("Web schedule results persist, respect permissions and hold the idle gate",
   t.after(() => { gate.resolve(); return host.close(); });
   const command = (op, data = {}) => client(host).request("/command",{ action:"schedule", op, ...data });
   assert.equal((await command("save",{kind:"agent",key:"test",at:Date.now()+350,text:"question"})).status,200);
-  const [id] = store.keys();
+  const [{id}] = store.values();
+  const resume = host.pauseIfIdle();
+  assert.ok(resume);
+  await new Promise(resolve => setTimeout(resolve, 450));
+  assert.equal(store.get(id).history.length, 0);
+  assert.equal(store.get(id).running.length, 0);
+  resume();
+  resume();
   await started.promise;
   assert.equal(host.pauseIfIdle(),undefined);
   gate.resolve();

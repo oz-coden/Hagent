@@ -41,35 +41,40 @@ export function webSchedules(
   onError?: (error: unknown) => void,
   changed?: (owner?: string) => void,
 ) {
-  const clock = scheduler({
-    ...(config.store && { store: config.store }),
-    ...(config.resultLimit && {
-      historyLimit: config.resultLimit,
-      saveOutput: true,
-      onEvent(event: import("@hagent/scheduler").Execution) {
-        if (!["completed", "failed", "interrupted"].includes(event.status)) return;
-        let job: Job;
-        try { job = clock.get(event.taskId); } catch { return; }
-        if (!job || job.spec.type !== "web") return;
-        const item = job.spec.data as Reservation;
-        if (available(item.userId)?.kinds[item.kind]) changed?.(item.userId);
-      },
-    }),
-    onError: (e) => onError?.(e),
-  });
   function available(userId: string | undefined) {
     if (auth ? !userId || !auth.canUse(userId) : userId !== undefined) return;
     const kinds = config.allowed(userId);
     if (kinds.notify || kinds.agent)
       return { kinds, persistent: !!config.store, parse: !!config.parse };
   }
-  clock.register("web", async ({ data, signal, scheduledAt }) => {
-    const item = data as Reservation;
-    if (!available(item.userId)?.kinds[item.kind])
-      throw Error("Reservation unavailable");
-    const result = await config.execute({ ...item, signal, scheduledAt });
-    return config.resultLimit && typeof result === "string" ? result : undefined;
-  });
+  const store = config.store ?? new Map<string, Job>();
+  function createClock() {
+    const clock = scheduler({
+      store,
+      ...(config.resultLimit && {
+        historyLimit: config.resultLimit,
+        saveOutput: true,
+        onEvent(event: import("@hagent/scheduler").Execution) {
+          if (!["completed", "failed", "interrupted"].includes(event.status)) return;
+          let job: Job;
+          try { job = clock.get(event.taskId); } catch { return; }
+          if (!job || job.spec.type !== "web") return;
+          const item = job.spec.data as Reservation;
+          if (available(item.userId)?.kinds[item.kind]) changed?.(item.userId);
+        },
+      }),
+      onError: (e) => onError?.(e),
+    });
+    clock.register("web", async ({ data, signal, scheduledAt }) => {
+      const item = data as Reservation;
+      if (!available(item.userId)?.kinds[item.kind])
+        throw Error("Reservation unavailable");
+      const result = await config.execute({ ...item, userId: item.userId, signal, scheduledAt });
+      return config.resultLimit && typeof result === "string" ? result : undefined;
+    });
+    return clock;
+  }
+  let clock = createClock();
   const owned = (id: string | undefined) =>
     clock.list(
       (j) =>
@@ -82,8 +87,17 @@ export function webSchedules(
   return {
     available,
     busy: () => clock.list(j => j.running.length > 0).length > 0,
-    start: clock.start,
-    stop: clock.stop,
+    start: () => clock.start(),
+    stop: () => clock.stop(),
+    // Called only when idle. stop clears the timer synchronously. Reopening
+    // from the same store applies the usual missed-occurrence policy.
+    suspend() {
+      void clock.stop();
+      return () => {
+        clock = createClock();
+        clock.start();
+      };
+    },
     purge(id: string) {
       for (const j of owned(id)) remove(j);
     },
@@ -119,7 +133,7 @@ export function webSchedules(
           (b.id !== undefined && !job)
         )
           throw Error();
-        const data: Reservation = { userId, kind, text, key };
+        const data = { ...(userId !== undefined && { userId }), kind, text, key };
         const spec: Schedule = { type: "web", data };
         if (
           typeof cron === "string" &&

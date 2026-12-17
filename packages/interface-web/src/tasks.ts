@@ -1130,6 +1130,10 @@ export function tasks(
         ?.tasks.find((t) => t.id === taskId)
         ?.artifacts.find((f) => f.id === fileId);
     },
+    suspendSchedules() {
+      const resume = reservations?.suspend();
+      return () => { if (!closed) resume?.(); };
+    },
     idle() {
       if (closed || active.size || compacting.size || reservations?.busy()) return false;
       for (const c of conversations.values()) {
