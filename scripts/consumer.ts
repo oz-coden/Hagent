@@ -1,4 +1,6 @@
 // Compiled against installed archives with no ambient Node.js types.
+import { manager } from "@hagent/sandbox-manager";
+import { workerLimits } from "@hagent/sandbox-quickjs";
 import { delivery } from "@hagent/delivery";
 import { limits } from "@hagent/limits";
 import { run, type Provider, type ToolList } from "@hagent/core";
@@ -28,6 +30,7 @@ import {
   type Instruction,
 } from "@hagent/instructions";
 export async function checkTypes() {
+  await manager({ limits: workerLimits() }).close();
   await delivery({ adapters: {}, authorize: () => false }).dispatch();
   const available: boolean = await limits().run({ keys: [] }, () => true);
   const database = sqlite(":memory:");

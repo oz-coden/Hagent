@@ -31,7 +31,23 @@ export interface Access {
   method: string;
   args: Json[];
 }
+/** Stage immutable content before committing a stable delivery envelope. */
+export function programDelivery<T extends { id: string; contentId: string }>(
+  queue: { enqueue(envelope: T): boolean },
+  envelope: T,
+  put: (contentId: string, text: string, signal: AbortSignal) => unknown,
+) {
+  const record = structuredClone(envelope);
+  if (!record.id.trim() || !record.contentId.trim())
+    throw Error("Expected stable delivery and content IDs");
+  return async (text: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    await put(record.contentId, text, signal);
+    return () => queue.enqueue(record);
+  };
+}
 export interface ProgramOptions extends Limits {
+  delivery?: ReturnType<typeof programDelivery>;
   input?: Json;
   stateKey?: string;
   tools?: ToolList;
@@ -88,6 +104,8 @@ export function programs(
     return source(program.code);
   }
   async function run(program: Program, options: ProgramOptions = {}) {
+    if (options.delivery && options.notify)
+      throw Error("Use either delivery or notify");
     const code = resolve(program);
     const key =
       options.stateKey === undefined ? undefined : name(options.stateKey);
@@ -169,7 +187,7 @@ export function programs(
           }
           if (
             method === "notify" &&
-            options.notify &&
+            (options.notify || options.delivery) &&
             args.length === 1 &&
             typeof first === "string" &&
             first.trim() &&
@@ -242,16 +260,25 @@ export function programs(
         closed = true;
         signal.throwIfAborted();
         if (active || failed) reject("INCOMPLETE", "Incomplete Program calls");
+        async function checkCommit() {
+          if (key && changed) await permit("state.commit", []);
+          if (notification !== undefined)
+            await permit("notify", [notification]);
+          signal.throwIfAborted();
+        }
+        await checkCommit();
         if (notification !== undefined) {
-          await permit("notify", [notification]);
-          signal.throwIfAborted();
-          await options.notify!(notification, signal);
+          if (options.delivery) {
+            const enqueue = await options.delivery(notification, signal);
+            await checkCommit();
+            enqueue();
+          } else {
+            await options.notify!(notification, signal);
+            if (key && changed) await permit("state.commit", []);
+          }
         }
-        if (key && changed) {
-          await permit("state.commit", []);
-          signal.throwIfAborted();
-          state.set(key, structuredClone(staging));
-        }
+        signal.throwIfAborted();
+        if (key && changed) state.set(key, structuredClone(staging));
         return result;
       });
     } finally {

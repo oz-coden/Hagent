@@ -62,7 +62,7 @@ run の第1引数は { id } または { code } です。登録先は既定でメ
 | agent.run({ prompt, data }) | agent.run に渡したホスト関数。許可した Tool を使う推論を接続 |
 | agent.generate({ prompt, data }) | agent.generate に渡したホスト関数。Tool なしの単発推論を接続 |
 | state.get / set / delete | stateKey を指定した場合のみ。未設定は null。32 キー、合計 16 KiB まで |
-| notify(message) | notify 関数を指定した場合だけ 1 件、最大 1,900 文字の通知を予約 |
+| notify(message) | notify または delivery を指定した場合だけ 1 件、最大 1,900 文字の通知を予約 |
 | log(message) | QuickJS Worker が結果に付ける診断用ログ。送信・保存はホストが判断 |
 
 Agent は両方式を合わせて 1 実行 1 回までです。モデル・費用枠・許可 Tool・再帰制限はホストが設定し、渡された signal を下流へ引き継ぎます。状態キーの同時使用は同じ programs インスタンス内で拒否します。保存先は同期式の単一書き込み元を想定します。
@@ -77,9 +77,30 @@ Program は呼び出しを順に await します。拒否・失敗した呼び�
 
 ## QuickJS 接続仕様
 
-実行ごとにホスト指定の Unix ソケットへ接続し、UTF-8 の改行区切り JSON を交換します。1 フレームは改行を含め 65,536 バイトまでです。対応する管理サービスと Worker を別途用意してください。
+実行ごとにホスト指定の Unix ソケットへ接続し、UTF-8 の改行区切り JSON を交換します。1 フレームは改行を含め 65,536 バイトまでです。公式の @hagent/sandbox-manager と @hagent/sandbox-quickjs または互換サービスを利用できます。
 
 - 通常は { code } を送り、{ ok: true, result: string, stdout: string[] } を受け取ります。
 - Program は { program: true, code } を送ります。Worker は非同期関数本体として評価し、actions、agent、state、notify、log を提供します。クライアントが tools と input の定義を前置するため、この2変数は再宣言できません。
 - 呼び出しは { type: "call", id, method, args } で、id は 1 から順に増えます。ホストは { id, ok: true, value } を返します。最終結果は { type: "result", ok: true, value, logs } です。エラーや不正なフレームで接続を終了します。
 - コード上限は前置部分込みで 10,000 UTF-16 コード単位です。既定の待機期限は通常 11 秒、Program 175 秒、Program の最大呼び出し回数は 24 回です。Worker 固有の制限がさらに適用されます。
+
+
+## 通知の永続化
+
+`@hagent/delivery` のキューに登録する場合は notify の代わりに delivery を指定します。キューには本文を保存しません。
+
+```js
+import { programDelivery } from "@hagent/sandbox";
+
+const delivery = programDelivery(queue, {
+  id: occurrenceId, owner, contentId, at: scheduledAt,
+  destinations: [{ adapter: "notify", target }]
+}, putImmutable);
+await host.run({ id: "forecast" }, { stateKey, authorize, delivery });
+```
+
+同じ予定回の再試行ではホストが生成した同じ ID、宛先、予定時刻を使います。putImmutable(contentId, text, signal) は同じ本文の再保存を許し、異なる内容での上書きを拒否する実装を渡します。保存の前後で状態確定と通知の権限を確認し、配送登録の後に状態を確定します。送信直前の再認可は配送側でも行います。独立したストア間の一括確定は保証されません。未参照の本文の整理と配送履歴の保持はホストが担当します。
+
+## 通信上限
+
+`quickJS(path, { sourceUnits, sourceBytes, frameBytes })` で上限を引き下げられます。公式 Manager の limits と同じ値を渡してください。前置コード込みの UTF-16 コード単位、コードの UTF-8 バイト数、JSON エスケープ後の改行込みフレーム長をそれぞれ判定します。既定は 10,000 単位、60,000 バイト、65,536 バイトです。応答と RPC もフレーム制限の対象です。以前の管理サービスに独自の小さい入力上限がある場合は frameBytes も合わせます。
