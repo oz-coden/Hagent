@@ -7,7 +7,7 @@ on:
         options: [check, stage, resume]
         default: check
         required: true
-        description: Check, stage 0.1.0, or resume the latest stable GitHub Release
+        description: Check, stage missing versions, or resume the latest stable GitHub Release
       resume:
         type: string
         description: First package still missing from staging, including scope (optional)
@@ -109,7 +109,7 @@ jobs:
           path: candidate
           merge-multiple: true
       - run: npm install --global npm@11.21.3 --ignore-scripts --no-audit
-      - name: Stage initial packages
+      - name: Stage missing package versions
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
           TAG: ${{ needs.verify.outputs.tag }}

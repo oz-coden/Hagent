@@ -42,8 +42,7 @@ export function validate(dir, tag, mode) {
     assert.match(version, stable);
     assert.equal(pkg.version, version);
 
-    if (mode === "publish") assert.ok(compare(version, "0.1.0") > 0);
-    if (mode === "stage") assert.equal(version, "0.1.0");
+    assert.ok(compare(version, "0.1.0") >= 0);
     assert.equal(
       filename,
       "hagent-" + name.split("/")[1] + "-" + version + ".tgz",
@@ -95,10 +94,22 @@ export function published(p, data) {
   return true;
 }
 export async function deliver(plan, mode, read, send) {
+  assert.ok(mode === "stage" || mode === "publish");
   const pending = [];
+  const unregistered = [];
   for (const p of plan) {
-    if (!published(p, await read(p.name))) pending.push(p);
+    const data = await read(p.name);
+    if (published(p, data)) continue;
+    // An initial version can be any stable version, even in a mixed release.
+    const latest = data?.["dist-tags"]?.latest;
+    if (mode === "publish" && (!latest || latest === "0.0.0-stage"))
+      unregistered.push(p.name);
+    pending.push(p);
   }
+  if (unregistered.length)
+    throw Error(
+      "Stage and approve new packages first: " + unregistered.join(", "),
+    );
   for (const p of pending) await send(p);
 }
 export async function confirmPublished(plan, read, pause = wait) {

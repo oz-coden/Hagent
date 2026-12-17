@@ -40,14 +40,16 @@ release:check はビルド、回帰試験、個別導入、外部の型検査と
 
 [公開ワークフロー](../.github/workflows/npm-publish.yml) は main の CI が成功したコミットだけを扱います。通常の push や PR で npm へ送信することはありません。Actions の npm release で main を選び、既定の check を実行すると、検証と配布物の保存だけを行います。
 
-### 初回の 0.1.0
+### 新規パッケージを含むリリース
+
+新規登録と既存パッケージの更新を同時に扱えます。正式な GitHub Release を作る前に、対象の main で以下を実施します。stage は未公開の版すべてを依存順に登録します。公開済みの版は latest と SHA-512 が一致する場合に限りスキップします。承認が終わるまで対象コミットと配布内容を固定してください。
 
 1. npm の hagent スコープに対する公開権限と二要素認証を確認します。npm で対象スコープに限定した短期の Granular Access Token を Read and write (stage only) で作成し、GitHub の Actions の Repository secret に NPM_STAGE_TOKEN として登録します。このトークンには dist-tag 変更などの権限もあるため、ログや Issue に貼らないでください。
-2. Actions の npm release で main を選び、mode を stage にして実行します。resume は空欄にします。新規パッケージのステージング時には 0.0.0-stage が公開されます。0.1.0 の内容は承認まで公開されません。
-3. npm の Staged Packages で名前、版、公開範囲、タグと配布物を確認し、二要素認証で承認します。一括承認が利用できない場合は plan.json の順に承認します。終了後はトークンを失効させて Secret を削除します。
+2. Actions の npm release で main を選び、mode を stage にして実行します。resume は空欄にします。新規パッケージのステージング時には 0.0.0-stage が公開されます。対象バージョンの内容は承認まで公開されません。
+3. npm の Staged Packages で名前、版、公開範囲、タグと配布物を確認し、二要素認証で承認します。個別に承認する場合は plan.json の依存順を守り、生成先の依存パッケージを利用できるようになってから @hagent/create を最後に承認します。終了後はトークンを失効させて Secret を削除します。
 4. 途中で停止した場合は npm 側と plan.json の順序を照合し、先頭から連続して登録済みの分を確認してから、最初の未登録名（例 `@hagent/core`）を resume に指定します。応答が不明な送信は先に npm 側を確認してください。
 
-ローカルから行う場合は、上記の検証後に npm 11.21.3 で npm login を実行し、`npm stage publish --workspaces --access public --ignore-scripts` を使うこともできます。どちらか一方の方法で登録します。
+承認後は npm への反映を確認し、同じコミットを正式リリースに指定します。直接公開の事前検査では、未登録または仮登録だけのパッケージが残っていれば、送信を始める前に停止します。既存パッケージの Trusted Publisher 設定の有無までは検査できません。
 
 ### 次回以降の自動公開を有効にする
 
