@@ -307,8 +307,9 @@ export function tasks(
   }
   const reservations =
     options.schedules &&
-    webSchedules(options.schedules, options.auth, (error) =>
-      reportError(options, error),
+    webSchedules(options.schedules, options.auth,
+      (error) => reportError(options, error),
+      (owner) => notify({ scheduleChanged: true }, owner),
     );
 
   const clock = scheduler({
@@ -1130,7 +1131,7 @@ export function tasks(
         ?.artifacts.find((f) => f.id === fileId);
     },
     idle() {
-      if (closed || active.size || compacting.size) return false;
+      if (closed || active.size || compacting.size || reservations?.busy()) return false;
       for (const c of conversations.values()) {
         if (c.tasks.some((t) =>
           ["queued", "running", "waiting", "cancelling"].includes(t.status),

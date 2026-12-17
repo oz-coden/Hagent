@@ -290,9 +290,12 @@ export function commands({
   function catalog() {
     const chat = chats.get(current());
     const entries = [
+      ["new", "新しい会話"],
+      ["temp", "一時チャット"],
       ["btw", "サイドで質問"],
       ["help", "コマンド一覧"],
     ];
+    if (!$("#memories").hidden) entries.push(["memory", "記憶を管理"]);
     if (options.context && ring.isConnected)
       entries.push(["context", "コンテキスト使用量"]);
     if (options.usage) entries.push(["usage", "利用統計"]);
@@ -589,7 +592,11 @@ export function commands({
       );
       return false;
     }
-    if (name === "rename") rename(chat);
+    if (name === "new" || name === "temp") {
+      input.value = "";
+      select(name === "new" ? "" : "temp");
+    } else if (name === "memory") $("#memories").click();
+    else if (name === "rename") rename(chat);
     else if (name === "usage") await usage();
     else if (name === "sharing") await sharing();
     else if (name === "find") await findAll(args);
@@ -671,6 +678,8 @@ export function commands({
       );
     return true;
   }
+  const reservations = $("#reservations");
+  reservations.onclick = () => schedule("").catch(() => open("予約を取得できませんでした"));
   async function schedule(args) {
     const config = options.schedule;
     const call = (op, body = {}) => send({ action: "schedule", op, ...body });
@@ -688,7 +697,8 @@ export function commands({
         ),
         button("新しい予約", () => edit({})),
       );
-      for (const job of jobs) {
+      reservations.textContent = "予約・実行結果";
+      for (const job of jobs.sort((a,b) => (b.latest ?? 0) - (a.latest ?? 0))) {
         const act = async (op) => {
           await call(op, { id: job.id });
           await list();
@@ -704,6 +714,20 @@ export function commands({
           ),
           button("変更", () => edit(job)),
         );
+        if (job.results) row.append(button("実行結果", async () => {
+          const { results } = await call("results", { id: job.id });
+          open("実行結果", button("一覧", list), element("p", job.text));
+          if (!results.length) panel.append(element("p", "まだ実行結果はありません。"));
+          for (const item of results) {
+            panel.append(element("b", format(item.at) + " · " + item.status));
+            if (item.text) {
+              const output = element("p", item.text);
+              output.style.whiteSpace = "pre-wrap";
+              output.style.overflowWrap = "anywhere";
+              panel.append(output);
+            }
+          }
+        }));
         if (job.state === "active")
           row.append(button("一時停止", () => act("pause")));
         if (job.state === "paused")
@@ -729,7 +753,7 @@ export function commands({
           kind.add(
             new Option((k === "notify" ? "通知" : "Agent 実行") + " · " + v, k),
           );
-      if (job.kind) kind.value = job.kind;
+      if (job.kind) { kind.value = job.kind; kind.disabled = !!job.results; }
       text.value = job.text ?? args;
       text.placeholder = "内容";
       at.type = "datetime-local";
@@ -819,7 +843,11 @@ export function commands({
   });
   return {
     receive(event) {
-      if (event.commandOptions) options = event.commandOptions;
+      if (event.commandOptions) {
+        options = event.commandOptions;
+        reservations.hidden = !options.schedule;
+      }
+      if (event.scheduleChanged) reservations.textContent = "● 予約・実行結果（更新）";
       if (event.removed === sideId && sideId) {
         side.hidden = true;
         sideId = undefined;

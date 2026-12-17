@@ -15,6 +15,8 @@ export interface Reservation {
 export interface WebSchedules {
   /** Dedicated store. Use separate storage from turn wake timers. */
   store?: Store;
+  /** Opt in to retaining text results per job. No raw errors are exposed. */
+  resultLimit?: number;
   allowed(
     userId: string | undefined,
   ): Partial<Record<Reservation["kind"], string>>;
@@ -31,15 +33,28 @@ export interface WebSchedules {
   validate?(userId: string | undefined, spec: Schedule): boolean;
   execute(
     input: Reservation & { signal: AbortSignal; scheduledAt: number },
-  ): Promise<void> | void;
+  ): Promise<void | string> | void | string;
 }
 export function webSchedules(
   config: WebSchedules,
   auth?: WebAuth,
   onError?: (error: unknown) => void,
+  changed?: (owner?: string) => void,
 ) {
   const clock = scheduler({
     ...(config.store && { store: config.store }),
+    ...(config.resultLimit && {
+      historyLimit: config.resultLimit,
+      saveOutput: true,
+      onEvent(event: import("@hagent/scheduler").Execution) {
+        if (!["completed", "failed", "interrupted"].includes(event.status)) return;
+        let job: Job;
+        try { job = clock.get(event.taskId); } catch { return; }
+        if (!job || job.spec.type !== "web") return;
+        const item = job.spec.data as Reservation;
+        if (available(item.userId)?.kinds[item.kind]) changed?.(item.userId);
+      },
+    }),
     onError: (e) => onError?.(e),
   });
   function available(userId: string | undefined) {
@@ -48,11 +63,12 @@ export function webSchedules(
     if (kinds.notify || kinds.agent)
       return { kinds, persistent: !!config.store, parse: !!config.parse };
   }
-  clock.register("web", ({ data, signal, scheduledAt }) => {
+  clock.register("web", async ({ data, signal, scheduledAt }) => {
     const item = data as Reservation;
     if (!available(item.userId)?.kinds[item.kind])
       throw Error("Reservation unavailable");
-    return config.execute({ ...item, signal, scheduledAt });
+    const result = await config.execute({ ...item, signal, scheduledAt });
+    return config.resultLimit && typeof result === "string" ? result : undefined;
   });
   const owned = (id: string | undefined) =>
     clock.list(
@@ -65,6 +81,7 @@ export function webSchedules(
   }
   return {
     available,
+    busy: () => clock.list(j => j.running.length > 0).length > 0,
     start: clock.start,
     stop: clock.stop,
     purge(id: string) {
@@ -83,6 +100,13 @@ export function webSchedules(
       }
       const jobs = owned(userId);
       const job = jobs.find((j) => j.id === b.id);
+      if (b.op === "results") {
+        if (!job || !config.resultLimit || !policy.kinds[(job.spec.data as Reservation).kind]) throw Error();
+        return { results: job.history.slice(-config.resultLimit).reverse().map(e => ({
+          at: e.scheduledAt, status: e.status,
+          ...(e.status === "completed" && typeof e.output === "string" && { text: e.output }),
+        })) };
+      }
       if (b.op === "save" || b.op === "preview") {
         const { kind, text, key, at, every, timezone, cron } = b;
         if (
@@ -122,7 +146,10 @@ export function webSchedules(
           const preview = scheduler();
           return { next: preview.get(preview.schedule(spec)).next };
         }
-        if (job) clock.update(job.id, spec);
+        if (job) {
+          if (config.resultLimit && (job.spec.data as Reservation).kind !== kind) throw Error();
+          clock.update(job.id, spec);
+        }
         else if (!jobs.some((j) => (j.spec.data as Reservation).key === key))
           clock.schedule(spec);
       } else if (b.op !== "list") {
@@ -142,6 +169,8 @@ export function webSchedules(
           state,
           next,
           last: history.at(-1)?.status,
+          ...(config.resultLimit && policy.kinds[(spec.data as Reservation).kind] &&
+            { results: true, latest: history.at(-1)?.scheduledAt }),
           at: spec.at ?? spec.startAt,
           every: spec.every,
           cron: spec.cron,

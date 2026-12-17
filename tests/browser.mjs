@@ -671,7 +671,9 @@ test(
       return d.accept();
     });
     await p.goto(host.url);
-    await p.click("#memories");
+    await p.waitForSelector("#memories");
+    await p.fill("main textarea", "/memory");
+    await p.click("#send");
     const panel = p.locator("#memory-panel");
     const click = (name) =>
       panel.getByRole("button", { name, exact: true }).click();
@@ -1069,6 +1071,12 @@ test("composer menu, context estimate, attachment and manual rename during first
   await page.click("#add-btw");
   const field = page.locator("main textarea");
   assert.equal(await field.inputValue(), "/btw ");
+  for (const [cmd, title] of [["/temp","一時チャット"],["/new","新しい会話"]]) {
+    await field.fill(cmd);
+    await page.click("#send");
+    await page.locator("#title").filter({hasText:title}).waitFor();
+    assert.equal(await field.inputValue(), "");
+  }
   await field.fill("読んで");
   await page.click("#plus");
   const file = page.waitForEvent("filechooser");
