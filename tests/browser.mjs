@@ -1009,3 +1009,32 @@ test("Administrator report uses a separate disclosure policy and monthly breakdo
     /消費ポイント|private/,
   );
 });
+
+test("settings console saves an override and restores inheritance",async t=>{
+  const {settingsConsole}=await import("@hagent/config");
+  const state={revision:0,values:{private:"secret"},inherited:{title:"default"}};
+  const server=await settingsConsole({keys:["title"],read:()=>state,write({revision,changes}){
+    assert.equal(state.revision,revision);
+    if(changes.title===null)delete state.values.title;
+    else state.values.title=changes.title;
+    return {revision:++state.revision};
+  }});
+  t.after(()=>server.close());
+  const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:"chrome"});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.goto(server.url);
+  const field=page.getByLabel("title"), override=page.getByRole("checkbox");
+  assert.equal(await field.inputValue(),"default");
+  assert.equal(new URL(page.url()).hash,"");
+  await override.check();
+  await field.fill("custom");
+  await page.getByRole("button").click();
+  await page.getByText("保存版 1").waitFor();
+  assert.equal(state.values.title,"custom");
+  await override.uncheck();
+  await page.getByRole("button").click();
+  await page.getByText("保存版 2").waitFor();
+  assert.equal(await field.inputValue(),"default");
+  assert.deepEqual(state.values,{private:"secret"});
+});

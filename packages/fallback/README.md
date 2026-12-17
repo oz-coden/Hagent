@@ -45,3 +45,9 @@ await lookup.run("example");
 - decide の省略時は最初の実行例外をそのまま送出します。明示的に next を true にした場合だけ別候補を試します。同じ候補を一度の run で繰り返しません。副作用の有無や費用の精算は候補側で扱います。
 - unavailableUntil と defer(id, timestamp) はインスタンス全体に適用されます。時刻は Unix ミリ秒です。個人の利用枠不足には retryAt だけを指定します。disable(id) は手動停止、enable(id) は停止と待機の解除、status() は状態一覧です。待機と巡回位置はメモリ上に保持します。
 - 候補が尽きたときの FallbackError.attempts は失敗・除外の理由、retryAt は判明した再開候補時刻の最小値です。実行の再予約は行いません。reason には公開可能な情報だけを指定してください。
+
+## リクエスト単位の経路選択
+
+`runCandidates(models, signal, {run, next, reason, switching})` は配列順に候補を試し、最後の失敗をそのまま伝えます。next は副作用や請求状態を考慮して継続可否を返します。呼び出し単位で状態を分離し、同一モデルの別設定も個別に扱います。
+
+`retryRequest({retries, signal, run, delay})` の run は 0 起点の試行番号と preventRetry を受け取ります。delay は待機時間（ミリ秒）または再試行しない場合に undefined を返します。予算拒否などは preventRetry() でその要求の再試行を止めます。

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 export interface Candidate<I, O> {
   id: string;
   run(input: I, signal: AbortSignal): O | Promise<O>;
@@ -158,4 +159,54 @@ export function createFallback<I, O>(
       });
     },
   };
+}
+
+
+/** Each execution owns its own route state, even for repeated model IDs. */
+export async function runCandidates<M, T>(models: readonly M[], signal: AbortSignal, policy: {
+  run(model: M, index: number): Promise<T> | T;
+  next(error: unknown): boolean;
+  reason(error: unknown): string;
+  switching?(from: M, to: M, error: unknown): void;
+}) {
+  let failure: unknown, failed = false;
+  const route = createFallback(models.map((model, index) => ({
+    id: String(index),
+    run() {
+      if (index) policy.switching?.(models[index - 1]!, model, failure);
+      return policy.run(model, index);
+    },
+  })), {decide(error) {
+    failure = error;
+    failed = true;
+    return {next: policy.next(error), reason: policy.reason(error)};
+  }});
+  try { return await route.run(null, signal); }
+  catch (error) {
+    signal.throwIfAborted();
+    throw failed ? failure : error;
+  }
+}
+
+export async function retryRequest<T>(options: {
+  retries: number;
+  signal: AbortSignal;
+  delay(error: unknown, attempt: number): number | undefined;
+  run(attempt: number, preventRetry: () => void): Promise<T> | T;
+}) {
+  const {signal, retries} = options;
+  if (!Number.isSafeInteger(retries) || retries < 0) throw RangeError("Invalid retry count");
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    let stopped = false;
+    try { return await options.run(attempt, () => { stopped = true; }); }
+    catch (error) {
+      signal.throwIfAborted();
+      if (stopped || attempt >= retries) throw error;
+      const ms = options.delay(error, attempt);
+      if (ms === undefined) throw error;
+      if (!Number.isSafeInteger(ms) || ms < 0 || ms > 2147483647) throw RangeError("Invalid retry delay");
+      if (ms) await sleep(ms, undefined, {signal}).catch(e => { signal.throwIfAborted(); throw e; });
+    }
+  }
 }

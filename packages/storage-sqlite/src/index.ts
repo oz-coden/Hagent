@@ -164,3 +164,21 @@ export function sqlite(filename: string): Storage {
     throw error;
   }
 }
+
+/** Acquire a writer lock before reading host tables. The caller owns the connection. */
+export function immediate<T>(
+  db: Pick<DatabaseSync, "exec" | "isTransaction">,
+  write: () => T,
+): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = write();
+    if (typeof (result as {then?: unknown} | null)?.then === "function")
+      throw TypeError("Expected synchronous transaction");
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}

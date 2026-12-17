@@ -105,3 +105,7 @@ export function attach(client, agent, policy) {
 `createDiscordRouter({client, allow, message, command, autocomplete, onError})` はメッセージ、チャット入力コマンド、入力候補のイベントを振り分けます。必要なハンドラーだけを渡します。同期関数 allow が true を返したイベントだけが対象です。Bot自身や他のBotのメッセージを除外します。DMの許可、利用者の権限、応答期限、実行と取消、終了時の処理はホストが管理します。close() は受付だけを終了します。同じイベントを createDiscordInterface と二重に購読しないでください。
 
 message では権限確認後に `await discordAddress(message, client.user.id, {raw:true})` でメンションや返信を調べられます。via は mention、raw_mention、reply、または undefined です。raw は既定で無効です。明示的な別チャンネルの返信先は取得しません。参照の取得を行わない場合は replies を false にします。文字列だけの検査には hasDiscordMention(content, botId) を使います。
+
+## ホストでの受付と通知
+
+`discordIntake(onError)` の戻り値にチャンネルID、受付関数、発言IDを渡すとチャンネルごとに受付を直列化します。長時間の処理は受付関数からキューへ渡してください。`discordImageFilter` は許可する HTTPS オリジン、MIME 型、バイト数で添付候補を絞ります。取得時の検証は別途必要です。`discordNotification(id, content, users)` は送信先ごとに一意な発生IDから再送時に安定した nonce を作り、列挙した利用者だけにメンションを制限します。

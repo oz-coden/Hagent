@@ -1,6 +1,6 @@
 {
   "name": "@hagent/accounting",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Usage accounting and budget reservations for Hagent",
   "publishConfig": {
     "access": "public",
