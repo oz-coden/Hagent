@@ -1,0 +1,29 @@
+{
+  "name": "@hagent/delivery",
+  "version": "0.1.0",
+  "description": "Recoverable, authorized multi-destination delivery for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oz-coden/Hagent.git",
+    "directory": "packages/delivery"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  }
+}
