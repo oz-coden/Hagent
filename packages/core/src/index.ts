@@ -5,6 +5,7 @@ import formats from "ajv-formats";
 
 import {
   perform,
+  isToolError,
   render,
   ToolError,
   failure,
@@ -211,6 +212,7 @@ async function controlled<O>(
   turn: number,
   interrupted?: () => boolean,
 ): Promise<O> {
+  let dispatched = false;
   const execute = () =>
     perform(
       tool,
@@ -218,6 +220,7 @@ async function controlled<O>(
       { signal, callId: call.id },
       check,
       options.onMeasure,
+      () => { dispatched = true; },
     );
   if (!options.control) return execute();
   const authorize = async () => {
@@ -248,8 +251,19 @@ async function controlled<O>(
     async execute() {
       if (started) throw Error("Tool already invoked");
       started = true;
-      await authorize();
-      return execute();
+      try {
+        await authorize();
+        return await execute();
+      } catch (error) {
+        // A reservation can exist before permission is rechecked or the Tool starts.
+        if (dispatched || (isToolError(error) && error.failure.outcome === "not-executed"))
+          throw error;
+        throw new ToolError({
+          code: "PRE_DISPATCH_FAILED",
+          message: "Tool could not start",
+          outcome: "not-executed",
+        });
+      }
     },
   });
   signal.throwIfAborted();
@@ -262,11 +276,15 @@ async function controlled<O>(
   return result as O;
 }
 
+export type InvokeToolOptions = Pick<
+  Options, "authorize" | "signal" | "onMeasure" | "control"
+>;
+
 /** Run a host-selected Tool without a model request. */
 export async function invokeTool<I extends object, O>(
   tool: Tool<I, O>,
   args: NoInfer<I>,
-  options: Pick<Options, "authorize" | "signal" | "onMeasure" | "control"> = {},
+  options: InvokeToolOptions = {},
 ) {
   const signal = options.signal ?? new AbortController().signal;
   signal.throwIfAborted();
@@ -297,13 +315,18 @@ export async function invokeTool<I extends object, O>(
       outcome: "not-executed",
     });
   signal.throwIfAborted();
-  return controlled<O>(tool, call, signal, options, entry.output, call.id, 1);
+  try {
+    return await controlled<O>(tool, call, signal, options, entry.output, call.id, 1);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
+  }
 }
 
 export async function tryInvokeTool<I extends object, O>(
   tool: Tool<I, O>,
   args: NoInfer<I>,
-  options: Pick<Options, "authorize" | "signal" | "onMeasure" | "control"> = {},
+  options: InvokeToolOptions = {},
 ): Promise<ToolResult<O>> {
   try {
     return { ok: true, value: await invokeTool(tool, args, options) };

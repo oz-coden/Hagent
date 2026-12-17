@@ -298,8 +298,13 @@ test("scheduled forecast: model and delivery run only for the first rainy foreca
   const notifications = [];
   const clock = scheduler({ now: () => now, saveOutput: true });
   t.after(() => clock.stop());
+  let controlled = 0;
   registerForecast({
     clock,
+    control: (request) => {
+      controlled++;
+      return request.execute();
+    },
     socketPath: path,
     weather: {
       ...tool,
@@ -330,5 +335,6 @@ test("scheduled forecast: model and delivery run only for the first rainy foreca
     clock.history(id).map((e) => e.output),
     [false, true, false],
   );
+  assert.equal(controlled, 3);
   assert.deepEqual([calls, models, notifications], [3, 1, ["Rain"]]);
 });

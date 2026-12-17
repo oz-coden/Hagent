@@ -9,6 +9,9 @@ export function registerForecast({
   generate,
   notify,
   authorize,
+  control,
+  onMeasure,
+  maxNotificationCharacters,
   stores,
 }) {
   const host = programs(runtime ?? quickJS(socketPath), stores);
@@ -36,6 +39,9 @@ export function registerForecast({
         input: data,
         stateKey: taskId,
         tools: [weather],
+        control,
+        onMeasure,
+        maxNotificationCharacters,
         agent: {
           generate: (request, active) => generate(request, active, context),
         },

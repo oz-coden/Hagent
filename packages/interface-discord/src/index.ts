@@ -12,6 +12,7 @@ import {
   imageInput,
   type Tool,
   type Options,
+  type InvokeToolOptions,
   type ImageInput,
 } from "@hagent/core";
 
@@ -33,7 +34,7 @@ export function toolCommand<I extends object, O>(
   args: (s: ChatInputCommandInteraction) => NoInfer<I>,
   policy: (
     s: ChatInputCommandInteraction,
-  ) => Pick<Options, "authorize" | "signal" | "onMeasure">,
+  ) => InvokeToolOptions,
   ...format: [O] extends [string]
     ? [format?: (output: O) => string]
     : [format: (output: O) => string]
