@@ -400,6 +400,8 @@ test(
     for (const name of ["A", "B", "C", "D"]) {
       await click("＋ グループ");
       await p.getByLabel("名前").fill(name);
+      assert.equal(await p.getByLabel("モデル").locator("option:checked").innerText(),
+        depth ? "継承 (Beta)" : "継承 (Alpha)");
       if (!depth) await p.getByLabel("モデル").selectOption("b");
       await p.getByLabel("追加指示", { exact: true }).fill(name);
       await click("保存");
@@ -427,7 +429,10 @@ test(
     await p.reload();
     await p.getByRole("button", { name: "D", exact: true }).waitFor();
     await click("会話設定");
+    const inheritedModel = p.getByLabel("モデル").locator("option:checked");
+    assert.equal(await inheritedModel.innerText(), "継承 (Beta)");
     await p.getByLabel("所属グループ").selectOption("");
+    assert.equal(await inheritedModel.innerText(), "継承 (Alpha)");
     p.once("dialog", (d) => d.accept());
     await click("保存");
     await p.locator("#preferences").waitFor({ state: "hidden" });
@@ -515,12 +520,24 @@ test(
     }
     await click("モデル・実行設定");
     await p.getByLabel("モデル").selectOption("chat");
+    const hint = label => p.getByLabel(label).locator("option").first().textContent();
+    assert.equal(await hint("推論強度"), "継承 (high)");
+    assert.equal(await hint("記憶の自動抽出"), "継承 (fast)");
+    await p.getByLabel("記憶を利用").selectOption("false");
+    assert.equal(await hint("記憶の自動抽出"), "継承 (無効)");
+    await p.getByLabel("記憶を利用").selectOption("");
+    assert.equal(await hint("記憶の自動抽出"), "継承 (fast)");
     await p.getByLabel("推論強度").selectOption("low");
     await p.getByLabel("記憶の自動抽出").selectOption("model:deep");
     await p.getByLabel("解除するまで維持（推論設定を含む）").check();
     await click("適用");
     await p.locator("#preferences").waitFor({ state: "hidden" });
     await send("A", "A");
+    await click("モデル・実行設定");
+    await p.getByText("推論強度 継承 (low)", { exact: true }).waitFor();
+    await p.getByLabel("モデル").selectOption("chat");
+    assert.equal(await hint("推論強度"), "継承 (low)");
+    await p.click("#dismiss");
     const actions = p.locator(".status select").first();
     await actions.selectOption("prompt");
     const draft = p.getByLabel("新しい記憶");

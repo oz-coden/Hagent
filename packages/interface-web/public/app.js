@@ -53,7 +53,8 @@ function element(tag, text, css) {
 function controls() {
   $("#send").disabled = !online || sending || !input.value.trim();
 }
-const workspace = organizer(request, select, () => chats.get(selected));
+const workspace = organizer(request, select, () => chats.get(selected),
+  () => selected === "temp" || !!chats.get(selected)?.temporary);
 const slash = commands({
   select,
   $,

@@ -29,7 +29,44 @@ function select(parent, title, items, value) {
   parent.append(label);
   return node;
 }
-function tri(parent, title, value) {
+function inherited(value) {
+  const text = typeof value === "boolean" ? (value ? "有効" : "無効")
+    : Array.isArray(value) ? value.join(", ") || "なし"
+    : value === "" ? "空文字" : value ?? "未指定";
+  return "継承 (" + text + ")";
+}
+
+// Preview the layers before this editor's overrides, in workspace.resolve order.
+function inheritance(catalog, state, layers, presetId) {
+  const presets = [...(catalog.presets ?? []), ...state.presets];
+  const result = {
+    model: catalog.models[0]?.id,
+    values: new Map(),
+    tools: new Map(),
+    instructions: new Map(state.instructions.map(i => [i.id, i.enabled])),
+    memory: true,
+    history: true,
+    extraction: catalog.extraction?.defaultModel ?? false,
+  };
+  function apply(layer) {
+    if (!layer) return;
+    if (layer.model && layer.model !== result.model) {
+      result.model = layer.model;
+      result.values.clear();
+    }
+    for (const key of ["tools", "instructions", "values"])
+      for (const [id, value] of Object.entries(layer[key] ?? {}))
+        result[key].set(id, value);
+    for (const key of ["memory", "history", "extraction"])
+      result[key] = layer[key] ?? result[key];
+  }
+  for (const layer of [...layers, { preset: presetId }]) {
+    if (layer.preset) apply(presets.find(p => p.id === layer.preset)?.settings);
+    apply(layer);
+  }
+  return result;
+}
+function tri(parent, title, value, preview) {
   const node = select(
     parent,
     title,
@@ -40,9 +77,10 @@ function tri(parent, title, value) {
     ],
     value,
   );
+  preview(node);
   return () => (node.value === "" ? undefined : node.value === "true");
 }
-export function organizer(request, selectChat, current) {
+export function organizer(request, selectChat, current, temporary) {
   let data,
     folder = null,
     once;
@@ -151,6 +189,7 @@ export function organizer(request, selectChat, current) {
       );
   }
   function open(title) {
+    box.onchange = null;
     box.replaceChildren(el("h2", title));
     if (!modal.isConnected) document.body.append(modal);
     if (!modal.open) modal.showModal();
@@ -259,33 +298,28 @@ export function organizer(request, selectChat, current) {
         el("small", "利用先のホストが Scope と接続した場合に適用されます。"),
       );
     }
-    if (["chat", "once", "group"].includes(kind)) {
-      const target =
-        kind === "once" ? (current()?.chat?.group ?? folder) : parent.value;
-      const layers = [
-        ["ホスト", catalog.defaults ?? {}],
-        ["個人", state().defaults],
-        ...path(target).map((g) => [g.name, g.settings]),
-      ];
-      if (kind === "once" && current()?.chat)
-        layers.push(["会話", current().chat.settings]);
-      const source = el("details");
-      source.append(el("summary", "継承元を確認"));
-      for (const [name, layer] of layers) {
+    const source = el("details");
+    if (["chat", "once", "group"].includes(kind)) box.append(source);
+    function layers() {
+      const list = [["ホスト", catalog.defaults ?? {}]];
+      if (kind !== "defaults") list.push(["個人", state().defaults]);
+      const target = kind === "once" ? current()?.chat?.group ?? folder : parent?.value;
+      for (const g of path(target)) list.push([g.name, g.settings]);
+      if (kind === "once") {
+        if (current()?.chat) list.push(["会話", current().chat.settings]);
+        if (state().pinned) list.push(["維持中", state().pinned]);
+      }
+      source.replaceChildren(el("summary", "継承元を確認"));
+      for (const [name, layer] of list) {
         const preset = [...(catalog.presets ?? []), ...state().presets].find(
           (p) => p.id === layer.preset,
         );
         const model = catalog.models.find(
           (m) => m.id === (layer.model ?? preset?.settings.model),
         );
-        source.append(
-          el(
-            "p",
-            [name, preset?.name, model?.name].filter(Boolean).join(" · "),
-          ),
-        );
+        source.append(el("p", [name, preset?.name, model?.name].filter(Boolean).join(" · ")));
       }
-      box.append(source);
+      return list.map(([, layer]) => layer);
     }
     if (kind === "instruction") {
       const text = field(box, "本文", "textarea", item.text),
@@ -305,8 +339,15 @@ export function organizer(request, selectChat, current) {
       );
     } else {
       const presets = [...(catalog.presets ?? []), ...state().presets];
-      if (kind !== "preset") {
-        const preset = select(
+      const hints = [], fieldHints = [];
+      function hint(node, get, list = hints) {
+        list.push(base => { node.options[0].text = inherited(get(base)); });
+      }
+      let preset;
+      if (kind === "preset")
+        box.append(el("small", "継承は個人の既定値を基準にした例です。適用先により変わります。"));
+      else {
+        preset = select(
           box,
           "プリセット",
           [["", "指定なし"], ...presets.map((p) => [p.id, p.name])],
@@ -322,17 +363,30 @@ export function organizer(request, selectChat, current) {
         [["", "継承"], ...catalog.models.map((m) => [m.id, m.name])],
         s.model,
       );
+      const modelName = id => catalog.models.find(m => m.id === id)?.name ?? id;
+      hint(model, base => modelName(base.model));
+      const summary = el("small");
+      box.append(summary);
+      hints.push(base => {
+        const chosen = catalog.models.find(m => m.id === base.model);
+        summary.textContent = model.value ? "" : Object.entries(chosen?.fields ?? {})
+          .map(([key, f]) => f.name + " " + inherited(base.values.get(key) ?? f.default))
+          .join(" · ");
+        summary.hidden = !summary.textContent;
+      });
       const config = el("div");
       box.append(config);
       let fields = [];
       function configure() {
         config.replaceChildren();
         fields = [];
+        fieldHints.length = 0;
         const m = catalog.models.find((m) => m.id === model.value);
         for (const [key, f] of Object.entries(m?.fields ?? {})) {
           const v = s.model === model.value ? s.values?.[key] : undefined;
+          const fallback = base => base.model === m.id ? base.values.get(key) ?? f.default : f.default;
           if (f.type === "boolean") {
-            fields.push([key, tri(config, f.name, v)]);
+            fields.push([key, tri(config, f.name, v, node => hint(node, fallback, fieldHints))]);
             continue;
           }
           if (f.type === "select") {
@@ -342,6 +396,7 @@ export function organizer(request, selectChat, current) {
               [["", "継承"], ...f.choices.map((x) => [x, x])],
               v,
             );
+            hint(input, fallback, fieldHints);
             fields.push([key, () => input.value || undefined]);
             continue;
           }
@@ -352,6 +407,9 @@ export function organizer(request, selectChat, current) {
               "checkbox",
               v !== undefined,
             );
+            const note = el("small");
+            config.append(note);
+            fieldHints.push(base => { note.textContent = inherited(fallback(base)); });
             const list = f.choices.map((x) => [
               x,
               field(config, x, "checkbox", v?.includes(x)),
@@ -371,6 +429,7 @@ export function organizer(request, selectChat, current) {
             f.type === "number" ? "number" : "text",
             v,
           );
+          fieldHints.push(base => { input.placeholder = inherited(fallback(base)); });
           if (f.type === "number") {
             input.min = f.min;
             input.max = f.max;
@@ -387,14 +446,14 @@ export function organizer(request, selectChat, current) {
           ]);
         }
       }
-      model.onchange = configure;
+      model.onchange = () => { configure(); refresh(); };
       configure();
       const text = field(box, "追加指示", "textarea", s.text);
-      function toggles(title, keys, values) {
+      function toggles(title, keys, values, get) {
         if (keys.length) box.append(el("h3", title));
         const entries = keys.map(([k, label]) => [
           k,
-          tri(box, label, values?.[k]),
+          tri(box, label, values?.[k], node => hint(node, base => get(base, k))),
         ]);
         return () => Object.fromEntries(entries.map(([k, get]) => [k, get()]));
       }
@@ -402,14 +461,21 @@ export function organizer(request, selectChat, current) {
         "Tool",
         catalog.tools.map((k) => [k, k]),
         s.tools,
+        (base, k) => (base.tools.get(k) ?? true) &&
+          (!k.startsWith("memory_") || useMemory(base)) &&
+          (k !== "history_search" || useHistory(base)),
       );
       const instructions = toggles(
         "個人の指示",
         state().instructions.map((i) => [i.id, i.name]),
         s.instructions,
+        (base, k) => base.instructions.get(k),
       );
-      const memory = tri(box, "記憶を利用", s.memory),
-        history = tri(box, "履歴を検索", s.history);
+      const temp = kind === "once" && temporary();
+      const memory = tri(box, "記憶を利用", s.memory, node => hint(node, b => !temp && b.memory)),
+        history = tri(box, "履歴を検索", s.history, node => hint(node, b => !temp && b.history));
+      const useMemory = b => !temp && (memory() ?? b.memory);
+      const useHistory = b => !temp && (history() ?? b.history);
       const extraction = select(
         box,
         "記憶の自動抽出",
@@ -427,6 +493,16 @@ export function organizer(request, selectChat, current) {
             ? "model:" + s.extraction
             : "",
       );
+      hint(extraction, base =>
+        useMemory(base) && (kind === "defaults" || state().defaults.extraction !== false) &&
+        catalog.extraction?.models.includes(base.extraction) ? modelName(base.extraction) : false);
+      function refresh() {
+        const base = inheritance(catalog, state(), layers(), preset?.value);
+        for (const render of [...hints, ...fieldHints]) render(base);
+      }
+      for (const input of [parent, preset]) if (input) input.onchange = refresh;
+      for (const select of box.querySelectorAll("select")) select.onchange ??= refresh;
+      refresh();
       read.push(({ settings }) => {
         if (extraction?.value)
           settings.extraction =
