@@ -352,3 +352,4 @@ export function config(options: Options) {
     },
   };
 }
+export * from "./console.js";

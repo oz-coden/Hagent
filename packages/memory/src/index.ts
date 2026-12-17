@@ -433,3 +433,40 @@ export function bindMemory<
     },
   };
 }
+
+/** Project existing host rows without creating an independent memory database.
+ * Project only authorized fields, especially for excerpts from private sources. */
+export function visibleRows<Row>(
+  rows: Iterable<Row>, policy: MemoryPolicy,
+  project: (row: Row) => Omit<MemoryEntry, "format" | "createdAt" | "updatedAt">,
+): Row[] {
+  const source = new Map<string, Row>();
+  const entries = new Map<string, MemoryEntry>();
+  for (const row of rows) {
+    const entry = project(row);
+    if (source.has(entry.id)) throw Error("Duplicate memory ID");
+    source.set(entry.id, row);
+    entries.set(entry.id, {...entry, format: 1, createdAt: 0, updatedAt: 0});
+  }
+  return memory({...policy, access: q => q.operation === "read" &&
+    (policy.access ? policy.access(q) : q.from === q.to)}, entries)
+    .search().map(entry => source.get(entry.id)!);
+}
+
+/** Apply after access filtering, never against the original unfiltered rows. */
+export function rankMemories<Row>(rows: readonly Row[], options: {
+  query: string; terms(text: string): Iterable<string>; text(row: Row): string;
+  weight(term: string): number; compare(a: Row, b: Row): number; limit: number;
+}) {
+  if (!Number.isSafeInteger(options.limit) || options.limit < 0) throw RangeError("Invalid limit");
+  const terms = new Set(options.terms(options.query));
+  if (!terms.size || !options.limit) return [];
+  return rows.map(row => {
+    let score = 0;
+    for (const term of new Set(options.terms(options.text(row))))
+      if (terms.has(term)) score += options.weight(term);
+    return {row, score};
+  }).filter(x => x.score > 0)
+    .sort((a,b) => b.score - a.score || options.compare(a.row, b.row))
+    .slice(0, options.limit);
+}
