@@ -20,7 +20,7 @@ npm run version:patch -- --all
 
 更新対象の Core 依存は peerDependencies、その他の内部依存は原則 dependencies に置きます。従来の固定版はそのパッケージの更新時に範囲指定に移行します。`^0.2.3` は 0.2.3 以上、0.3.0 未満の安定版に対応します。既に対応する範囲は保ち、範囲外の依存先を同時更新するときは新しい系列を指定します。複数系列に対応する場合は実装と動作を確認し、例として `^0.2.3 || ^0.3.0` を手動で指定してロックファイルを更新します。新しい API が必要なら最低対応版も明示的に見直してください。範囲指定だけで実行時の互換性は保証されません。
 
-未更新の旧版は固定した依存を npm から別途導入する場合があります。共有する Core が peer の範囲外になる場合は更新を止めます。対応が必要なパッケージを確認してください。
+旧版のアプリは固定した依存を npm から別途導入する場合があります。更新後に `npm ls @hagent/core` で確認してください。現行の配布物は全パッケージを同時に導入し、Core が一つだけ解決されることを検査します。
 
 ## 配布物を作成する
 
@@ -53,7 +53,7 @@ release:check はビルド、回帰試験、個別導入、外部の型検査と
 
 ### 次回以降の自動公開を有効にする
 
-初回の公開後、各パッケージの npm Settings で Trusted Publisher を追加します。GitHub Actions を選び、所有者は `oz-coden`、リポジトリ名は `Hagent`、ファイル名は `npm-publish.yml`、Environment は空欄に設定します。直接公開（npm publish）を許可します。dist-tag の個別変更は不要です。追加パッケージも初回登録と設定が必要です。
+初回の公開後、次のバージョンを公開する直前に各パッケージの npm Settings で Trusted Publisher を追加します。GitHub Actions を選び、所有者は `oz-coden`、リポジトリ名は `Hagent`、ファイル名は `npm-publish.yml`、Environment は空欄に設定します。直接公開（npm publish）を許可します。dist-tag の個別変更は不要です。追加パッケージも初回登録と設定が必要です。[新しい設定は2日以内に初回の公開を成功させる必要があります](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)。既に公開された版の照合だけでは有効化されません。
 
 npm CLI で設定する場合は、ログインした端末で次のコマンドを各パッケージについて実行できます。既存設定は `npm trust list @hagent/core` で確認できます。
 

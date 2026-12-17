@@ -2,6 +2,19 @@
 
 Hagent を使う編集可能な Node.js アプリを新しいディレクトリに生成します。生成後はこのパッケージに依存しません。Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を用意してください。
 
+## API キーなしで動作確認する
+
+空いているディレクトリ名を指定します。既存のディレクトリは上書きしません。
+
+```sh
+npm create @hagent@latest my-agent
+cd my-agent
+npm run doctor
+npm start -- "Hello"
+```
+
+既定の CLI はローカルで `Demo: Hello` を返します。生成時の依存関係だけを確認する場合は `npx @hagent/create my-agent --dry-run` を使います。
+
 ## リポジトリから試す
 
 リポジトリのルートで実行します。名前を省略すると my-agent を作ります。

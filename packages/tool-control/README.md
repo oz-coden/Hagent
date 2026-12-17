@@ -2,6 +2,13 @@
 
 ホストが操作の重複と資源ごとの同時実行を制御します。Core 0.1.2 以降の対応版で `run`、`invokeTool`、`tryInvokeTool` に同じ `control` を渡せます。導入だけでは制御は有効になりません。
 
+```sh
+npm install @hagent/core@^0.1.2 @hagent/tool-control
+npm ls @hagent/core
+```
+
+既存のホストに組み込むときは、ホストと Tool が同じ Core を参照していることを確認します。下の例では再試行時に同じ operationId を使い、利用者が新しく依頼した操作には別の ID を割り当てます。
+
 ```js
 import { invokeTool } from "@hagent/core";
 import { memoryStore, toolControl } from "@hagent/tool-control";

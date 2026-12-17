@@ -1,6 +1,6 @@
 {
   "name": "@hagent/scope",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Directional access policies for hierarchical scopes for Hagent",
   "publishConfig": {
     "access": "public",

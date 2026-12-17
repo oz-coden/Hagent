@@ -3,6 +3,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, resolve, relative, isAbsolute, sep } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { matrix } from "../scripts/compatibility.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
 const manifests = new Map(
@@ -127,4 +128,16 @@ test("documentation links resolve and examples import available runtime exports"
       }
     }
   }
+});
+
+test("all current packages can be selected with one shared Core", () => {
+  const records = Object.fromEntries(
+    Array.from(manifests, ([name, { pkg }]) => {
+      assert.ok(!pkg.dependencies?.["@hagent/core"], name + " must use a Core peer");
+      return [name, [pkg]];
+    }),
+  );
+  const [row] = matrix(records);
+  for (const entry of row.packages)
+    assert.ok(entry.match, entry.name + " incompatible with Core " + row.version);
 });

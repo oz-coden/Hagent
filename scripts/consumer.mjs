@@ -112,6 +112,13 @@ try {
     ["install", "--prefer-offline", ...packs.map((p) => "./" + p.filename)],
     root,
   );
+  const installed = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")).packages;
+  const cores = Object.keys(installed).filter((path) =>
+    path.endsWith("node_modules/@hagent/core"),
+  );
+  assert.deepEqual(cores, ["node_modules/@hagent/core"]);
+  assert.equal(installed[cores[0]].version, byName.get("@hagent/core").version);
+  console.log("Verified one shared Core across the combined package set");
   copyFileSync("scripts/external-host.mjs", join(root, "external-host.mjs"));
   execFileSync(process.execPath, ["external-host.mjs", extension], {
     cwd: root,

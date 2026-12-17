@@ -1,6 +1,6 @@
 {
   "name": "@hagent/tool-web-search",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Web search with Tavily, Brave Search and Exa for Hagent",
   "publishConfig": {
     "access": "public",
@@ -26,7 +26,7 @@
       "import": "./dist/index.js"
     }
   },
-  "dependencies": {
-    "@hagent/core": "0.1.1"
+  "peerDependencies": {
+    "@hagent/core": "^0.1.1"
   }
 }

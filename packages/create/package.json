@@ -1,6 +1,6 @@
 {
   "name": "@hagent/create",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Create a minimal Hagent application with a selectable interface and provider",
   "publishConfig": {
     "access": "public",
