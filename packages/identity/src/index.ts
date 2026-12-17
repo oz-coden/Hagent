@@ -98,6 +98,16 @@ export function identity(options: IdentityOptions) {
     { id: string; expires: number; kind: "local" | "session" }
   >();
   const disabled = new Set<(id: string) => void>();
+  function notifyDisabled(id: string) {
+    // Revocation is already committed. Every subscriber must receive it.
+    for (const callback of [...disabled]) {
+      try {
+        void Promise.resolve(callback(id)).catch(() => {});
+      } catch {
+        // Another subscriber may still need to stop an active session.
+      }
+    }
+  }
   function revoke(id: string) {
     for (const [k, v] of tokens) if (v.id === id) tokens.delete(k);
   }
@@ -381,13 +391,13 @@ export function identity(options: IdentityOptions) {
       account(id, s).enabled = enabled;
       commit(s);
       revoke(id);
-      if (!enabled) for (const callback of disabled) callback(id);
+      if (!enabled) notifyDisabled(id);
     },
     deleteUser(actor: string, id: string) {
       manage(actor, "identity.users.delete", id);
       commit({ ...state, users: state.users.filter((u) => u.id !== id) });
       revoke(id);
-      for (const callback of disabled) callback(id);
+      notifyDisabled(id);
     },
     async transfer(actor: string, id: string, password: string) {
       check(

@@ -123,6 +123,41 @@ export async function compress(
     return { summary, before: before.used, after: after.used };
 }
 
+/** Locate literal text in the original string, even when lowercasing changes its length. */
+export function conversationMatch(query: string) {
+  const pattern = new RegExp(
+    query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    "iu",
+  );
+  return (text: string) => text.search(pattern);
+}
+
+/** Offsets are UTF-16 indices. The length budget counts whole Unicode code points. */
+export function conversationExcerpt(
+  text: string,
+  offset: number,
+  characters: number,
+) {
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    !Number.isSafeInteger(characters) ||
+    characters < 1
+  )
+    throw RangeError("Invalid excerpt range");
+  const start = Math.min(offset, text.length);
+  if (
+    start > 0 &&
+    /[\uD800-\uDBFF]/.test(text.charAt(start - 1)) &&
+    /[\uDC00-\uDFFF]/.test(text.charAt(start))
+  )
+    throw RangeError("Offset splits a character");
+  let end = start;
+  for (let n = 0; n < characters && end < text.length; n++)
+    end += text.codePointAt(end)! > 0xffff ? 2 : 1;
+  return { start, text: text.slice(start, end), more: end < text.length };
+}
+
 /** Only conversational text. Tool outputs and provider metadata remain private. */
 export function conversationTools(
   read: (name: string) => readonly Message[],
@@ -134,9 +169,7 @@ export function conversationTools(
     return {
       id,
       role: message.role,
-      start,
-      text: message.text.slice(start, start + characters),
-      more: start + characters < message.text.length,
+      ...conversationExcerpt(message.text, start, characters),
     };
   }
   return [
@@ -152,6 +185,7 @@ export function conversationTools(
         additionalProperties: false,
       },
       execute({ query }) {
+        const match = conversationMatch(String(query));
         const messages = read("search_conversation"),
           found = [];
         for (
@@ -162,9 +196,7 @@ export function conversationTools(
           const m = messages[id]!;
           if (m.role === "tool" || (m.role === "assistant" && m.calls?.length))
             continue;
-          const index = m.text
-            .toLowerCase()
-            .indexOf(String(query).toLowerCase());
+          const index = match(m.text);
           if (index >= 0) found.push(excerpt(m, id, index));
         }
         return JSON.stringify(found);
@@ -173,7 +205,7 @@ export function conversationTools(
     {
       name: "get_messages",
       description:
-        "Read a quoted conversation excerpt by message id and optional character offset.",
+        "Read a quoted conversation excerpt by id and optional UTF-16 offset. Continue at start + text.length.",
       sideEffect: "read",
       parameters: {
         type: "object",

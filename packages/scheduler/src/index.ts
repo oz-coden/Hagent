@@ -134,7 +134,7 @@ export function scheduler(options: Settings = {}) {
     stopped = false;
   function report(error: unknown) {
     try {
-      options.onError?.(error);
+      void Promise.resolve(options.onError?.(error)).catch(() => {});
     } catch {
       /* observers cannot change execution state */
     }
@@ -194,6 +194,9 @@ export function scheduler(options: Settings = {}) {
         Math.min(2147483647, Math.max(0, due - now())),
       );
   }
+  function exhausted(j: Job) {
+    return j.next === null && !j.pending.length && !j.running.length;
+  }
   function launch(j: Job, e: Execution) {
     const controller = new AbortController();
     controllers.set(e.id, controller);
@@ -224,6 +227,7 @@ export function scheduler(options: Settings = {}) {
         controllers.delete(e.id);
         j.running.splice(j.running.indexOf(e), 1);
         record(j, e);
+        if (j.state === "active" && exhausted(j)) j.state = "done";
         save(j);
         emit(e);
         if (!stopped) {
@@ -263,8 +267,7 @@ export function scheduler(options: Settings = {}) {
       }
       events.push(e);
     }
-    if (!j.running.length && !j.pending.length && j.next === null)
-      j.state = "done";
+    if (exhausted(j)) j.state = "done";
     save(j);
     for (const e of events) {
       emit(e);
@@ -345,9 +348,8 @@ export function scheduler(options: Settings = {}) {
       e.status = "interrupted";
       record(j, e);
     }
-    if (j.next === null && !j.pending.length && j.state === "active")
-      j.state = "done";
-    if (interrupted.length) save(j);
+    if (exhausted(j) && j.state === "active") j.state = "done";
+    if (interrupted.length || j.state !== stored.state) save(j);
     else jobs.set(j.id, j);
     interrupted.forEach(emit);
   }
@@ -390,7 +392,8 @@ export function scheduler(options: Settings = {}) {
       if (stopped) throw Error("Stopped");
       const j = get(id);
       if (j.state !== "paused") return false;
-      j.state = "active";
+      // A final occurrence may finish while the job is paused.
+      j.state = exhausted(j) ? "done" : "active";
       save(j);
       tick(true, j.id);
       return true;

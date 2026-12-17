@@ -28,7 +28,7 @@ await cache.loadTool(tool, request, async () => "sunny");
 cache.invalidate({ scope: request.scope, key: toolKey(tool.name, request.key) });
 ```
 
-load(request, loader) は汎用の取得処理です。loadTool は cacheable が明示的に true の場合だけキャッシュを使い、毎回ホストの authorize を確認します。公開情報以外は実際の閲覧権限を検査し、scope に利用者・権限範囲、key に引数・設定・バージョンなど結果を左右する情報を含めます。Tool 用キーは toolKey で生成します。汎用データと Tool は別の保存領域に分けてください。
+load(request, loader) は汎用の取得処理です。loadTool は cacheable が明示的に true の場合だけキャッシュを使い、毎回ホストの authorize を確認します。未取得の値を読み込んだ場合は保存・返却の前にも再確認します。進行中の処理に合流した呼び出しも各自の権限で再確認します。no-store でも取得前後に認可するため、判定に課金や回数の消費を含めないでください。公開情報以外は実際の閲覧権限を検査し、scope に利用者・権限範囲、key に引数・設定・バージョンなど結果を左右する情報を含めます。Tool 用キーは toolKey で生成します。汎用データと Tool は別の保存領域に分けてください。
 
 | mode | 動作 |
 | --- | --- |

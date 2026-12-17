@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   accounting,
+  chargeRevision,
   compactAccounting,
   decodeReviews,
   BudgetExceeded,
@@ -219,4 +220,28 @@ test("pruning audit details retains replay protection and the revision", () => {
   assert.throws(() => l.reconcile(r), /Archived/);
   l.correct({ ...review(id, { cost: 1 }, "next"), revision: 1 });
   assert.equal(l.totals().cost, 1);
+});
+
+test("late settlement invalidates earlier corrections across restart and archival", () => {
+  const store = new Map();
+  let l = accounting(store);
+  const id = l.begin("test", []);
+  l.finish(id, "failed");
+  const first = l.records()[0];
+  assert.equal(chargeRevision(first), 0);
+  l.settle(id, {});
+  assert.equal(chargeRevision(l.records()[0]), 0);
+  l.settle(id, { cost: 100 });
+  l = accounting(store);
+  const stale = { ...review(id, { cost: 5 }), revision: chargeRevision(first) };
+  assert.throws(() => l.correct(stale), /Stale/);
+  assert.equal(l.totals().cost, 100);
+  const current = l.records()[0];
+  assert.equal(chargeRevision(current), 1);
+  l.correct({ ...stale, revision: chargeRevision(current) });
+  assert.equal(l.totals().cost, 5);
+  l.archiveReviews(Date.now() + 1);
+  assert.equal(chargeRevision(l.records()[0]), 2);
+  assert.throws(() => l.settle(id, { cost: 200 }), /Already settled/);
+  assert.equal(chargeRevision(l.records()[0]), 2);
 });

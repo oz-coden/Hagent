@@ -113,7 +113,11 @@ export function createMetrics(options: MetricsOptions = {}) {
         try {
           record(event, tags);
         } catch (error) {
-          options.onError?.(error);
+          try {
+            void Promise.resolve(options.onError?.(error)).catch(() => {});
+          } catch {
+            // Observers never affect the measured operation.
+          }
         }
       };
     },

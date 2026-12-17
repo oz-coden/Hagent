@@ -574,3 +574,20 @@ test("Web remember authorizes from the actual conversation group, not the suppli
   assert.equal((await save()).status, 200);
   assert.equal([...store.values()][0].scope, "B");
 });
+
+test("all revocation listeners run even when an earlier subscriber fails", async () => {
+  const users = identity({ pepper: randomBytes(32) });
+  const owner = await users.setup("owner", "example-owner");
+  const guest = await users.create(owner.id, "guest", "example-guest");
+  const seen = [];
+  users.onDisabled(() => {
+    throw Error("subscriber offline");
+  });
+  users.onDisabled(async () => {
+    throw Error("async subscriber offline");
+  });
+  users.onDisabled((id) => seen.push(id));
+  users.setEnabled(owner.id, guest.id, false);
+  users.deleteUser(owner.id, guest.id);
+  assert.deepEqual(seen, [guest.id, guest.id]);
+});
