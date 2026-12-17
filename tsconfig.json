@@ -75,6 +75,9 @@
     },
     {
       "path": "packages/instructions"
+    },
+    {
+      "path": "packages/tool-control"
     }
   ]
 }

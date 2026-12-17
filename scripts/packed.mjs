@@ -3,6 +3,25 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hagent/" + name);
 switch (name) {
+  case "tool-control": {
+    const { invokeTool } = await import("@hagent/core");
+    const options = api.toolControl({
+      namespace: "test",
+      defaults: { deduplicate: "arguments" },
+    });
+    const tool = {
+      name: "read",
+      description: "read",
+      parameters: { type: "object" },
+      execute: () => 1,
+    };
+    assert.equal(await invokeTool(tool, {}, options), 1);
+    await assert.rejects(
+      invokeTool(tool, {}, options),
+      (e) => e.failure.code === "DUPLICATE",
+    );
+    break;
+  }
   case "identity": {
     const a = api.identity({ pepper: new Uint8Array(32) });
     assert.equal(a.session(a.exchange(a.localLink())).id, a.single.id);
