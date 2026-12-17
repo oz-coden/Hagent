@@ -1038,3 +1038,50 @@ test("settings console saves an override and restores inheritance",async t=>{
   assert.equal(await field.inputValue(),"default");
   assert.deepEqual(state.values,{private:"secret"});
 });
+
+test("composer menu, context estimate, attachment and manual rename during first reply", async t => {
+  const gate = Promise.withResolvers();
+  let prompt, calls = 0;
+  const host = await serveWeb({
+    context: () => ({ revision: "1", model: "model", budget: 512000, overhead: 19100, count: () => 391600 }),
+    autoTitle: () => { calls++; return "automatic"; },
+    agent: ctx => {
+      prompt = ctx.prompt;
+      return { model: "model", provider: {
+        capabilities: { tools: true, streaming: false },
+        async generate() { await gate.promise; return { text: "complete reply" }; },
+      }};
+    },
+  });
+  t.after(() => { gate.resolve(); return host.close(); });
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(6000);
+  await page.goto(host.url);
+  await page.click("#context-window canvas");
+  const panel = page.locator("#command-panel");
+  await panel.getByText("80% used - 410.7K of 512K tokens").waitFor();
+  await panel.getByText("101.3K").waitFor();
+  await panel.getByText("閉じる").click();
+  await page.click("#plus");
+  await page.click("#add-btw");
+  const field = page.locator("main textarea");
+  assert.equal(await field.inputValue(), "/btw ");
+  await field.fill("読んで");
+  await page.click("#plus");
+  const file = page.waitForEvent("filechooser");
+  await page.click("#add-text");
+  await (await file).setFiles({ name: "sample.md", mimeType: "text/plain", buffer: Buffer.from("添付内容") });
+  await page.click("#send");
+  await page.click("#rename");
+  await panel.getByLabel("新しいタイトル").fill("手動タイトル");
+  await panel.getByText("保存", { exact: true }).click();
+  await page.locator("#title").filter({hasText:"手動タイトル"}).waitFor();
+  gate.resolve();
+  await page.getByText("complete reply").waitFor();
+  assert.match(prompt, /添付内容/);
+  assert.equal(calls, 0);
+  assert.equal(await page.locator("#title").textContent(), "手動タイトル");
+});

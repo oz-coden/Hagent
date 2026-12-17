@@ -267,6 +267,26 @@ export function commands({
   $("#sharing").onclick = () => sharing().catch(error);
   $("#find-all").onclick = () => findAll().catch(error);
 
+  function rename(chat) {
+    if (!chat) return;
+    const field = element("input");
+    field.maxLength = 120;
+    field.setAttribute("aria-label", "新しいタイトル");
+    field.value = (chat.title ?? chat.tasks.find(t => !t.excluded)?.prompt ?? "")
+      .split("\n")[0].slice(0, 120);
+    const save = button("保存", async () => {
+      if (!field.value.trim()) { field.focus(); return; }
+      await send({ action: "rename", conversationId: chat.id, title: field.value.trim() });
+      panel.close();
+    });
+    field.onkeydown = e => {
+      if (!e.isComposing && e.key === "Enter") { e.preventDefault(); save.click(); }
+    };
+    open("タイトルを変更", field, save);
+    field.select();
+  }
+  $("#rename").onclick = () => rename(chats.get(current()));
+
   function catalog() {
     const chat = chats.get(current());
     const entries = [
@@ -282,7 +302,7 @@ export function commands({
     if ($("#chat-options").querySelector("button:not(#context-window)"))
       entries.push(["model", "モデル・実行設定"]);
     if (chat) {
-      entries.push(["search", "会話内を検索"]);
+      entries.push(["rename", "タイトルを変更"], ["search", "会話内を検索"]);
       if (options.context && ring.dataset.compact === "yes")
         entries.push(["compact", "履歴を要約"]);
       if (
@@ -355,9 +375,10 @@ export function commands({
   }
   async function estimate(scope) {
     const stats = await send({ ...scope, action: "context" });
-    if (draft() && stats.draftBytesPerToken > 0) {
+    const file = $("#document").files[0];
+    if ((draft() || file) && stats.draftBytesPerToken > 0) {
       const added = Math.ceil(
-        new TextEncoder().encode(draft()).length / stats.draftBytesPerToken,
+        (new TextEncoder().encode(draft()).length + (file?.size ?? 0)) / stats.draftBytesPerToken,
       );
       stats.conversation += added;
       stats.used += added;
@@ -374,7 +395,7 @@ export function commands({
       try {
         const stats = await estimate(base());
         if (seq !== version) return;
-        const ratio = stats.used / stats.budget,
+        const ratio = stats.budget ? stats.used / stats.budget : 0,
           canvas = element("canvas");
         canvas.width = canvas.height = 44;
         const ctx = canvas.getContext("2d");
@@ -382,6 +403,7 @@ export function commands({
         for (const [portion, color] of [
           [1, "#d8e5df"],
           [Math.min(1, ratio), ratio >= 1 ? "#bb5231" : "#115e4b"],
+          [stats.budget ? Math.min(1, stats.overhead / stats.budget) : 0, "#5996c5"],
         ]) {
           if (!portion) continue;
           ctx.beginPath();
@@ -411,12 +433,13 @@ export function commands({
       lastTaskId = chats.get(id)?.tasks.at(-1)?.id;
     const s = await estimate(scope);
     if (scope.conversationId !== base().conversationId) return;
-    const fmt = (n) => n.toLocaleString("en-US");
+    const fmt = (n) => n < 1000 ? String(n) :
+      (n / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "K";
     const lines = [
       s.model + " · 次回入力の推定",
       s.budget
         ? Math.round((s.used / s.budget) * 100) +
-          "% used · " +
+          "% used - " +
           fmt(s.used) +
           " of " +
           fmt(s.budget) +
@@ -436,8 +459,18 @@ export function commands({
         "前回の入力実測 (" + s.last.model + ")　" + fmt(s.last.tokens),
       );
     if (s.end) lines.push("要約済み · 先頭 " + s.end + " メッセージ");
-    if ($("#image").files.length) lines.push("今回の添付は推定に含みません");
-    open("Context Window", element("pre", lines.join("\n")));
+    if ($("#image").files.length) lines.push("今回の画像は推定に含みません");
+    const detail = element("div", undefined, "context-detail");
+    detail.append(element("small", lines[0]), element("strong", lines[1]));
+    for (const line of lines.slice(2)) {
+      const [label, amount] = line.split("　");
+      if (["Conversation", "Free", "Instructions and tools"].includes(label)) {
+        const row = element("div", label);
+        row.append(element("b", amount));
+        detail.append(row);
+      } else detail.append(element("small", line));
+    }
+    open("Context Window", detail);
     if (!id) return;
     if (s.auto) {
       const choice = element("select");
@@ -556,7 +589,8 @@ export function commands({
       );
       return false;
     }
-    if (name === "usage") await usage();
+    if (name === "rename") rename(chat);
+    else if (name === "usage") await usage();
     else if (name === "sharing") await sharing();
     else if (name === "find") await findAll(args);
     else if (name === "context" || name === "compact") await context();
