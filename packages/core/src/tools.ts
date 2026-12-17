@@ -74,6 +74,7 @@ export async function perform<I extends object, O>(
   context: ToolContext,
   check?: (value: unknown) => boolean,
   observer?: Observer,
+  onDispatch?: () => void,
 ): Promise<O> {
   let started = false,
     completed = false;
@@ -102,6 +103,7 @@ export async function perform<I extends object, O>(
       stopped,
       Promise.resolve().then(() => {
         signal.throwIfAborted();
+        onDispatch?.();
         started = true;
         return tool.execute(args, { ...context, signal });
       }),

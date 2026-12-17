@@ -62,10 +62,28 @@ run の第1引数は { id } または { code } です。登録先は既定でメ
 | agent.run({ prompt, data }) | agent.run に渡したホスト関数。許可した Tool を使う推論を接続 |
 | agent.generate({ prompt, data }) | agent.generate に渡したホスト関数。Tool なしの単発推論を接続 |
 | state.get / set / delete | stateKey を指定した場合のみ。未設定は null。32 キー、合計 16 KiB まで |
-| notify(message) | notify または delivery を指定した場合だけ 1 件、最大 1,900 文字の通知を予約 |
+| notify(message) | notify または delivery を指定した場合だけ 1 件、最大 maxNotificationCharacters 文字の通知を予約（既定 1,900） |
 | log(message) | QuickJS Worker が結果に付ける診断用ログ。送信・保存はホストが判断 |
 
 Agent は両方式を合わせて 1 実行 1 回までです。モデル・費用枠・許可 Tool・再帰制限はホストが設定し、渡された signal を下流へ引き継ぎます。状態キーの同時使用は同じ programs インスタンス内で拒否します。保存先は同期式の単一書き込み元を想定します。
+
+通知の上限は Unicode コードポイント単位で、0 以上の安全な整数を指定します。超過時は `NOTIFICATION_LIMIT` を返します。結合文字や複数のコードポイントによる絵文字は複数として数えます。引数全体の JSON 上限（UTF-8 で 24,000 バイト）や Worker の通信上限は別途適用されます。配送先の仕様に応じた分割はアダプター側で行います。
+
+### Tool の実行制御
+
+Core 0.1.2 以降が必要です。`actions.call` とその別名 `tools.call` は、ホストが渡した `control` と `onMeasure` を Core の `invokeTool` に渡します。制御を指定した場合は実行直前にも Program の権限を確認します。認可関数は複数回の呼び出しに対応させてください。
+
+```js
+// ホストが同じ利用者・公開範囲の直接実行と Program に同じ制御を設定する例
+const policy = { control, onMeasure };
+await invokeTool(tool, args, { ...policy, authorize: authorizeTool });
+await host.run({ id }, {
+  ...policy, tools: [tool], authorize: authorizeProgram,
+  maxNotificationCharacters: 2400, delivery,
+});
+```
+
+外側の run_program の制御は内部の Tool に自動継承されません。親が占有する資源を子が待つ構成を避けてください。操作 ID で重複を抑止する場合はホストが副作用ごとに異なる ID を発行し、同じ操作の再試行でのみ再利用します。各内部呼び出しには個別の Core 実行 ID が割り当てられます。
 
 Program は呼び出しを順に await します。拒否・失敗した呼び出しがあれば Program を失敗させます。成功後に通知を送り、続いて状態を確定します。取消・失敗時の未確定状態は破棄します。通知後に状態保存が失敗する可能性があります。通知や Tool の外部作用の取り消し、完全な重複防止は保証しません。自動再試行は行いません。
 

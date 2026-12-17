@@ -36,8 +36,10 @@ export function sqliteStore(db: SQLiteConnection, name = "default"): Store {
       try {
         const row = read.all(name)[0];
         const state: State = row ? JSON.parse(String(row.state)) : initial();
+        const before = row ? String(row.state) : JSON.stringify(state);
         const result = edit(state);
-        write.run(name, JSON.stringify(state));
+        const after = JSON.stringify(state);
+        if (after !== before) write.run(name, after);
         db.exec("COMMIT");
         return result;
       } catch (error) {

@@ -1,4 +1,4 @@
-import { defineTool, invokeTool, type ToolList } from "@hagent/core";
+import { defineTool, invokeTool, type InvokeToolOptions, type ToolList } from "@hagent/core";
 import {
   bounded,
   json,
@@ -46,7 +46,9 @@ export function programDelivery<T extends { id: string; contentId: string }>(
     return () => queue.enqueue(record);
   };
 }
-export interface ProgramOptions extends Limits {
+export interface ProgramOptions extends Limits, Pick<InvokeToolOptions, "control" | "onMeasure"> {
+  /** Unicode code points per notification, subject to the JSON transport limit. */
+  maxNotificationCharacters?: number;
   delivery?: ReturnType<typeof programDelivery>;
   input?: Json;
   stateKey?: string;
@@ -109,6 +111,9 @@ export function programs(
     const code = resolve(program);
     const key =
       options.stateKey === undefined ? undefined : name(options.stateKey);
+    const maxNotification = options.maxNotificationCharacters ?? 1900;
+    if (!Number.isSafeInteger(maxNotification) || maxNotification < 0)
+      throw RangeError("Invalid notification character limit");
     const max = options.maxCalls ?? 24;
     if (!Number.isSafeInteger(max) || max < 0)
       throw RangeError("Invalid Program call limit");
@@ -130,17 +135,17 @@ export function programs(
           failed = false,
           closed = false;
         let notification: string | undefined;
+        async function allowed(method: string, args: Json[]) {
+          signal.throwIfAborted();
+          const ok = !options.authorize || (await options.authorize(
+            { method, args: structuredClone(args) }, signal,
+          )) === true;
+          signal.throwIfAborted();
+          return ok;
+        }
         async function permit(method: string, args: Json[]) {
-          signal.throwIfAborted();
-          if (
-            options.authorize &&
-            (await options.authorize(
-              { method, args: structuredClone(args) },
-              signal,
-            )) !== true
-          )
+          if (!(await allowed(method, args)))
             reject("DENIED", "Program access denied");
-          signal.throwIfAborted();
         }
         async function dispatch(method: string, args: Json[]): Promise<Json> {
           const [first, second] = args;
@@ -154,7 +159,12 @@ export function programs(
               typeof second !== "object"
             )
               reject("DENIED", "Tool unavailable");
-            return json(await invokeTool(tool, second, { signal }));
+            return json(await invokeTool(tool, second, {
+              signal,
+              ...(options.control && { control: options.control }),
+              ...(options.onMeasure && { onMeasure: options.onMeasure }),
+              authorize: () => allowed(method, args),
+            }));
           }
           if (method === "agent.run" || method === "agent.generate") {
             const ask =
@@ -191,9 +201,10 @@ export function programs(
             args.length === 1 &&
             typeof first === "string" &&
             first.trim() &&
-            first.length <= 1900 &&
             notification === undefined
           ) {
+            if (Array.from(first).length > maxNotification)
+              reject("NOTIFICATION_LIMIT", "Notification exceeds character limit");
             notification = first;
             return true;
           }
@@ -238,7 +249,8 @@ export function programs(
               reject("INVALID_DATA", "Invalid Program request");
             const args = json(raw, 24000) as Json[];
             if (method === "tools.call") method = "actions.call";
-            await permit(method, args);
+            // Core checks Tool access initially and again after waiting in control.
+            if (method !== "actions.call") await permit(method, args);
             signal.throwIfAborted();
             const result = await dispatch(method, args);
             signal.throwIfAborted();
