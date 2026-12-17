@@ -1,7 +1,7 @@
 {
   "name": "@hagent/tool-weather",
-  "version": "0.1.1",
-  "description": "WeatherAPI weather tool for Hagent",
+  "version": "0.1.2",
+  "description": "WeatherAPI and Open-Meteo weather tool for Hagent",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -26,7 +26,7 @@
       "import": "./dist/index.js"
     }
   },
-  "dependencies": {
-    "@hagent/core": "0.1.1"
+  "peerDependencies": {
+    "@hagent/core": "^0.1.1"
   }
 }

@@ -182,7 +182,7 @@ else console.error(result.status, result.error?.message);
 | [`@hagent/delivery`](packages/delivery/README.md) | 送信前の再認可、宛先別の配送履歴、結果不明時の照合・再送管理。[構成例](examples/delivery.mjs) |
 | [`@hagent/limits`](packages/limits/README.md) | 複数の利用枠、レート制限、予約枠と待機列をまとめて管理。[構成例](examples/limits.mjs) |
 | [`@hagent/tool-control`](packages/tool-control/README.md) | 操作の重複防止、資源別の同時実行制限、結果不明時の照合。 |
-| [`@hagent/tool-weather`](packages/tool-weather/README.md) | `weather` に WeatherAPI または独自の予報取得処理を接続。 |
+| [`@hagent/tool-weather`](packages/tool-weather/README.md) | `weather` に WeatherAPI、Open-Meteo または独自の予報取得処理を接続。 |
 | [`@hagent/sandbox`](packages/sandbox/README.md) | `execute` と `programs` でホストが提供する隔離環境を利用。 |
 | [`@hagent/sandbox-quickjs`](packages/sandbox-quickjs/README.md) | 通常実行と Program 用の単発 QuickJS Worker。 |
 | [`@hagent/sandbox-manager`](packages/sandbox-manager/README.md) | Linux の隔離、実行枠、期限、プロセス回収を管理。 |

@@ -1,6 +1,6 @@
 # @hagent/tool-weather
 
-[WeatherAPI の予報 API](https://www.weatherapi.com/docs/forecast-api/) またはホスト独自の WeatherProvider を利用します。
+[WeatherAPI の予報 API](https://www.weatherapi.com/docs/forecast-api/)、[Open-Meteo](https://open-meteo.com/en/docs) またはホスト独自の WeatherProvider を利用します。
 
 ## npm からのインストール
 
@@ -16,7 +16,24 @@ npm install @hagent/tool-weather @hagent/core
 node --input-type=module -e "import { weather } from '@hagent/tool-weather'; console.log(typeof weather)"
 ```
 
-## 使用例
+## Open-Meteo
+
+無料の非商用 API をキーなしで使用します。地名の場合は [Geocoding API](https://open-meteo.com/en/docs/geocoding-api) の先頭候補を使います。同名の都市がある場合は国名などを添えるか、緯度と経度を指定してください。座標の場合は予報 API だけを呼び出し、location に入力座標、country に空文字列を返します。
+
+```js
+import { invokeTool } from "@hagent/core";
+import { openMeteo, weather } from "@hagent/tool-weather";
+
+const tool = weather(openMeteo({ language: "ja" }));
+const result = await invokeTool(tool, { location: "横浜", days: 3 });
+console.log(result.location, result.forecast, result.attribution);
+```
+
+- language は en（既定）または ja です。現地時間は現在の気象データの対象時刻です。
+- probabilityKind が daily-max-precipitation の場合、互換フィールド chanceOfRain は雪を含む降水確率の日内最大値です。WeatherAPI の日別の雨の確率とは定義が異なります。欠測値を 0 として扱わず、必要な予報が揃わない場合は WEATHER_RESPONSE を返します。
+- ホストは予報と一緒に attribution の出典・リンクを表示してください。要約や加工を行う場合はその旨を明示します。[利用条件](https://open-meteo.com/en/terms) と [帰属表示](https://open-meteo.com/en/licence) を確認してください。商用向けの有料エンドポイントには対応していません。
+
+## WeatherAPI
 
 環境変数 `WEATHERAPI_KEY` に API キーを設定します。次の例は外部サービスに接続し、契約に応じて利用枠を消費します。
 
