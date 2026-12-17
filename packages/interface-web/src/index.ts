@@ -41,7 +41,12 @@ export interface WebHost {
   close(): Promise<void>;
 }
 
-export async function serveWeb(options: WebOptions): Promise<WebHost> {
+export interface ManagedWebHost extends WebHost {
+  /** Atomically pause POSTs when idle. Only the caller holding the returned function can resume. */
+  pauseIfIdle(): (() => void) | undefined;
+}
+
+export async function serveWeb(options: WebOptions): Promise<ManagedWebHost> {
   const { auth, publicOrigin } = options;
   if (options.memory && !auth && !options.memory.localOwnerId?.trim())
     throw Error("Local memory requires localOwnerId");
@@ -124,6 +129,8 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
   });
   let authority = "",
     origin = "";
+  let writes = 0;
+  let paused = false;
   const server = createServer(async (req, res) => {
     const end = (status: number) => {
       res.writeHead(status);
@@ -150,6 +157,9 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       res.end(page.data);
       return;
     }
+    const writing = req.method === "POST";
+    if (writing && paused) return end(503);
+    if (writing) writes++;
     try {
       const credential =
         req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] ?? "";
@@ -389,6 +399,8 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
       if (!res.headersSent) end(500);
       else res.destroy();
       reportError(options, error);
+    } finally {
+      if (writing) writes--;
     }
   });
   await new Promise<void>((resolve, reject) => {
@@ -418,6 +430,15 @@ export async function serveWeb(options: WebOptions): Promise<WebHost> {
   expiry?.unref();
   return {
     url: accounts ? origin + "/" : origin + "/#" + token,
+    pauseIfIdle() {
+      if (paused || writes || !host.idle()) return;
+      paused = true;
+      let released = false;
+      return () => {
+        if (!released) paused = false;
+        released = true;
+      };
+    },
     async close() {
       clearInterval(expiry);
       unsubscribe?.();

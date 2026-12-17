@@ -1086,3 +1086,33 @@ test("a failed diagnostic does not block subsequent Web tasks", async (t) => {
   );
   assert.equal(reports, 1);
 });
+
+test("idle pause protects temporary work and only its holder can resume writes", async (t) => {
+  const gate = Promise.withResolvers();
+  const web = await serveWeb({
+    agent: () => ({
+      model: "test",
+      provider: { capabilities, generate: async () => {
+        await gate.promise;
+        return { text: "ok" };
+      } },
+    }),
+  });
+  t.after(() => { gate.resolve(); return web.close(); });
+  const { request, waitFor } = client(web);
+  assert.equal((await request("/tasks", { prompt: "first", temporary: true })).status, 202);
+  assert.equal(web.pauseIfIdle(), undefined);
+  gate.resolve();
+  await waitFor(done);
+  await new Promise(resolve => setImmediate(resolve));
+  const resume = web.pauseIfIdle();
+  assert.equal(typeof resume, "function");
+  assert.equal(web.pauseIfIdle(), undefined);
+  assert.equal((await request("/tasks", { prompt: "blocked" })).status, 503);
+  resume();
+  const resumeAgain = web.pauseIfIdle();
+  resume();
+  assert.equal((await request("/tasks", { prompt: "still blocked" })).status, 503);
+  resumeAgain();
+  assert.equal((await request("/tasks", { prompt: "next" })).status, 202);
+});

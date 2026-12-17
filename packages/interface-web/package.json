@@ -1,6 +1,6 @@
 {
   "name": "@hagent/interface-web",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Local web interface for Hagent agent conversations",
   "publishConfig": {
     "access": "public",

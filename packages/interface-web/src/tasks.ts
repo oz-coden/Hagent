@@ -1085,6 +1085,15 @@ export function tasks(
         ?.tasks.find((t) => t.id === taskId)
         ?.artifacts.find((f) => f.id === fileId);
     },
+    idle() {
+      if (closed || active.size || compacting.size) return false;
+      for (const c of conversations.values()) {
+        if (c.tasks.some((t) =>
+          ["queued", "running", "waiting", "cancelling"].includes(t.status),
+        )) return false;
+      }
+      return true;
+    },
     async stop() {
       detach?.();
       closed = true;
