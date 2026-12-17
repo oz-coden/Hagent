@@ -1,0 +1,29 @@
+{
+  "name": "@hagent/model-registry",
+  "version": "0.1.0",
+  "description": "Provider-neutral model catalog and capability selection for Hagent",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oz-coden/Hagent.git",
+    "directory": "packages/model-registry"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  }
+}

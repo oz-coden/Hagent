@@ -36,6 +36,7 @@ npm start -- "こんにちは"
 | --- | --- | --- |
 | 最小のモデル呼び出し | [core](../packages/core) ＋ [provider-openai](../packages/provider-openai) / [provider-gemini](../packages/provider-gemini) / [provider-openrouter](../packages/provider-openrouter) のいずれか | run に provider と model を渡す。[provider-http](../packages/provider-http) は各アダプターの共通通信層 |
 | 端末・ブラウザ・Discord | [interface-cli](../packages/interface-cli) / [interface-web](../packages/interface-web) / [interface-discord](../packages/interface-discord) | 同じモデル設定を各入口に渡す。[Discord](../examples/discord.mjs) では既存の Client と権限確認を接続 |
+| ホスト設定とモデル選択 | [config](../packages/config) ＋ [model-registry](../packages/model-registry) | 設定の適用範囲と版を管理し、許可されたモデルを Workspace に渡す。どちらも単独で利用可能 |
 | 指示と知識 | [instructions](../packages/instructions) ＋ [skills](../packages/skills) | 指示の優先順位と読み込みを許可する資料を設定。[CLI 例](../examples/develop.mjs) |
 | 再起動後も会話や記憶を利用 | [storage-sqlite](../packages/storage-sqlite) ＋ [memory](../packages/memory) | [Web の保存例](../examples/combined.mjs)。会話履歴と Agent が検索する長期記憶を別々に保存 |
 | 複数利用者・窓口間の共有 | [identity](../packages/identity) ＋ [scope](../packages/scope) | [連携例](../examples/linked.mjs)。本人の識別と読み書きの範囲を別々に設定 |

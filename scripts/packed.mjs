@@ -3,6 +3,20 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hagent/" + name);
 switch (name) {
+  case "config": {
+    const c = api.config({
+      schema: { version: 1, fields: {} },
+      history: 0,
+      authorize: () => true,
+    });
+    assert.deepEqual(c.resolve("host", []), {});
+    break;
+  }
+  case "model-registry": {
+    const r = api.modelRegistry({ models: () => [], allow: () => false });
+    assert.deepEqual(r.choices(null), []);
+    break;
+  }
   case "create": {
     const app = api.starter({ interface: "web", provider: "openai" });
     assert.match(app.app, /serveWeb/);

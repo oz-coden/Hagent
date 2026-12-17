@@ -93,6 +93,12 @@
     },
     {
       "path": "packages/create"
+    },
+    {
+      "path": "packages/config"
+    },
+    {
+      "path": "packages/model-registry"
     }
   ]
 }

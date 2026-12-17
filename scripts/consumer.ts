@@ -321,3 +321,14 @@ export function measure(db: ReturnType<typeof sqlite>, provider: Provider) {
     onMeasure,
   });
 }
+
+import { config } from "@hagent/config";
+import { modelRegistry } from "@hagent/model-registry";
+const settings = config({
+  schema: { version: 1, fields: {} },
+  history: 1,
+  authorize: () => true,
+});
+const models = modelRegistry<string>({ models: () => [], allow: () => false });
+settings.resolve("user", []);
+models.choices("user");
