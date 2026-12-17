@@ -1,10 +1,14 @@
-import { defineTool, ToolError } from "@hagent/core";
+import { record, validate, request, number, text } from "./shared.js";
+export { openMeteo } from "./open-meteo.js";
+import { defineTool } from "@hagent/core";
 export interface WeatherInput {
   location: string;
   days?: number;
   mode?: "default" | "refresh" | "no-store";
 }
 export interface WeatherResult {
+  attribution?: string;
+  probabilityKind?: "daily-max-precipitation";
   location: string;
   country: string;
   localTime: string;
@@ -20,29 +24,8 @@ export interface WeatherResult {
   }[];
 }
 export interface WeatherProvider {
+  readonly probabilityKind?: "daily-max-precipitation";
   run(input: WeatherInput, signal: AbortSignal): Promise<WeatherResult>;
-}
-function validate(input: WeatherInput) {
-  const days = input.days ?? 1;
-  if (
-    !input.location.trim() ||
-    !Number.isInteger(days) ||
-    days < 1 ||
-    days > 14
-  )
-    throw new ToolError({
-      code: "INVALID_ARGUMENTS",
-      message: "Expected location and days 1–14",
-    });
-  return days;
-}
-function number(n: unknown) {
-  if (typeof n !== "number" || !Number.isFinite(n)) throw Error();
-  return n;
-}
-function text(s: unknown) {
-  if (typeof s !== "string") throw Error();
-  return s;
 }
 export function weatherApi(options: {
   apiKey: string;
@@ -63,47 +46,28 @@ export function weatherApi(options: {
         days: String(days),
       });
       if (options.language) params.set("lang", options.language);
-      signal.throwIfAborted();
-      let response: Response;
-      try {
-        response = await (options.fetch ?? fetch)(
-          "https://api.weatherapi.com/v1/forecast.json?" + params,
-          { signal, redirect: "error" },
-        );
-      } catch {
-        signal.throwIfAborted();
-        throw new ToolError({
-          code: "WEATHER_NETWORK",
-          message: "WeatherAPI network error",
-          outcome: "unknown",
-        });
-      }
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
-        throw new ToolError({
-          code: "WEATHER_HTTP",
-          message: "WeatherAPI HTTP " + response.status,
-          retryable: response.status === 429 || response.status >= 500,
-        });
-      }
-      try {
-        const { location, current, forecast } = await response.json();
-        signal.throwIfAborted();
-        if (
-          !Array.isArray(forecast.forecastday) ||
-          !forecast.forecastday.length
-        )
-          throw Error();
-        return {
-          location: text(location.name),
-          country: text(location.country),
-          localTime: text(location.localtime),
-          temperature: number(current.temp_c),
-          humidity: number(current.humidity),
-          condition: text(current.condition.text),
-          forecast: forecast.forecastday
-            .slice(0, days)
-            .map(
+      return request(
+        "WeatherAPI",
+        options.fetch ?? fetch,
+        "https://api.weatherapi.com/v1/forecast.json?" + params,
+        signal,
+        (data) => {
+          const location = record(data.location),
+            current = record(data.current),
+            forecast = record(data.forecast);
+          if (
+            !Array.isArray(forecast.forecastday) ||
+            !forecast.forecastday.length
+          )
+            throw Error();
+          return {
+            location: text(location.name),
+            country: text(location.country),
+            localTime: text(location.localtime),
+            temperature: number(current.temp_c),
+            humidity: number(current.humidity),
+            condition: text(record(current.condition).text),
+            forecast: forecast.forecastday.slice(0, days).map(
               ({
                 date,
                 day,
@@ -123,14 +87,9 @@ export function weatherApi(options: {
                 condition: text(day.condition.text),
               }),
             ),
-        };
-      } catch {
-        signal.throwIfAborted();
-        throw new ToolError({
-          code: "WEATHER_RESPONSE",
-          message: "Invalid WeatherAPI response",
-        });
-      }
+          };
+        },
+      );
     },
   };
 }
@@ -138,7 +97,9 @@ export function weather(service: WeatherProvider) {
   return defineTool<WeatherInput, WeatherResult>({
     name: "get_weather",
     description:
-      "Get current weather and forecasts in Celsius with daily rain probability (%).",
+      service.probabilityKind === "daily-max-precipitation"
+        ? "Get weather in Celsius. chanceOfRain is the daily maximum precipitation probability (%) including snow. Show the attribution with the forecast."
+        : "Get current weather and forecasts in Celsius with daily rain probability (%).",
     parameters: {
       type: "object",
       properties: {
