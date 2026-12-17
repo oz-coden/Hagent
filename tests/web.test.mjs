@@ -1116,3 +1116,37 @@ test("idle pause protects temporary work and only its holder can resume writes",
   resumeAgain();
   assert.equal((await request("/tasks", { prompt: "next" })).status, 202);
 });
+
+test("first answer may name a chat once, preserving manual edits and stored history", async t => {
+  const store = new Map(), gate = Promise.withResolvers(), started = Promise.withResolvers();
+  let calls = 0;
+  const options = {
+    store,
+    agent: () => ({ model: "local", provider: { capabilities, generate: async () => ({ text: "response" }) } }),
+    async autoTitle({ prompt, answer }) {
+      calls++;
+      assert.equal(answer, "response");
+      if (prompt === "race") { started.resolve(); await gate.promise; }
+      return "A short title";
+    },
+  };
+  const host = await serveWeb(options);
+  t.after(() => { gate.resolve(); return host.close(); });
+  const { request, submit, waitFor } = client(host);
+  const { conversationId } = await submit("first");
+  await waitFor(chats => chats.get(conversationId)?.title === "A short title");
+  await submit("second", conversationId);
+  await waitFor(chats => chats.get(conversationId)?.tasks[1]?.status === "completed");
+  assert.equal(calls, 1);
+  const race = await submit("race");
+  await started.promise;
+  const rename = title => request("/command", { action: "rename", conversationId: race.conversationId, title });
+  assert.equal((await rename("  ")).ok, false);
+  assert.equal((await rename("手動")).ok, true);
+  gate.resolve();
+  await submit("next", race.conversationId);
+  await waitFor(chats => chats.get(race.conversationId)?.tasks[1]?.status === "completed");
+  assert.equal(store.get(race.conversationId).title, "手動");
+  assert.equal(store.get(race.conversationId).history[0].text, "race");
+  assert.equal(calls, 2);
+});

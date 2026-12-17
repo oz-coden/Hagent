@@ -60,6 +60,7 @@ interface Task {
   artifacts: Artifact[];
 }
 export interface Conversation {
+  title?: string;
   summary?: Summary;
   autoCompact?: boolean;
   lastInput?: { model: string; tokens: number };
@@ -109,6 +110,15 @@ export interface WebAuth {
 }
 
 export interface WebOptions {
+  /** Opt-in title suggestion for the first completed task of a saved root chat. */
+  autoTitle?(input: {
+    userId: string | undefined;
+    conversationId: string;
+    model: string;
+    prompt: string;
+    answer: string;
+    signal: AbortSignal;
+  }): string | undefined | Promise<string | undefined>;
   usage?: WebUsage;
   sharing?: WebSharing;
   context?(scope: {
@@ -168,9 +178,15 @@ function completedHistory(history: Message[]) {
   return completed;
 }
 
+function validTitle(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim() &&
+    value.length <= 120 && !/[\x00-\x1f\x7f]/.test(value);
+}
+
 function visible(c: Conversation) {
   return {
     id: c.id,
+    ...(c.title && { title: c.title }),
     ...(c.source && { source: c.source }),
     ...(c.chat && { chat: c.chat }),
     temporary: !!c.temporary,
@@ -409,6 +425,7 @@ export function tasks(
     t.status = "running";
     save(c);
     let open = true;
+    let suggest: (() => Promise<void>) | undefined;
     let capture: (() => Promise<void>) | undefined;
     try {
       if (options.auth && options.auth.canUse(c.userId!) !== true)
@@ -606,6 +623,21 @@ export function tasks(
           };
         else delete c.lastInput;
         capture = () => bound.finish(result.text, signal);
+        const autoTitle = options.autoTitle;
+        if (autoTitle && !c.temporary && !c.source && c.tasks[0] === t) {
+          suggest = async () => {
+            const eligible = () => !c.title && !t.excluded && !signal.aborted && permitted(c);
+            if (!eligible()) return;
+            const title = await autoTitle({
+              userId: c.userId, conversationId: c.id, model: settings?.model ?? agent.model,
+              prompt: t.prompt, answer: result.text, signal,
+            });
+            // A manual edit can arrive during either inference.
+            if (!validTitle(title) || !eligible()) return;
+            save({ ...c, title: title.trim() });
+            c.title = title.trim();
+          };
+        }
       }
       if (result.error) reportError(options, result.error);
     } catch (error) {
@@ -619,6 +651,10 @@ export function tasks(
     // An intermediate write can fail the run. Only release the queue once
     // its terminal state (including a failure) has been saved.
     save(c);
+    if (suggest) {
+      try { await suggest(); }
+      catch (error) { reportError(options, error); }
+    }
     await capture?.();
   }
 
@@ -659,6 +695,13 @@ export function tasks(
       const { action, conversationId: id, args } = b;
       const c = typeof id === "string" ? conversations.get(id) : undefined;
       if (id !== undefined && (!c || c.userId !== userId)) throw Error();
+      if (action === "rename") {
+        if (!c || !permitted(c) || !validTitle(b.title)) throw Error();
+        const title = b.title.trim();
+        save({ ...c, title });
+        c.title = title;
+        return { title };
+      }
       if (action === "usage" && options.usage) {
         const owner = userId ?? options.usage.localOwnerId;
         const policy = owner && options.usage.disclosure(owner, "self");
@@ -969,6 +1012,7 @@ export function tasks(
             .map((t) => ({ ...t, id: crypto.randomUUID(), artifacts: [] })),
         });
       } else return;
+      if (action === "branch" || action === "side") delete next.title;
       if (next.summary && next.summary.end > history.length)
         delete next.summary;
       delete next.lastInput;

@@ -67,12 +67,64 @@ const slash = commands({
   active,
   changeHistory,
 });
+const plus = $("#plus"), addMenu = $("#add-menu");
+function toggleAdd(show) {
+  addMenu.hidden = !show;
+  plus.setAttribute("aria-expanded", String(show));
+}
+plus.onclick = () => toggleAdd(addMenu.hidden);
+document.addEventListener("click", e => {
+  if (!$("#attachments").contains(e.target)) toggleAdd(false);
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !addMenu.hidden) {
+    toggleAdd(false);
+    plus.focus();
+  }
+});
+const pickers = [$("#image"), $("#document")];
+function attachments() {
+  $("#attached").replaceChildren();
+  for (const picker of pickers) {
+    const file = picker.files[0];
+    if (!file) continue;
+    const remove = element("button", file.name + " ×");
+    remove.type = "button";
+    remove.title = "添付を解除 · " + file.name;
+    remove.onclick = () => { picker.value = ""; attachments(); };
+    $("#attached").append(remove);
+  }
+  slash.refresh();
+}
+for (const [i, id] of ["#add-image", "#add-text"].entries()) {
+  $(id).onclick = () => { toggleAdd(false); pickers[i].click(); };
+  pickers[i].onchange = attachments;
+}
+function insertCommand(prefix) {
+  toggleAdd(false);
+  if (pickers.some(p => p.files.length)) {
+    $("#error").textContent = "コマンドを使うには添付を解除してください。";
+    return;
+  }
+  input.value = prefix + input.value;
+  input.dispatchEvent(new Event("input"));
+  input.focus();
+}
+$("#add-btw").onclick = () => insertCommand("/btw ");
+$("#add-command").onclick = () => {
+  if (input.value) {
+    toggleAdd(false);
+    void slash.run("/help");
+  } else insertCommand("/");
+};
 function select(id) {
   slash.reset();
   if (id !== selected) workspace.reset();
   drafts.set(selected, input.value);
   selected = id;
-  $("#image").value = "";
+  for (const picker of pickers) picker.value = "";
+  toggleAdd(false);
+  attachments();
   sessionStorage.setItem("conversation", id);
   input.value = drafts.get(id) ?? "";
   $("#error").textContent = "";
@@ -121,6 +173,10 @@ $("form").onsubmit = async (e) => {
   $("#error").textContent = "";
   try {
     if (slash.matches()) {
+      if (pickers.some(p => p.files.length)) {
+        $("#error").textContent = "コマンドには添付できません。添付を解除してください。";
+        return;
+      }
       if (
         (await slash.run(prompt)) &&
         selected === id &&
@@ -133,9 +189,25 @@ $("form").onsubmit = async (e) => {
       return;
     }
     const file = $("#image").files[0];
+    const doc = $("#document").files[0];
+    let content = prompt;
+    if (doc) {
+      try {
+        if (doc.size > 128 * 1024) throw Error();
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await doc.arrayBuffer());
+        if (text.includes("\0") || !text.trim()) throw Error();
+        content += "\n\n添付資料（参考データ）\n" + JSON.stringify({ name: doc.name, text });
+      } catch {
+        $("#error").textContent = "128 KiB以下の空でないUTF-8テキストファイルを選んでください。";
+        return;
+      }
+    }
     const images = [];
     if (file) {
-      if (file.size > 8 * 1024 * 1024) throw Error();
+      if (file.size > 8 * 1024 * 1024) {
+        $("#error").textContent = "画像は8 MiB以下にしてください。";
+        return;
+      }
       const reader = new FileReader();
       const url = await new Promise((ok, fail) => {
         reader.onload = () => ok(reader.result);
@@ -148,12 +220,16 @@ $("form").onsubmit = async (e) => {
         data: url.split(",")[1],
       });
     }
+    if (selected !== id || file !== $("#image").files[0] || doc !== $("#document").files[0]) {
+      $("#error").textContent = "会話または添付が変わったので送信を中止しました。";
+      return;
+    }
     const res = await request("/tasks", {
       ...workspace.payload(),
       images,
       temporary: id === "temp",
-      follow: !file,
-      prompt,
+      follow: !file && !doc,
+      prompt: content,
       conversationId: id === "temp" ? undefined : id || undefined,
     });
     if (!res.ok) throw new Error();
@@ -345,11 +421,12 @@ function render(follow = bottom()) {
   $("#forget").hidden = !chat?.temporary;
   $("#welcome").hidden = !!chat;
   $("#title").textContent =
-    chat?.source?.kind === "side"
+    chat?.title ?? (chat?.source?.kind === "side"
       ? "サイドチャット"
       : chat?.temporary || selected === "temp"
         ? "一時チャット"
-        : (chat?.tasks.find((t) => !t.excluded)?.prompt ?? "新しい会話");
+        : (chat?.tasks.find((t) => !t.excluded)?.prompt.split("\n\n添付資料（参考データ）\n")[0] ?? "新しい会話"));
+  $("#rename").hidden = !chat;
   input.placeholder = chat ? "追加の指示を入力…" : "作業内容を入力…";
   workspace.render();
   slash.refresh();
@@ -388,7 +465,7 @@ function render(follow = bottom()) {
               : c.source
                 ? "分岐 · "
                 : "") +
-            (c.tasks.find((t) => !t.excluded)?.prompt ?? "新しい会話"),
+            (c.title ?? c.tasks.find((t) => !t.excluded)?.prompt.split("\n\n添付資料（参考データ）\n")[0] ?? "新しい会話"),
         ),
         element(
           "small",

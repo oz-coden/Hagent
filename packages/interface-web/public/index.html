@@ -34,6 +34,9 @@
           ☰
         </button>
         <strong id="title">新しい会話</strong>
+        <button type="button" id="rename" title="タイトルを変更" aria-label="タイトルを変更" hidden>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>
+        </button>
         <button id="forget" hidden>一時チャットを終了</button
         ><span id="connection" role="status">接続中</span>
       </header>
@@ -61,13 +64,18 @@
             required
           ></textarea>
           <div class="controls">
-            <label
-              >画像
-              <input
-                id="image"
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-            /></label>
+            <div id="attachments">
+              <button type="button" id="plus" aria-label="添付とコマンド" aria-expanded="false" aria-controls="add-menu">＋</button>
+              <div id="add-menu" hidden>
+                <button type="button" id="add-image">画像を追加</button>
+                <button type="button" id="add-text">ファイルを追加 <small>テキスト・コード</small></button>
+                <button type="button" id="add-btw">/btw <small>サイドで質問</small></button>
+                <button type="button" id="add-command">/ <small>コマンド一覧</small></button>
+              </div>
+              <input hidden id="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+              <input hidden id="document" type="file" accept="text/*,.md,.csv,.json,.js,.ts,.py,.java,.c,.cpp,.rs,.go,.yml,.yaml,.log,.xml,.toml,.sh,.sql" />
+              <div id="attached" aria-live="polite"></div>
+            </div>
             <button id="send" disabled>
               送信 <span aria-hidden="true">↑</span>
             </button>
