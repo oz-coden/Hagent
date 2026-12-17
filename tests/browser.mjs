@@ -855,7 +855,7 @@ test("Mobile context, compaction and confirmed schedules", async (t) => {
   const original = "long ".repeat(30) + "original";
   await send(original);
   await page.getByText("completed answer").waitFor();
-  await page.locator("#context-window[data-compact=yes]").waitFor();
+  await page.locator("#context-window").evaluate(node => delete node.dataset.compact);
   await send("/compact");
   const panel = page.locator("#command-panel");
   await panel.locator("select").selectOption("true");

@@ -430,12 +430,16 @@ export function commands({
       }
     }, 180);
   }
-  async function context() {
+  async function context(requireCompact = false) {
     const scope = base(),
       id = scope.conversationId,
       lastTaskId = chats.get(id)?.tasks.at(-1)?.id;
     const s = await estimate(scope);
     if (scope.conversationId !== base().conversationId) return;
+    if (requireCompact && !s.label) {
+      open("この会話では圧縮を利用できません");
+      return;
+    }
     const fmt = (n) => n < 1000 ? String(n) :
       (n / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "K";
     const lines = [
@@ -581,6 +585,11 @@ export function commands({
     const [name] = text.slice(1).split(/\s/),
       args = text.slice(name.length + 1).trim();
     const chat = chats.get(current());
+    // The usage ring is debounced. Direct commands use the live policy.
+    if (options.context && (name === "context" || (name === "compact" && chat))) {
+      await context(name === "compact");
+      return true;
+    }
     if (!catalog().some(([n]) => n === name)) {
       open(
         "未登録または利用できないコマンド",
@@ -600,7 +609,6 @@ export function commands({
     else if (name === "usage") await usage();
     else if (name === "sharing") await sharing();
     else if (name === "find") await findAll(args);
-    else if (name === "context" || name === "compact") await context();
     else if (name === "help")
       open(
         "コマンド",
