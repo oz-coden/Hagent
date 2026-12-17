@@ -543,3 +543,32 @@ test("a zero additional history budget hides the tool", async () => {
     assert.deepEqual(received, []);
   }
 });
+
+test("host-managed Discord intake authorizes once, isolates handlers and detaches", async () => {
+  const { createDiscordRouter, discordAddress } = await import("@hagent/interface-discord");
+  const c = client(), seen = [];
+  const router = createDiscordRouter({
+    client: c,
+    allow: s => s.channelId === "a",
+    command: s => seen.push(s.commandName),
+    autocomplete: () => seen.push("complete"),
+    message: async s => seen.push((await discordAddress(s, "42", { raw: true })).via),
+    onError: () => seen.push("error"),
+  });
+  const message = { channelId: "a", author: {}, content: "<@!42>", mentions: { users: new Map() } };
+  for (const m of [message, { ...message, author: {bot:true} }, { ...message, channelId: "b" }])
+    c.emit("messageCreate", m);
+  for (const name of ["ask","cancel","other"])
+    c.emit("interactionCreate", { ...ask("q"), commandName: name, isChatInputCommand: () => true });
+  c.emit("interactionCreate", { ...ask("q"), isChatInputCommand: () => false, isAutocomplete: () => true });
+  await new Promise(r=>setImmediate(r));
+  assert.deepEqual(seen, ["ask", "cancel", "other", "complete", "raw_mention"]);
+  router.close();
+  assert.equal(c.listenerCount("messageCreate")+c.listenerCount("interactionCreate"),0);
+  const reply = { ...message, content: "", reference: {messageId:"1",channelId:"b"}, fetchReference: async()=>({author:{id:"42"}}) };
+  assert.equal((await discordAddress(reply,"42")).via, undefined);
+  reply.reference.channelId="a";
+  assert.equal((await discordAddress(reply,"42")).via, "reply");
+  reply.fetchReference=async()=>{throw Error("gone");};
+  assert.equal((await discordAddress(reply,"42")).replyLookupFailed,true);
+});
