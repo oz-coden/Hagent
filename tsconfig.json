@@ -78,6 +78,9 @@
     },
     {
       "path": "packages/tool-control"
+    },
+    {
+      "path": "packages/limits"
     }
   ]
 }
