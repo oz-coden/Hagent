@@ -3,6 +3,12 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hagent/" + name);
 switch (name) {
+  case "limits": {
+    const limiter = api.limits({ rules: { task: { concurrent: 1 } } });
+    assert.equal(await limiter.run({ keys: ["task"] }, () => 1), 1);
+    assert.equal((await limiter.inspect()).running.length, 0);
+    break;
+  }
   case "tool-control": {
     const { invokeTool } = await import("@hagent/core");
     const options = api.toolControl({
