@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 const name = process.argv[2];
 const api = await import("@hagent/" + name);
 switch (name) {
+  case "create": {
+    const app = api.starter({ interface: "web", provider: "openai" });
+    assert.match(app.app, /serveWeb/);
+    assert.ok(app.dependencies["@hagent/provider-openai"]);
+    assert.ok(!app.dependencies["@hagent/tool-shell"]);
+    break;
+  }
   case "delivery": {
     const q = api.delivery({
       authorize: () => true,

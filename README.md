@@ -4,6 +4,20 @@ TypeScript でエージェントを組み立てるためのライブラリ群で
 
 [パッケージ互換性](https://oz-coden.github.io/Hagent/) · [設計と機能の範囲](docs/design.md) · [Core の契約](packages/core/src/index.ts) · [CLI ホストの実装](examples/develop.mjs) · [MIT](LICENSE)
 
+## 最初のアプリを作る
+
+Node.js 24.24 以降の 24 系または 26.15 以降の 26 系と npm を用意し、リポジトリのルートで実行します。
+
+```sh
+npm run setup -- ../my-agent
+cd ../my-agent
+npm start -- "Hello"
+```
+
+`Demo: Hello` と返れば成功です。初期設定は API キー不要のローカルデモで、Shell は有効になりません。ブラウザで試す場合は `npm run setup -- ../my-web --interface web` で生成し、生成先で `npm start` を実行します。
+
+**[目的別の組み合わせと導入手順](docs/getting-started.md)** · [セットアップのオプション](packages/create/README.md)
+
 ## はじめに
 
 ホストは Hagent を呼び出すアプリケーションです。モデルとの通信を担当する Provider と、モデルから呼べる関数（Tool）をホストが選び、Core の `run` に渡します。Web や Discord などの画面・接続先は必要な場合だけ追加します。
@@ -162,6 +176,7 @@ else console.error(result.status, result.error?.message);
 
 | パッケージ | 公開機能 |
 | --- | --- |
+| [`@hagent/create`](packages/create/README.md) | 入口と Provider を選んで編集可能なアプリを生成。 |
 | [`@hagent/core`](packages/core/README.md) | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
 | [`@hagent/provider-openai`](packages/provider-openai/README.md)、[`@hagent/provider-openrouter`](packages/provider-openrouter/README.md)、[`@hagent/provider-gemini`](packages/provider-gemini/README.md) | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 [`@hagent/provider-http`](packages/provider-http/README.md) は依存として導入されます。 |
 | [`@hagent/interface-cli`](packages/interface-cli/README.md) | `cli(prompt, options, terminal?)` と継続会話用の `session`。任意の Provider を使い、出力先を差し替えられます。 |

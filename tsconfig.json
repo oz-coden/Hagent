@@ -90,6 +90,9 @@
     },
     {
       "path": "packages/sandbox-manager"
+    },
+    {
+      "path": "packages/create"
     }
   ]
 }

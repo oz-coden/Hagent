@@ -24,7 +24,8 @@
     "version:major": "node scripts/version.mjs major",
     "compatibility": "node scripts/compatibility.mjs",
     "sandbox:setup": "node scripts/sandbox-setup.mjs",
-    "sandbox:verify": "node packages/sandbox-manager/dist/cli.js verify"
+    "sandbox:verify": "node packages/sandbox-manager/dist/cli.js verify",
+    "setup": "node scripts/setup.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
