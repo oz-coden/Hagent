@@ -1150,3 +1150,41 @@ test("first answer may name a chat once, preserving manual edits and stored hist
   assert.equal(store.get(race.conversationId).history[0].text, "race");
   assert.equal(calls, 2);
 });
+
+test("Web schedule results persist, respect permissions and hold the idle gate", async t => {
+  const db = sqlite(":memory:");
+  t.after(() => db.close());
+  const store = db.table("reservations"), started = Promise.withResolvers(), gate = Promise.withResolvers();
+  let allowed = true;
+  const options = {
+    schedules: {
+      store, resultLimit: 3,
+      allowed: () => allowed ? {agent:"AI",notify:"local"} : {notify:"local"},
+      async execute(){ started.resolve(); await gate.promise; return "saved result"; },
+    },
+    agent(){ throw Error(); },
+  };
+  let host = await serveWeb(options);
+  t.after(() => { gate.resolve(); return host.close(); });
+  const command = (op, data = {}) => client(host).request("/command",{ action:"schedule", op, ...data });
+  assert.equal((await command("save",{kind:"agent",key:"test",at:Date.now()+350,text:"question"})).status,200);
+  const [{id}] = store.values();
+  const resume = host.pauseIfIdle();
+  assert.ok(resume);
+  await new Promise(resolve => setTimeout(resolve, 450));
+  assert.equal(store.get(id).history.length, 0);
+  assert.equal(store.get(id).running.length, 0);
+  resume();
+  resume();
+  await started.promise;
+  assert.equal(host.pauseIfIdle(),undefined);
+  gate.resolve();
+  await host.close();
+  host = await serveWeb(options);
+  const results = await (await command("results",{id})).json();
+  assert.equal(results.results[0].text,"saved result");
+  assert.equal((await command("results",{id:"other"})).status,409);
+  allowed = false;
+  assert.equal((await command("results",{id})).status,409);
+  assert.equal((await command("save",{id,kind:"notify",key:"edit",at:Date.now()+10000,text:"test"})).status,409);
+});

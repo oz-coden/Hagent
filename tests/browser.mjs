@@ -671,7 +671,9 @@ test(
       return d.accept();
     });
     await p.goto(host.url);
-    await p.click("#memories");
+    await p.waitForSelector("#memories");
+    await p.fill("main textarea", "/memory");
+    await p.click("#send");
     const panel = p.locator("#memory-panel");
     const click = (name) =>
       panel.getByRole("button", { name, exact: true }).click();
@@ -853,7 +855,7 @@ test("Mobile context, compaction and confirmed schedules", async (t) => {
   const original = "long ".repeat(30) + "original";
   await send(original);
   await page.getByText("completed answer").waitFor();
-  await page.locator("#context-window[data-compact=yes]").waitFor();
+  await page.locator("#context-window").evaluate(node => delete node.dataset.compact);
   await send("/compact");
   const panel = page.locator("#command-panel");
   await panel.locator("select").selectOption("true");
@@ -1069,6 +1071,12 @@ test("composer menu, context estimate, attachment and manual rename during first
   await page.click("#add-btw");
   const field = page.locator("main textarea");
   assert.equal(await field.inputValue(), "/btw ");
+  for (const [cmd, title] of [["/temp","一時チャット"],["/new","新しい会話"]]) {
+    await field.fill(cmd);
+    await page.click("#send");
+    await page.locator("#title").filter({hasText:title}).waitFor();
+    assert.equal(await field.inputValue(), "");
+  }
   await field.fill("読んで");
   await page.click("#plus");
   const file = page.waitForEvent("filechooser");

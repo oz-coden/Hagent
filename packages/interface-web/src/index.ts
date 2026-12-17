@@ -432,11 +432,14 @@ export async function serveWeb(options: WebOptions): Promise<ManagedWebHost> {
     url: accounts ? origin + "/" : origin + "/#" + token,
     pauseIfIdle() {
       if (paused || writes || !host.idle()) return;
+      const resume = host.suspendSchedules();
       paused = true;
       let released = false;
       return () => {
-        if (!released) paused = false;
+        if (released) return;
         released = true;
+        paused = false;
+        resume();
       };
     },
     async close() {
