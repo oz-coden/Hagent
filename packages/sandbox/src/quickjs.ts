@@ -85,8 +85,12 @@ async function exchange(
         send(socket, { id: frame.id, ok: true, value }, max);
         continue;
       }
-      if (frame.ok === false)
+      if (frame.ok === false) {
+        if (!program && typeof frame.code === "string" &&
+            ["TIMEOUT", "OUTPUT_LIMIT", "SERIALIZATION_ERROR", "SYNTAX_ERROR", "RUNTIME_ERROR"].includes(frame.code))
+          reject(frame.code, "QuickJS execution failed (" + frame.code + ")");
         reject("EXECUTION_FAILED", "Sandbox execution failed");
+      }
       if (
         frame.ok !== true ||
         (program ? frame.type !== "result" : frame.type !== undefined)

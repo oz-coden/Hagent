@@ -135,6 +135,14 @@ export function manager(options: ManagerOptions = {}) {
                 child.input.write(encode(reply, config.frameBytes));
                 continue;
               }
+              if (!request.program && f.ok === false && typeof f.code === "string" &&
+                  ["TIMEOUT", "OUTPUT_LIMIT", "SERIALIZATION_ERROR", "SYNTAX_ERROR", "RUNTIME_ERROR"].includes(f.code)) {
+                child.input.end();
+                if (!(await output.next()).done || !(await child.closed))
+                  throw Error("Worker did not exit cleanly");
+                success = true;
+                return { ok: false, code: f.code };
+              }
               if (
                 f.ok !== true ||
                 (request.program ? f.type !== "result" : f.type !== undefined)
