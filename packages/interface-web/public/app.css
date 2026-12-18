@@ -605,3 +605,62 @@ aside{overflow-y:auto}
 .context-detail div:nth-of-type(2)::before {background:var(--deep)}
 .context-detail div:nth-of-type(3)::before {background:#d8e5df}
 .context-detail b {margin-left:auto}
+
+/* Formatted answers share the chat palette. Wide content scrolls locally. */
+.md {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md:not(:has(> *)) { white-space: pre-wrap; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md :is(h2,h3,h4,h5,h6) {
+  line-height: 1.4;
+  font-size: 1.04em;
+  margin: 1.2em 0 .45em;
+}
+.md h2 { font-size: 1.32em; }
+.md h3 { font-size: 1.16em; }
+.md p { margin: .65em 0; }
+.md :is(ol,ul) { margin: .45em 0; padding-inline-start: 1.6em; }
+.md li + li { margin-top: .2em; }
+.md a {
+  padding: 0;
+  color: var(--deep);
+  text-decoration: underline;
+  text-underline-offset: .16em;
+  font: inherit;
+}
+.md blockquote {
+  margin: .85em 0;
+  padding: .15em 1em;
+  border-inline-start: 3px solid var(--deep);
+  background: var(--side);
+}
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
+.md :not(pre) > code {
+  padding: .12em .35em;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: .9em ui-monospace, monospace;
+}
+.md pre { white-space: pre; overflow-wrap: normal; max-width: 100%; }
+.md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: .9em 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.md table { width: 100%; border-collapse: collapse; font-size: .95em; line-height: 1.65; }
+.md :is(th,td) { text-align: start; vertical-align: top; padding: .65em .9em; }
+.md th { background: var(--side); color: var(--deep); }
+.md td { border-top: 1px solid var(--line); }
+.md :is(th,td) + :is(th,td) { border-inline-start: 1px solid var(--line); }
+.md .align-center { text-align: center; }
+.md .align-right { text-align: right; }
+.md :is(th,td):first-child:not(:last-child) { min-width: 9em; }
+.md td:not(:first-child) { min-width: 10em; }

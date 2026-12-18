@@ -476,6 +476,7 @@ test(
                   type: "select",
                   choices: ["low", "high"],
                   default: "high",
+                  defaultLabel: "ON",
                 },
               },
             },
@@ -521,7 +522,7 @@ test(
     await click("モデル・実行設定");
     await p.getByLabel("モデル").selectOption("chat");
     const hint = label => p.getByLabel(label).locator("option").first().textContent();
-    assert.equal(await hint("推論強度"), "継承 (high)");
+    assert.equal(await hint("推論強度"), "継承 (ON)");
     assert.equal(await hint("記憶の自動抽出"), "継承 (fast)");
     await p.getByLabel("記憶を利用").selectOption("false");
     assert.equal(await hint("記憶の自動抽出"), "継承 (無効)");
@@ -1109,4 +1110,43 @@ test("composer menu, context estimate, attachment and manual rename during first
   assert.match(prompt, /添付内容/);
   assert.equal(calls, 0);
   assert.equal(await page.locator("#title").textContent(), "手動タイトル");
+});
+
+test("assistant Markdown stays local and readable during streaming and replay", async t => {
+  const gate = Promise.withResolvers();
+  const prefix = "| Tool | Purpose |\n| :--- | ---: |\n| **Find** | `lookup` |\n";
+  const suffix = "\n[unsafe](javascript:alert(1)) ![alt](https://example.invalid/pixel)\n\n" +
+    "<img src=x onerror=alert(1)>\n\n```js\nconst a = 1 < 2;\n```";
+  const host = await serveWeb({
+    agent: () => ({
+      model: "offline",
+      provider: {
+        capabilities: { streaming: true, tools: false },
+        async generate({ onText }) {
+          onText(prefix);
+          await gate.promise;
+          onText(suffix);
+          return { text: prefix + suffix };
+        },
+      },
+    }),
+  });
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? {executablePath: process.env.CHROME_PATH} : {channel: "chrome"});
+  t.after(async () => { gate.resolve(); await browser.close(); await host.close(); });
+  const page = await browser.newPage({ viewport: { width: 375, height: 750 } });
+  page.setDefaultTimeout(6500);
+  await page.goto(host.url);
+  await page.getByText("接続済み").waitFor();
+  await page.locator("footer textarea").fill("**plain**");
+  await page.click("#send");
+  await page.locator(".text td strong").waitFor();
+  assert.equal(await page.locator(".text td code").innerText(), "lookup");
+  gate.resolve();
+  await page.locator(".text pre code").waitFor();
+  await page.reload();
+  await page.locator(".text pre code").waitFor();
+  assert.equal(await page.locator(".text img, .text a, .prompt strong").count(), 0);
+  assert.equal(await page.locator(".text table").count(), 1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
