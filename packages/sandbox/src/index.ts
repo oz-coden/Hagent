@@ -7,5 +7,6 @@ export {
   type Request,
   type Limits,
 } from "./runtime.js";
-export { quickJS, type WireLimits } from "./quickjs.js";
+export { quickJS, sandboxClient, type WireLimits } from "./client.js";
+export * from "./protocol.js";
 export * from "./program.js";

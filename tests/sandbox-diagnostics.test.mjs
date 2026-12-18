@@ -18,6 +18,11 @@ test("QuickJS returns bounded diagnostics without guest messages", () => {
     ["'x'.repeat(5000)", "OUTPUT_LIMIT"],
     ["console.log('abcdef')", "OUTPUT_LIMIT", {logBytes:5}],
     ["123n", "SERIALIZATION_ERROR"],
-  ]) assert.deepEqual(run(source, limits), {ok:false, code});
+  ]) {
+    const result=run(source,limits);
+    assert.equal(result.ok,false);
+    assert.equal(result.code,code);
+    assert.doesNotMatch(JSON.stringify(result),/private|Host:|file:/);
+  }
   assert.equal(run("String(123n)").result, "123");
 });

@@ -1,6 +1,6 @@
 {
   "name": "@hagent/sandbox-quickjs",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Isolated worker entry point for Hagent QuickJS execution",
   "publishConfig": {
     "access": "public",
@@ -29,6 +29,7 @@
   "dependencies": {
     "quickjs-emscripten-core": "0.32.0",
     "@jitl/quickjs-ffi-types": "0.32.0",
-    "@jitl/quickjs-wasmfile-release-sync": "0.32.0"
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "@hagent/sandbox": "^0.2.2"
   }
 }

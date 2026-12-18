@@ -5,13 +5,14 @@ import type { Writable, Readable } from "node:stream";
 import { once } from "node:events";
 import { limits as admission, type Request as Admission } from "@hagent/limits";
 import {
+  diagnostic, languageOf, type Language,
   workerLimits,
   encode,
   frames,
   validateRequest,
   type WorkerLimits,
   type Frame,
-} from "@hagent/sandbox-quickjs";
+} from "@hagent/sandbox";
 import { linuxLauncher, type LinuxOptions } from "./linux.js";
 export { linuxLauncher, linuxCommand, type LinuxOptions } from "./linux.js";
 export interface Worker {
@@ -25,9 +26,11 @@ export type Launcher = (options: {
   limits: WorkerLimits;
   timeoutMs: number;
   program: boolean;
+  language?: Language;
 }) => Worker;
 export interface ManagerOptions {
   launch?: Launcher;
+  extraLanguages?: readonly ("typescript"|"lua")[];
   linux?: LinuxOptions;
   limits?: Partial<WorkerLimits>;
   timeoutMs?: number;
@@ -81,6 +84,11 @@ export function manager(options: ManagerOptions = {}) {
       const first = await next(reader);
       clearTimeout(timeout);
       const request = validateRequest(first, config);
+      const language = languageOf(first);
+      if (language !== "javascript" && !options.extraLanguages?.includes(language)) {
+        socket.end(encode({ok:false,code:"LANGUAGE_DISABLED"},config.frameBytes),()=>socket.destroy());
+        return;
+      }
       const timeoutMs = request.program ? program : regular;
       const policy = options.request?.(request.program) ?? {
         keys: ["sandbox"],
@@ -93,7 +101,7 @@ export function manager(options: ManagerOptions = {}) {
           const child = launch({
             limits: { ...config },
             timeoutMs,
-            program: request.program,
+            program: request.program,language,
           });
           const output = frames(child.output, config.frameBytes);
           let stopping: Promise<void> | undefined;
@@ -135,13 +143,13 @@ export function manager(options: ManagerOptions = {}) {
                 child.input.write(encode(reply, config.frameBytes));
                 continue;
               }
-              if (!request.program && f.ok === false && typeof f.code === "string" &&
-                  ["TIMEOUT", "OUTPUT_LIMIT", "SERIALIZATION_ERROR", "SYNTAX_ERROR", "RUNTIME_ERROR"].includes(f.code)) {
+              const failure = !request.program && diagnostic(f);
+              if (failure) {
                 child.input.end();
                 if (!(await output.next()).done || !(await child.closed))
                   throw Error("Worker did not exit cleanly");
                 success = true;
-                return { ok: false, code: f.code };
+                return failure;
               }
               if (
                 f.ok !== true ||
