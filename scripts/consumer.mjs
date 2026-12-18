@@ -171,6 +171,7 @@ try {
               "public/app.js",
               "public/workspace.js",
               "public/commands.js",
+              "public/markdown.js",
               "public/memories.js",
               "public/reports.js",
               "public/index.html",
