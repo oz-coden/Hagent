@@ -1,11 +1,8 @@
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { dirname } from "node:path";
-import {
-  workerPath,
-  workerModules,
-  type WorkerLimits,
-} from "@hagent/sandbox-quickjs";
+import type { Language, WorkerLimits } from "@hagent/sandbox/protocol";
+import {runtimeFiles} from "./runtimes.js";
 import type { Launcher } from "./index.js";
 
 export interface LinuxOptions {
@@ -40,6 +37,7 @@ export function linuxCommand(
   limits: WorkerLimits,
   timeoutMs: number,
   options: LinuxOptions = {},
+  language:Language="javascript",
 ) {
   if (!/^hagent-worker-[a-f0-9-]+\.service$/.test(unit))
     throw Error("Invalid unit");
@@ -50,7 +48,7 @@ export function linuxCommand(
   if (bytes % 4096) throw Error("Expected page-aligned memory limit");
   const tasks = checked(options.tasks ?? 32),
     cpu = checked(options.cpuPercent ?? 100);
-  const worker = workerPath();
+  const {worker,modules,index}=runtimeFiles(language);
   return [
     "--user",
     "--quiet",
@@ -112,13 +110,11 @@ export function linuxCommand(
     "--ro-bind",
     worker,
     "/app/worker.mjs",
-    "--ro-bind",
-    dirname(worker) + "/index.js",
-    "/app/index.js",
+    ...(index ? ["--ro-bind",dirname(worker)+"/index.js","/app/index.js"] : []),
     "--ro-bind",
     dirname(worker) + "/../package.json",
     "/app/package.json",
-    ...workerModules().flatMap((m) => [
+    ...modules.flatMap((m) => [
       "--ro-bind",
       m.root,
       "/app/node_modules/" + m.name,
@@ -142,7 +138,7 @@ export function linuxCommand(
   ];
 }
 export function linuxLauncher(options: LinuxOptions = {}): Launcher {
-  return ({ limits, timeoutMs }) => {
+  return ({ limits, timeoutMs, language }) => {
     if (process.platform !== "linux" || process.getuid?.() === 0)
       throw Error("Expected unprivileged Linux user");
     const unit = "hagent-worker-" + crypto.randomUUID() + ".service";
@@ -153,7 +149,7 @@ export function linuxLauncher(options: LinuxOptions = {}): Launcher {
     };
     const child = spawn(
       "/usr/bin/systemd-run",
-      linuxCommand(unit, limits, timeoutMs, options),
+      linuxCommand(unit, limits, timeoutMs, options,language),
       { env, stdio: ["pipe", "pipe", "ignore"] },
     );
     const closed = new Promise<boolean>((resolve) => {

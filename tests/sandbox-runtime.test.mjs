@@ -8,7 +8,8 @@ import { mkdtempSync, rmSync, cpSync, copyFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { quickJS, execute, programs, programDelivery } from "@hagent/sandbox";
+import {runtimeFiles} from "../packages/sandbox-manager/dist/runtimes.js";
+import { sandboxClient, quickJS, execute, programs, programDelivery } from "@hagent/sandbox";
 import { delivery } from "@hagent/delivery";
 import { limits } from "@hagent/limits";
 import { manager, linuxCommand, serveSandbox } from "@hagent/sandbox-manager";
@@ -31,22 +32,21 @@ function temp(t) {
 // Only synthetic inputs in this test fixture. The production launcher always requires Linux isolation.
 function fixture(t) {
   const root = temp(t);
-  for (const m of workerModules())
-    cpSync(m.root, join(root, "node_modules", m.name), { recursive: true });
-  for (const file of ["worker.js", "index.js"])
-    copyFileSync(join(dirname(workerPath()), file), join(root, file));
-  copyFileSync(
-    join(dirname(workerPath()), "../package.json"),
-    join(root, "package.json"),
-  );
+  for (const language of ["javascript","lua"]) {
+    const {worker,modules,index}=runtimeFiles(language);
+    for(const m of modules) cpSync(m.root,join(root,"node_modules",m.name),{recursive:true});
+    copyFileSync(worker,join(root,language+".mjs"));
+    if(index)copyFileSync(join(dirname(worker),"index.js"),join(root,"index.js"));
+  }
+  copyFileSync(join(dirname(workerPath()),"../package.json"),join(root,"package.json"));
   const children = new Set();
   const statuses = [];
-  function launch({ limits }) {
+  function launch({ limits, language }) {
     const node = [
       process.execPath,
       "--permission",
       "--allow-fs-read=" + root,
-      join(root, "worker.js"),
+      join(root, language==="lua"?"lua.mjs":"javascript.mjs"),
       JSON.stringify(limits),
     ];
     const args =
@@ -392,4 +392,26 @@ test("policy changes during notification storage prevent enqueue and state commi
   );
   assert.deepEqual(queue.list(), []);
   assert.equal(state.size, 0);
+});
+
+test("extra languages require opt-in and never extend Program",async t=>{
+  const {path}=await connect(t);
+  for(const lang of ["typescript","lua"])
+    await assert.rejects(execute(sandboxClient(path,lang),"42"),e=>e.failure.code==="LANGUAGE_DISABLED");
+  assert.throws(()=>validateRequest({program:true,language:"lua",code:"return 1"},defaults));
+  assert.throws(()=>sandboxClient(path,"unknown"));
+});
+test("isolated runtime selection, typed JS and restricted Lua",async t=>{
+  const {path,runtime}=await connect(t,{extraLanguages:["typescript","lua"],limits:{cpuMs:300}});
+  const ts=sandboxClient(path,"typescript"),lua=sandboxClient(path,"lua");
+  assert.equal((await execute(ts,"const sq=(x:number):number=>x*x; sq(6)")).value,"36");
+  await assert.rejects(execute(runtime,"const m=36;\nm & 1n"),e=>
+    e.failure.code==="RUNTIME_ERROR" && /TypeError.*bigint.*line 2/.test(e.failure.message));
+  assert.deepEqual(await execute(lua,"print(6*7); return 7"),{value:"7",logs:["42"]});
+  assert.equal((await execute(lua,"return os==nil and io==nil and load==nil and dofile==nil and loadfile==nil and debug==nil and package==nil and require==nil")).value,"true");
+  for(const [src,code] of [["while true do end","TIMEOUT"],["return )","SYNTAX_ERROR"],["os.execute()","RUNTIME_ERROR"]])
+    await assert.rejects(execute(lua,src),e=>e.failure.code===code);
+  const args=linuxCommand("hagent-worker-abc.service",defaults,5000,{},"lua");
+  assert.ok(args.includes("--permission") && args.includes("--unshare-all"));
+  assert.ok(!args.some(x=>x.includes("quickjs-emscripten")));
 });

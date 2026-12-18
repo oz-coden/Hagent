@@ -1,6 +1,6 @@
 {
   "name": "@hagent/sandbox",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Sandbox adapters and scheduled programs for Hagent",
   "publishConfig": {
     "access": "public",
@@ -24,6 +24,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
     }
   },
   "peerDependencies": {

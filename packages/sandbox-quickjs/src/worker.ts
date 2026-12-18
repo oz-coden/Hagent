@@ -6,6 +6,7 @@ import {
   type QuickJSHandle,
 } from "quickjs-emscripten-core";
 import {
+  diagnostic,
   encode,
   frames,
   validateRequest,
@@ -19,7 +20,18 @@ async function evaluate(
   limits: WorkerLimits,
   input: AsyncGenerator<Frame>,
 ) {
-  const { code, program } = validateRequest(request, limits);
+  const { code:source, program } = validateRequest(request, limits);
+  let code = source;
+  if (request.language === "lua") throw Error("Unexpected language");
+  if (request.language === "typescript") {
+    try {
+      const {stripTypeScriptTypes} = await import("node:module");
+      code = stripTypeScriptTypes(source,{mode:"strip"});
+    } catch (error) {
+      return {ok:false,code:"SYNTAX_ERROR",kind: error instanceof Error && "code" in error &&
+        error.code === "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX" ? "UnsupportedTypeScript" : "SyntaxError"};
+    }
+  }
   const wasm = await newQuickJSWASMModuleFromVariant(
     variant as unknown as typeof variant.default,
   );
@@ -171,8 +183,13 @@ async function evaluate(
     // Never send guest exception strings, stacks or host paths over the wire.
     if (program) throw error;
     if (interrupted) return { ok: false, code: "TIMEOUT" };
-    if (stage === "RUNTIME_ERROR" && error instanceof Error && error.name === "SyntaxError")
-      return { ok: false, code: "SYNTAX_ERROR" };
+    if (stage === "RUNTIME_ERROR" && error instanceof Error) {
+      const location = typeof error.stack === "string" && /guest\.js:(\d+)(?::(\d+))?/.exec(error.stack);
+      const kind = error.name === "TypeError" && error.message === "cannot convert bigint to number"
+        ? "BigIntMix" : error.name;
+      return diagnostic({ok:false, code:error.name === "SyntaxError" ? "SYNTAX_ERROR" : stage,
+        kind, ...(location && {line:Number(location[1]),column:Number(location[2])})})!;
+    }
     return { ok: false, code: stage };
   } finally {
     for (const p of pending) p.promise.dispose();
