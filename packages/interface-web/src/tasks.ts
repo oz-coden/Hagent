@@ -41,6 +41,7 @@ interface Artifact {
   data: string;
 }
 interface Turn {
+  speed?: { ms: number; chars: number; tokens?: number; fromRequest: boolean };
   reasoning?: string;
   text: string;
   tools: { name: string; input?: string; output?: string }[];
@@ -522,6 +523,21 @@ export function tasks(
       const settings = fresh();
       let remaining = 32000 - t.turns.reduce((n, r) => n + (r.reasoning?.length ?? 0), 0);
       let receiving = false;
+      let requested = 0, first: number | undefined, chars = 0;
+      function measure(delta: string, tokens?: number) {
+        const turn = t.turns.at(-1);
+        if (!turn || !receiving || !open) return;
+        const now = performance.now();
+        if (delta) {
+          first ??= now;
+          chars += Array.from(delta).length;
+        }
+        if (turn.speed?.tokens !== undefined && tokens === undefined) return turn.speed;
+        return turn.speed = {
+          ms: Math.round(now - (first ?? requested)), chars,
+          fromRequest: first === undefined, ...(tokens !== undefined && { tokens }),
+        };
+      }
       let providerLimit: "timeout" | "output" | undefined;
       const agent = options.agent({
         limit(reason) {
@@ -532,11 +548,12 @@ export function tasks(
           const current = t.turns.at(-1);
           if (!receiving || !current || !open || controller.signal.aborted ||
               !delta || remaining <= 0 || typeof delta !== "string") return;
+          const speed = measure(delta);
           const reasoning = delta.length > remaining
             ? delta.slice(0, remaining) + "…（表示上限）" : delta;
           remaining -= reasoning.length;
           current.reasoning = (current.reasoning ?? "") + reasoning;
-          notify({ id: c.id, task: t.id, reasoning }, c.userId);
+          notify({ id: c.id, task: t.id, reasoning, speed }, c.userId);
         },
         ...(settings && { settings: structuredClone(settings) }),
         temporary: !!c.temporary,
@@ -657,14 +674,24 @@ export function tasks(
           if (!open) return;
           agent.onEvent?.(event);
           if (event.type === "request") {
+            requested = performance.now();
+            first = undefined;
+            chars = 0;
             receiving = true;
             t.startedAt ??= Date.now();
             t.turns.push({ text: "", tools: [] });
             save(c);
           }
+          if (event.type === "usage") {
+            const tokens = event.usage.outputTokens;
+            if (tokens !== undefined && Number.isSafeInteger(tokens) && tokens > 0) {
+              const speed = measure("", tokens);
+              if (speed) notify({ id: c.id, task: t.id, speed }, c.userId);
+            }
+          }
           if (event.type === "text") {
             t.turns.at(-1)!.text += event.delta;
-            notify({ id: c.id, task: t.id, delta: event.delta }, c.userId);
+            notify({ id: c.id, task: t.id, delta: event.delta, speed: measure(event.delta) }, c.userId);
           }
           if (event.type === "tool-start") {
             receiving = false;

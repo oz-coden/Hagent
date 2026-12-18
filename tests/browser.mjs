@@ -1202,3 +1202,37 @@ test("a limited task resumes with explicit notes once, without replaying dispatc
   await page.getByText("separate-answer").waitFor();
   assert.equal(calls,1);
 });
+
+test("output rate switches from characters to provider token counts and survives reload",async t=>{
+  const gate=Promise.withResolvers();
+  const host=await serveWeb({agent:ctx=>({model:"demo",provider:{
+    capabilities:{streaming:true,tools:false},
+    async generate({onUsage,onText}){
+      ctx.onReasoning("start");
+      await new Promise(resolve=>setTimeout(resolve,550));
+      ctx.onReasoning("progress");
+      await gate.promise;
+      onText("final answer");
+      onUsage({outputTokens:42});
+      return {text:"final answer"};
+    }
+  }})});
+  const browser=await chromium.launch(process.env.CHROME_PATH
+    ? {executablePath:process.env.CHROME_PATH}:{channel:"chrome"});
+  t.after(async()=>{gate.resolve();await browser.close();await host.close();});
+  const p=await browser.newPage();
+  p.setDefaultTimeout(7000);
+  await p.goto(host.url);
+  await p.getByText("接続済み").waitFor();
+  await p.locator("footer textarea").fill("speed");
+  await p.click("#send");
+  const rate=p.locator("#timeline .rate.latest");
+  await rate.filter({hasText:"文字/秒"}).waitFor();
+  gate.resolve();
+  await p.getByText("final answer").waitFor();
+  await rate.filter({hasText:/42 tk · [\d.]+ tk\/s/}).waitFor();
+  const value=await rate.textContent();
+  await p.reload();
+  await rate.waitFor();
+  assert.equal(await rate.textContent(),value);
+});
