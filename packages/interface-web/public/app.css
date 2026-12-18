@@ -234,6 +234,8 @@ small,
   font-size: 12px;
   padding: 4px 10px;
 }
+.rate { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 500; }
+summary .rate:not([hidden]) { display: inline-block; margin-inline-start: .8em; }
 .response { min-width: 0; overflow-wrap: anywhere; }
 .activity > summary { line-height: 1.7; }
 .activity .tool { border: 1px solid currentColor; margin: 8px 0; }

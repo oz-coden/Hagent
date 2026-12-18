@@ -321,6 +321,21 @@ function disclosure(key, label, initial, css) {
   return node;
 }
 
+function rate(node, turn) {
+  const s = turn?.speed;
+  const tokens = s?.tokens;
+  const parts = [];
+  if (tokens) parts.push(tokens.toLocaleString("ja-JP") + " tk");
+  if (s && s.ms >= (tokens ? 100 : 500) && (tokens || s.chars))
+    parts.push(((tokens ?? s.chars) * 1000 / s.ms).toFixed(1) +
+      (tokens ? " tk/s" : " 文字/秒") + (s.fromRequest ? "（待機込）" : ""));
+  node.textContent = parts.join(" · ");
+  node.hidden = !parts.length;
+  node.title = tokens ? "配信元の出力トークン数を使った平均速度。推論を含む範囲は配信元によります。"
+    : "トークン数の通知前は、受信した思考と本文の文字数から計算します。";
+  return node;
+}
+
 function response(task, surface = "main") {
   const box = element("div", undefined, "response");
   const live = active(task);
@@ -337,6 +352,7 @@ function response(task, surface = "main") {
   ].filter(Boolean).join(" · ");
   const log = disclosure(key + (live ? "/live" : "/done"), label, live, "activity");
   task.turns.forEach((turn, i) => {
+    if (turn !== last && turn.speed) log.append(rate(element("small", "", "rate"), turn));
     if (turn.reasoning) log.append(element("div", turn.reasoning, "reasoning"));
     if ((turn !== last || turn.tools.length) && turn.text)
       log.append(markdown(element("div"), turn.text));
@@ -348,7 +364,11 @@ function response(task, surface = "main") {
       log.append(entry);
     });
   });
-  if (log.childElementCount > 1) box.append(log);
+  const speed = rate(element("small", "", "rate latest"), last);
+  if (log.childElementCount > 1) {
+    log.querySelector("summary").append(speed);
+    box.append(log);
+  } else box.append(speed);
   if (last && !last.tools.length)
     box.append(markdown(element("div", undefined, "text"), last.text));
   return box;
@@ -562,6 +582,7 @@ function paint(node, task) {
     if (turn.reasoning && reasoning.length !== task.turns.filter(t => t.reasoning).length) {
       node.replaceWith(response(task));
     } else {
+      rate(node.querySelector(".latest"), turn);
       if (turn.reasoning) reasoning[reasoning.length - 1].textContent = turn.reasoning;
       const answer = node.querySelector(":scope > .text");
       if (answer && turn.text) markdown(answer, turn.text);
@@ -599,13 +620,14 @@ function receive(event) {
   } else if (event.conversation) {
     chats.set(event.conversation.id, event.conversation);
     render();
-  } else if (event.delta !== undefined || event.reasoning !== undefined) {
+  } else if (event.delta !== undefined || event.reasoning !== undefined || event.speed) {
     const chat = chats.get(event.id);
     const index = chat.tasks.findIndex((t) => t.id === event.task);
     const turn = chat.tasks[index].turns.at(-1);
     if (event.reasoning !== undefined)
       turn.reasoning = (turn.reasoning ?? "") + event.reasoning;
-    else turn.text += event.delta;
+    else if (event.delta !== undefined) turn.text += event.delta;
+    if (event.speed) turn.speed = event.speed;
     slash.updateSide();
     if (selected === event.id) {
       const article = $("#timeline").children[index];
