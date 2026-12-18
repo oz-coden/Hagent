@@ -234,8 +234,16 @@ small,
   font-size: 12px;
   padding: 4px 10px;
 }
-.turn {
-  margin-top: 16px;
+.response { min-width: 0; overflow-wrap: anywhere; }
+.activity > summary { line-height: 1.7; }
+.activity .tool { border: 1px solid currentColor; margin: 8px 0; }
+.reasoning {
+  white-space: pre-wrap;
+  line-height: 1.75;
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: 12px;
+  margin-block: 10px;
+  opacity: .85;
 }
 .text {
   line-height: 1.9;
