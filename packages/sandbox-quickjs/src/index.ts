@@ -8,7 +8,7 @@ export function workerPath() {
 }
 /** Mount only the compiled worker and its runtime distributions. */
 export function workerModules() {
-  const modules = [
+  return [
     "quickjs-emscripten-core",
     "@jitl/quickjs-ffi-types",
     "@jitl/quickjs-wasmfile-release-sync",
@@ -16,6 +16,4 @@ export function workerModules() {
     name,
     root: dirname(dirname(fileURLToPath(import.meta.resolve(name)))),
   }));
-  return [...modules, ...protocolFiles()];
 }
-import { protocolFiles } from "@hagent/sandbox";
