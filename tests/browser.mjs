@@ -1154,3 +1154,51 @@ test("assistant Markdown stays local and readable during streaming and replay", 
   assert.equal(await page.locator(".text table").count(), 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
+
+test("a limited task resumes with explicit notes once, without replaying dispatched tools", async t => {
+  let calls = 0, requests = 0;
+  const host = await serveWeb({
+    turnLimits: () => ({ maxRequests: 1 }),
+    agent: ctx => ({
+      model: "offline",
+      tools: [{name:"once",description:"fixture",parameters:{type:"object",properties:{}},
+        execute(){calls++;return "saved-value";}}],
+      provider: { capabilities: { streaming: true, tools: true },
+        async generate({messages,tools}) {
+          const input = JSON.stringify(messages);
+          if (!requests++) {
+            ctx.onReasoning("prior-notes");
+            return {text:"",calls:[{name:"once",id:"a",args:{}}]};
+          }
+          if (requests === 2) {
+            assert.match(input,/initial-request/);
+            assert.match(input,/prior-notes/);
+            assert.match(input,/saved-value/);
+            assert.ok(!tools.some(x=>x.name==="once"));
+            return {text:"continued-answer"};
+          }
+          assert.doesNotMatch(input,/prior-notes/);
+          return {text:"separate-answer"};
+        }
+      }
+    })
+  });
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? {executablePath: process.env.CHROME_PATH} : {channel: "chrome"});
+  t.after(async()=>{await browser.close();await host.close();});
+  const page=await browser.newPage();
+  page.setDefaultTimeout(7000);
+  await page.goto(host.url);
+  await page.getByText("接続済み").waitFor();
+  await page.locator("footer textarea").fill("initial-request");
+  await page.click("#send");
+  await page.getByText(/上限到達 · モデル呼び出し回数/).waitFor();
+  await page.reload();
+  await page.getByLabel(/表示済みの思考/).check();
+  await page.getByRole("button",{name:"続きから再開"}).click();
+  await page.getByText("continued-answer").waitFor();
+  await page.locator("footer textarea").fill("new-question");
+  await page.click("#send");
+  await page.getByText("separate-answer").waitFor();
+  assert.equal(calls,1);
+});
