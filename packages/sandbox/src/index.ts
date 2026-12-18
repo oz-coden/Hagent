@@ -8,5 +8,5 @@ export {
   type Limits,
 } from "./runtime.js";
 export { quickJS, sandboxClient, type WireLimits } from "./client.js";
-export type { Language } from "./protocol.js";
+export * from "./protocol.js";
 export * from "./program.js";

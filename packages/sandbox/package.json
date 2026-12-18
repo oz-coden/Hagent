@@ -23,11 +23,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "hagent-worker": "./dist/protocol.js",
       "import": "./dist/index.js"
-    },
-    "./protocol": {
-      "types": "./dist/protocol.d.ts",
-      "import": "./dist/protocol.js"
     }
   },
   "peerDependencies": {

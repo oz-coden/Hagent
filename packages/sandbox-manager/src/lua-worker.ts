@@ -1,6 +1,6 @@
 // One process per evaluation. Only the manager selects this entry point.
 import { createRequire } from "node:module";
-import { encode, frames, validateRequest, workerLimits, type WorkerLimits, type Frame } from "@hagent/sandbox/protocol";
+import { encode, frames, validateRequest, workerLimits, type WorkerLimits, type Frame } from "@hagent/sandbox";
 
 function evaluate(frame: Frame, limits:WorkerLimits) {
   const {code,program} = validateRequest(frame,limits);

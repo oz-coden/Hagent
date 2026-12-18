@@ -12,7 +12,7 @@ import {
   validateRequest,
   type WorkerLimits,
   type Frame,
-} from "@hagent/sandbox/protocol";
+} from "@hagent/sandbox";
 import { linuxLauncher, type LinuxOptions } from "./linux.js";
 export { linuxLauncher, linuxCommand, type LinuxOptions } from "./linux.js";
 export interface Worker {

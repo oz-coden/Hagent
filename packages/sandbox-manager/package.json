@@ -1,6 +1,6 @@
 {
   "name": "@hagent/sandbox-manager",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Linux isolation and admission for Hagent sandbox workers",
   "publishConfig": {
     "access": "public",
@@ -27,7 +27,7 @@
     }
   },
   "dependencies": {
-    "@hagent/sandbox-quickjs": "^0.1.3",
+    "@hagent/sandbox-quickjs": "^0.2.0",
     "@types/node": "24.19.4",
     "@hagent/limits": "^0.1.0",
     "@hagent/sandbox": "^0.2.2",

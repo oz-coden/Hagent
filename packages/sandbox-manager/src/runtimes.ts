@@ -1,7 +1,7 @@
 import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
 import {dirname} from "node:path";
-import {protocolFiles,type Language} from "@hagent/sandbox/protocol";
+import {protocolFiles,type Language} from "@hagent/sandbox";
 import {workerPath,workerModules} from "@hagent/sandbox-quickjs";
 
 // All entry points and dependency mounts are chosen here, never by guest input.

@@ -1,7 +1,7 @@
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { dirname } from "node:path";
-import type { Language, WorkerLimits } from "@hagent/sandbox/protocol";
+import type { Language, WorkerLimits } from "@hagent/sandbox";
 import {runtimeFiles} from "./runtimes.js";
 import type { Launcher } from "./index.js";
 
@@ -132,6 +132,7 @@ export function linuxCommand(
     "--",
     "/app/node",
     "--permission",
+    "--conditions=hagent-worker",
     "--allow-fs-read=/app",
     "/app/worker.mjs",
     JSON.stringify(limits),

@@ -45,6 +45,7 @@ function fixture(t) {
     const node = [
       process.execPath,
       "--permission",
+      "--conditions=hagent-worker",
       "--allow-fs-read=" + root,
       join(root, language==="lua"?"lua.mjs":"javascript.mjs"),
       JSON.stringify(limits),

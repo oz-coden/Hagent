@@ -1,6 +1,6 @@
 {
   "name": "@hagent/sandbox-quickjs",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Isolated worker entry point for Hagent QuickJS execution",
   "publishConfig": {
     "access": "public",

@@ -1,6 +1,6 @@
 # Isolated language workers
 
-The sandbox client and wire contract live in `@hagent/sandbox` and its dependency-free `/protocol` entry point. The manager checks language policy before admission, selects a fixed worker and mounts its runtime files. JavaScript remains the default. Programs only accept JavaScript. The QuickJS package re-exports protocol helpers for existing hosts.
+The sandbox client and wire contract live in `@hagent/sandbox` and its dependency-free `hagent-worker` export condition. The manager checks language policy before admission, selects a fixed worker and mounts its runtime files. JavaScript remains the default. Programs only accept JavaScript. The QuickJS package re-exports protocol helpers for existing hosts.
 
 Enable optional languages explicitly on the manager and restrict tool exposure independently in the host.
 

@@ -16,7 +16,7 @@ import { join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createConnection } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { encode, frames, defaults } from "@hagent/sandbox/protocol";
+import { encode, frames, defaults } from "@hagent/sandbox";
 import { serveSandbox, linuxLauncher } from "./index.js";
 
 const unit = "hagent-sandbox.service";

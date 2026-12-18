@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 
 // Compatibility exports for existing worker hosts.
-export * from "@hagent/sandbox/protocol";
+export { defaults, workerLimits, encode, frames, validateRequest, diagnostic, type Frame, type WorkerLimits } from "@hagent/sandbox";
 export function workerPath() {
   return fileURLToPath(new URL("./worker.js", import.meta.url));
 }
@@ -18,4 +18,4 @@ export function workerModules() {
   }));
   return [...modules, ...protocolFiles()];
 }
-import { protocolFiles } from "@hagent/sandbox/protocol";
+import { protocolFiles } from "@hagent/sandbox";
