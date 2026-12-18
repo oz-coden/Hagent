@@ -11,6 +11,7 @@ export function commands({
   cancel,
   active,
   response,
+  statusLabel,
   changeHistory,
 }) {
   const panel = element("dialog"),
@@ -567,6 +568,7 @@ export function commands({
         element("b", t.prompt),
         t.turns.length ? response(t, "side") : element("div", t.status),
       );
+      if (t.status === "limited") feed.append(element("b", statusLabel(t)));
       if (active(t)) feed.append(button("停止", () => cancel(chat.id, t.id)));
     }
     feed.scrollTop = feed.scrollHeight;

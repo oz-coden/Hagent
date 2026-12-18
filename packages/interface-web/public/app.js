@@ -68,6 +68,7 @@ const slash = commands({
   cancel,
   active,
   response,
+  statusLabel,
   changeHistory,
 });
 const plus = $("#plus"), addMenu = $("#add-menu");
@@ -353,17 +354,57 @@ function response(task, surface = "main") {
   return box;
 }
 
+function statusLabel(task) {
+  const reason = { deadline: "セッション時間", requests: "モデル呼び出し回数",
+    calls: "ツール呼び出し回数", timeout: "推論タイムアウト", output: "出力トークン", resume: "再開回数" }[task.limit];
+  return statusNames[task.status] + (reason ? " · " + reason : "");
+}
+
+function resumeControls(row, id, task) {
+  const tasks = chats.get(id).tasks;
+  if (task.status !== "limited" || task.excluded || tasks.some(active) ||
+      tasks.some(t => t.resumeFrom === task.id && !t.excluded && !["cancelled","failed"].includes(t.status))) return;
+  const button = element("button", "続きから再開");
+  const include = element("input");
+  include.type = "checkbox";
+  if (task.turns.some(r => r.reasoning)) {
+    const label = element("label");
+    label.append(include, " 表示済みの思考を選択中のモデルに送る");
+    row.append(label);
+  }
+  button.onclick = async () => {
+    if (sending || selected !== id) return;
+    sending = true;
+    button.disabled = true;
+    controls();
+    try {
+      const res = await request("/tasks", { ...workspace.payload(), conversationId: id,
+        prompt: "前の作業の続きから再開してください。", resumeFrom: task.id, withReasoning: include.checked });
+      if (!res.ok) throw Error();
+      workspace.reset();
+    } catch {
+      $("#error").textContent = "再開を確認できません。会話を確認してください。";
+    } finally {
+      sending = false;
+      button.disabled = false;
+      controls();
+    }
+  };
+  row.append(button);
+}
+
 function article(id, task) {
   const node = element("article");
   const row = element("div", undefined, "status");
   row.append(
     element(
       "b",
-      statusNames[task.status],
+      statusLabel(task),
       active(task) ? "working" : task.status,
     ),
     element("span", time.format(task.createdAt)),
   );
+  resumeControls(row, id, task);
   if (["running", "waiting", "queued"].includes(task.status)) {
     const button = element("button", "取り消す");
     button.onclick = () => cancel(id, task.id);

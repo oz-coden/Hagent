@@ -396,6 +396,8 @@ export async function serveWeb(options: WebOptions): Promise<ManagedWebHost> {
         userId,
         body.group,
         body.once,
+        body.resumeFrom,
+        body.withReasoning === true,
       );
       if (!result) return end(404);
       res.writeHead(202, { "Content-Type": "application/json" });
