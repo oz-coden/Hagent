@@ -166,12 +166,14 @@ test("one-shot QuickJS, WASM limits, fresh globals and no host bindings", async 
     ).value,
     Array(5).fill("undefined").join(","),
   );
-  for (const code of [
-    "while(true){}",
-    "new ArrayBuffer(40*1024*1024);42",
-    '"x".repeat(5000)',
+  for (const [code, reason] of [
+    ["while(true){}", "TIMEOUT"],
+    ["new ArrayBuffer(40*1024*1024);42", "RUNTIME_ERROR"],
+    ['"x".repeat(5000)', "OUTPUT_LIMIT"],
+    ["const = 1", "SYNTAX_ERROR"],
+    ["123n", "SERIALIZATION_ERROR"],
   ])
-    await assert.rejects(execute(runtime, code), failure);
+    await assert.rejects(execute(runtime, code), e => e.failure?.code === reason);
   assert.equal((await execute(runtime, "42")).value, "42");
 });
 test("real Program RPC, rollback, revocation and delivery replay protection", async (t) => {
