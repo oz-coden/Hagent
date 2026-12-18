@@ -1,3 +1,4 @@
+import { markdown } from "./markdown.js";
 import { commands } from "./commands.js";
 import { manageMemory } from "./memories.js";
 import { organizer } from "./workspace.js";
@@ -367,7 +368,7 @@ function article(id, task) {
   task.turns.forEach((turn, i) => {
     node.append(
       element("div", "モデル要求 " + (i + 1), "turn"),
-      element("div", turn.text, "text"),
+      markdown(element("div", undefined, "text"), turn.text),
     );
     turn.tools.forEach((tool, j) => {
       const key = [task.id, i, j].join("/");
@@ -489,6 +490,18 @@ function connection(label, connected) {
   $("#connection").classList.toggle("online", online);
   controls();
 }
+const pending = new WeakSet();
+function paint(node, turn) {
+  if (pending.has(node)) return;
+  pending.add(node);
+  setTimeout(() => {
+    pending.delete(node);
+    if (!node.isConnected) return;
+    const follow = bottom();
+    markdown(node, turn.text);
+    if (follow) scrollArea.scrollTop = scrollArea.scrollHeight;
+  }, 80);
+}
 function receive(event) {
   slash.receive(event);
   if (event.workspace) {
@@ -526,12 +539,8 @@ function receive(event) {
     turn.text += event.delta;
     slash.updateSide();
     if (selected === event.id) {
-      const follow = bottom();
       const article = $("#timeline").children[index];
-      article.querySelectorAll(".text")[
-        chat.tasks[index].turns.length - 1
-      ].textContent = turn.text;
-      if (follow) scrollArea.scrollTop = scrollArea.scrollHeight;
+      paint(article.querySelectorAll(".text")[chat.tasks[index].turns.length - 1], turn);
     }
   } else if (event.error) connection("保存エラー", false);
 }

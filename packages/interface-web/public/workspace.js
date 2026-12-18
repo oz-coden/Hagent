@@ -29,6 +29,12 @@ function select(parent, title, items, value) {
   parent.append(label);
   return node;
 }
+// Resolve the host's dynamic default for presentation only. Never persist its
+// label as a setting; saved presets continue to follow server configuration.
+function displayed(field, value) {
+  return field?.type === "select" && value === field.default && field.defaultLabel
+    ? field.defaultLabel : value;
+}
 function inherited(value) {
   const text = typeof value === "boolean" ? (value ? "有効" : "無効")
     : Array.isArray(value) ? value.join(", ") || "なし"
@@ -156,7 +162,9 @@ export function organizer(request, selectChat, current, temporary) {
     if (pin) {
       const name =
         data.catalog.models.find((m) => m.id === pin.model)?.name ?? pin.model;
-      const values = Object.values(pin.values ?? {}).join(" · ");
+      const fields = data.catalog.models.find((m) => m.id === pin.model)?.fields;
+      const values = Object.entries(pin.values ?? {})
+        .map(([key, value]) => displayed(fields?.[key], value)).join(" · ");
       active.append(
         button(
           [name, values, "維持を解除"].filter(Boolean).join(" · "),
@@ -370,7 +378,7 @@ export function organizer(request, selectChat, current, temporary) {
       hints.push(base => {
         const chosen = catalog.models.find(m => m.id === base.model);
         summary.textContent = model.value ? "" : Object.entries(chosen?.fields ?? {})
-          .map(([key, f]) => f.name + " " + inherited(base.values.get(key) ?? f.default))
+          .map(([key, f]) => f.name + " " + inherited(displayed(f, base.values.get(key) ?? f.default)))
           .join(" · ");
         summary.hidden = !summary.textContent;
       });
@@ -393,10 +401,11 @@ export function organizer(request, selectChat, current, temporary) {
             const input = select(
               config,
               f.name,
-              [["", "継承"], ...f.choices.map((x) => [x, x])],
+              [["", "継承"], ...f.choices.map((x) => [x,
+                x === f.default && f.defaultLabel ? "モデル設定 (" + f.defaultLabel + ")" : x])],
               v,
             );
-            hint(input, fallback, fieldHints);
+            hint(input, base => displayed(f, fallback(base)), fieldHints);
             fields.push([key, () => input.value || undefined]);
             continue;
           }

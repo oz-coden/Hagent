@@ -74,6 +74,11 @@ export async function serveWeb(options: WebOptions): Promise<ManagedWebHost> {
     ["/workspace.js", page("workspace.js", "text/javascript")],
     ["/reports.js", page("reports.js", "text/javascript")],
     ["/commands.js", page("commands.js", "text/javascript")],
+    ["/marked.js", {
+      type: "text/javascript",
+      data: readFileSync(new URL(import.meta.resolve("marked"))),
+    }],
+    ["/markdown.js", page("markdown.js", "text/javascript")],
     ["/app.js", page("app.js", "text/javascript")],
     ["/app.css", page("app.css", "text/css")],
   ]);

@@ -1,3 +1,4 @@
+import { markdown } from "./markdown.js";
 import { reports } from "./reports.js";
 export function commands({
   $,
@@ -546,7 +547,15 @@ export function commands({
         }),
       );
   }
+  let sideTimer;
   function updateSide() {
+    if (!sideId || sideTimer) return;
+    sideTimer = setTimeout(() => {
+      sideTimer = undefined;
+      paintSide();
+    }, 80);
+  }
+  function paintSide() {
     if (!sideId) return;
     const chat = chats.get(sideId);
     if (!chat) return;
@@ -556,7 +565,7 @@ export function commands({
     for (const t of chat.tasks.slice(start)) {
       feed.append(
         element("b", t.prompt),
-        element("p", t.turns.map((r) => r.text).join("\n") || t.status),
+        markdown(element("div"), t.turns.map((r) => r.text).join("\n") || t.status),
       );
       if (active(t)) feed.append(button("停止", () => cancel(chat.id, t.id)));
     }
