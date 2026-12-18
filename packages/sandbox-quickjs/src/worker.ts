@@ -27,7 +27,12 @@ async function evaluate(
   runtime.setMemoryLimit(limits.memoryBytes);
   runtime.setMaxStackSize(limits.stackBytes);
   let deadline = performance.now() + limits.cpuMs;
-  runtime.setInterruptHandler(() => performance.now() >= deadline);
+  let interrupted = false;
+  runtime.setInterruptHandler(() => {
+    if (performance.now() >= deadline) interrupted = true;
+    return interrupted;
+  });
+  let stage = "RUNTIME_ERROR";
   const vm = runtime.newContext();
   const logs: string[] = [];
   let size = 2,
@@ -96,10 +101,12 @@ async function evaluate(
       ),
     );
     function result(handle: QuickJSHandle) {
+      stage = "SERIALIZATION_ERROR";
       const value = vm.dump(handle) ?? null;
       const raw = JSON.stringify(value);
       if (raw === undefined || Buffer.byteLength(raw) > limits.outputBytes)
-        throw Error("Output limit");
+        return { ok: false, code: "OUTPUT_LIMIT" };
+      stage = "RUNTIME_ERROR";
       return program
         ? { type: "result", ok: true, value, logs }
         : {
@@ -108,7 +115,11 @@ async function evaluate(
             stdout: logs,
           };
     }
-    if (!program) return result(root);
+    if (!program) {
+      if (size > limits.logBytes) return { ok: false, code: "OUTPUT_LIMIT" };
+      const reply = result(root);
+      return interrupted ? { ok: false, code: "TIMEOUT" } : reply;
+    }
     while (true) {
       const jobs = runtime.executePendingJobs();
       if (jobs.error) {
@@ -156,6 +167,13 @@ async function evaluate(
       pending.shift();
       next.promise.dispose();
     }
+  } catch (error) {
+    // Never send guest exception strings, stacks or host paths over the wire.
+    if (program) throw error;
+    if (interrupted) return { ok: false, code: "TIMEOUT" };
+    if (stage === "RUNTIME_ERROR" && error instanceof Error && error.name === "SyntaxError")
+      return { ok: false, code: "SYNTAX_ERROR" };
+    return { ok: false, code: stage };
   } finally {
     for (const p of pending) p.promise.dispose();
     root?.dispose();
