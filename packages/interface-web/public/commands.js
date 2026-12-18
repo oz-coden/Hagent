@@ -1,4 +1,3 @@
-import { markdown } from "./markdown.js";
 import { reports } from "./reports.js";
 export function commands({
   $,
@@ -11,6 +10,7 @@ export function commands({
   workspace,
   cancel,
   active,
+  response,
   changeHistory,
 }) {
   const panel = element("dialog"),
@@ -565,7 +565,7 @@ export function commands({
     for (const t of chat.tasks.slice(start)) {
       feed.append(
         element("b", t.prompt),
-        markdown(element("div"), t.turns.map((r) => r.text).join("\n") || t.status),
+        t.turns.length ? response(t, "side") : element("div", t.status),
       );
       if (active(t)) feed.append(button("停止", () => cancel(chat.id, t.id)));
     }

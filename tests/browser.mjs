@@ -20,7 +20,7 @@ test(
     const errors = [];
     const host = await serveWeb({
       onError: (error) => errors.push(error),
-      agent({ publish, prompt }) {
+      agent({ publish, prompt, onReasoning }) {
         return {
           model: "offline",
           tools: [terminal],
@@ -49,6 +49,7 @@ test(
                 return { text: "検証完了" };
               }
               if (prompt === "関数を作成") {
+                onReasoning("計算の準備中");
                 onText("実装中");
                 await gate.promise;
                 return {
@@ -112,6 +113,7 @@ test(
     const first = await open();
     await send(first, "関数を作成");
     await first.getByText("実装中").waitFor();
+    await first.locator(".activity[open] .reasoning").waitFor();
     await first.close();
     gate.resolve();
     await written.promise;
@@ -119,14 +121,16 @@ test(
     const page = await open();
     await page.locator("nav button").click();
     await page.getByText("実行中", { exact: true }).waitFor();
-    await page.locator("#timeline summary").click();
+    await page.locator("#timeline .activity[open] .tool summary").click();
     await page.getByText(/created/).waitFor();
     await send(page, "テストして");
     await page.getByText(/テストして/).waitFor();
     assert.equal(await page.locator("article").count(), 1);
     ready.resolve();
     await page.getByText("検証完了").waitFor();
-    await page.locator("#timeline summary").last().click();
+    assert.equal(await page.locator("#timeline .activity[open]").count(), 0);
+    await page.locator("#timeline .activity > summary").last().click();
+    await page.locator("#timeline .tool summary").last().click();
     await page.getByText(/PASS/).waitFor();
     await page.locator(".file").click();
     await page.locator("dialog").waitFor();

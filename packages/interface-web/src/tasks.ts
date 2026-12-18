@@ -41,10 +41,13 @@ interface Artifact {
   data: string;
 }
 interface Turn {
+  reasoning?: string;
   text: string;
-  tools: { name: string; output?: string }[];
+  tools: { name: string; input?: string; output?: string }[];
 }
 interface Task {
+  startedAt?: number;
+  finishedAt?: number;
   prefix?: number;
   summaryRevision?: string;
   excluded?: boolean;
@@ -82,6 +85,8 @@ export interface WebStore {
 }
 
 export interface TaskContext {
+  /** Forward only displayable text. Normal conversations persist this field. */
+  onReasoning(delta: string): void;
   settings?: ResolvedSettings;
   userId?: string;
   temporary: boolean;
@@ -158,6 +163,8 @@ export interface WebOptions {
     taskId: string;
   }) => Limits;
   temporaryTools?: readonly string[];
+  /** Optional redacted tool input for the activity panel. */
+  describeToolInput?(name: string, args: unknown): string | undefined;
   agent(context: TaskContext): Omit<Options, "history">;
   store?: WebStore;
   port?: number;
@@ -480,7 +487,19 @@ export function tasks(
       const fresh = () =>
         ws?.resolve(c.userId, c.chat ?? emptyChat(), t.once, !!c.temporary);
       const settings = fresh();
+      let remaining = 32000 - t.turns.reduce((n, r) => n + (r.reasoning?.length ?? 0), 0);
+      let receiving = false;
       const agent = options.agent({
+        onReasoning(delta) {
+          const current = t.turns.at(-1);
+          if (!receiving || !current || !open || controller.signal.aborted ||
+              !delta || remaining <= 0 || typeof delta !== "string") return;
+          const reasoning = delta.length > remaining
+            ? delta.slice(0, remaining) + "…（表示上限）" : delta;
+          remaining -= reasoning.length;
+          current.reasoning = (current.reasoning ?? "") + reasoning;
+          notify({ id: c.id, task: t.id, reasoning }, c.userId);
+        },
         ...(settings && { settings: structuredClone(settings) }),
         temporary: !!c.temporary,
         ...(c.source?.kind === "side" && { side: true }),
@@ -588,6 +607,8 @@ export function tasks(
           if (!open) return;
           agent.onEvent?.(event);
           if (event.type === "request") {
+            receiving = true;
+            t.startedAt ??= Date.now();
             t.turns.push({ text: "", tools: [] });
             save(c);
           }
@@ -596,7 +617,13 @@ export function tasks(
             notify({ id: c.id, task: t.id, delta: event.delta }, c.userId);
           }
           if (event.type === "tool-start") {
-            t.turns.at(-1)!.tools.push({ name: event.call.name });
+            receiving = false;
+            const { name, args } = event.call;
+            let input: string | undefined;
+            try {
+              input = options.describeToolInput?.(name, args)?.slice(0, 12000);
+            } catch { /* Presentation must not prevent tool execution. */ }
+            t.turns.at(-1)!.tools.push({ name, ...(input && { input }) });
             save(c);
           }
           if (event.type === "tool-end") {
@@ -605,6 +632,8 @@ export function tasks(
           }
         },
       });
+      receiving = false;
+      if (result.status !== "waiting") t.finishedAt = Date.now();
       t.status = result.status;
       // Failed runs may contain a bare prompt or a partially executed tool batch.
       if (result.status === "completed") {

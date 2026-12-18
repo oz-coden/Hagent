@@ -170,6 +170,11 @@ function collect(chunks: Map<number, Fragment>, delta: Fields) {
   chunks.set(index, item);
 }
 
+export interface ChatRequest extends Request {
+  /** Opt in per request to plain, provider-supplied reasoning deltas. */
+  onReasoning?(delta: string): void;
+}
+
 export interface ChatOptions {
   /** Request usage snapshots through stream_options. Defaults to true. */
   streamUsage?: boolean;
@@ -187,7 +192,7 @@ export function chat(
     reasoningDetails = false,
     outputTokenField = "max_completion_tokens",
   }: ChatOptions = {},
-): Provider {
+): Provider & { generate(request: ChatRequest): ReturnType<Provider["generate"]> } {
   connection = prepareConnection(
     { ...connection, endpoint: connection.endpoint ?? url },
     outputTokenField,
@@ -195,7 +200,7 @@ export function chat(
   url = connection.endpoint!;
   return {
     capabilities: { streaming: true, tools: true },
-    async generate(req: Request) {
+    async generate(req: ChatRequest) {
       const { system, model, tools, signal } = req;
       const body = {
         ...connection.parameters,
@@ -248,6 +253,9 @@ export function chat(
               (choice.finish_reason && choice.finish_reason !== finish))
           )
             throw new Error("Data after finish");
+          const reasoning = delta.reasoning || delta.reasoning_content;
+          if (!finish && typeof reasoning === "string" && reasoning)
+            req.onReasoning?.(reasoning);
           if (content) {
             text += content;
             req.onText(content);

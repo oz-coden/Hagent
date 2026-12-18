@@ -20,7 +20,7 @@ if (location.hash) history.replaceState(null, "", "/");
 let authorization = "Bearer " + sessionStorage.getItem("token");
 const chats = new Map(),
   drafts = new Map(),
-  expanded = new Set();
+  expanded = new Map();
 let selected = sessionStorage.getItem("conversation") || "";
 let online = false,
   sending = false;
@@ -67,6 +67,7 @@ const slash = commands({
   workspace,
   cancel,
   active,
+  response,
   changeHistory,
 });
 const plus = $("#plus"), addMenu = $("#add-menu");
@@ -309,6 +310,49 @@ async function changeHistory(action, taskId) {
       "履歴を切り替えられません。最新の状態と進行中のタスクを確認してください。";
   }
 }
+function disclosure(key, label, initial, css) {
+  const node = element("details", undefined, css);
+  node.open = expanded.get(key) ?? initial;
+  node.append(element("summary", label));
+  node.ontoggle = () => {
+    if (node.isConnected) expanded.set(key, node.open);
+  };
+  return node;
+}
+
+function response(task, surface = "main") {
+  const box = element("div", undefined, "response");
+  const live = active(task);
+  const key = surface + "/" + task.id;
+  const last = task.turns.at(-1);
+  const count = task.turns.reduce((n, r) => n + r.tools.length, 0);
+  const thinking = task.turns.some(r => r.reasoning);
+  const elapsed = task.finishedAt - task.startedAt;
+  const label = [
+    live ? (last?.reasoning && !last.text && !last.tools.length ? "思考中" : "処理中")
+      : thinking ? "思考と実行履歴" : "実行履歴",
+    count ? "ツール " + count + "件" : "",
+    !live && elapsed >= 0 ? "合計 " + (elapsed / 1000).toFixed(1) + "秒" : "",
+  ].filter(Boolean).join(" · ");
+  const log = disclosure(key + (live ? "/live" : "/done"), label, live, "activity");
+  task.turns.forEach((turn, i) => {
+    if (turn.reasoning) log.append(element("div", turn.reasoning, "reasoning"));
+    if ((turn !== last || turn.tools.length) && turn.text)
+      log.append(markdown(element("div"), turn.text));
+    turn.tools.forEach((tool, j) => {
+      const status = tool.output !== undefined ? "実行結果" : live ? "実行中" : "結果不明";
+      const entry = disclosure(key + "/" + i + "/" + j, tool.name + " · " + status, false, "tool");
+      if (tool.input) entry.append(element("b", "入力"), element("pre", tool.input));
+      if (tool.output !== undefined) entry.append(element("b", "結果"), element("pre", tool.output));
+      log.append(entry);
+    });
+  });
+  if (log.childElementCount > 1) box.append(log);
+  if (last && !last.tools.length)
+    box.append(markdown(element("div", undefined, "text"), last.text));
+  return box;
+}
+
 function article(id, task) {
   const node = element("article");
   const row = element("div", undefined, "status");
@@ -365,33 +409,7 @@ function article(id, task) {
     ),
     row,
   );
-  task.turns.forEach((turn, i) => {
-    node.append(
-      element("div", "モデル要求 " + (i + 1), "turn"),
-      markdown(element("div", undefined, "text"), turn.text),
-    );
-    turn.tools.forEach((tool, j) => {
-      const key = [task.id, i, j].join("/");
-      const details = element("details");
-      details.open = expanded.has(key);
-      details.ontoggle = () => {
-        if (details.isConnected) {
-          if (details.open) expanded.add(key);
-          else expanded.delete(key);
-        }
-      };
-      const label =
-        tool.output !== undefined
-          ? "実行結果"
-          : active(task)
-            ? "実行中"
-            : "結果不明";
-      details.append(element("summary", tool.name + " · " + label));
-      if (tool.output !== undefined)
-        details.append(element("pre", tool.output));
-      node.append(details);
-    });
-  });
+  node.append(response(task));
   for (const file of task.artifacts) {
     const button = element("button", undefined, "file");
     button.append(
@@ -491,14 +509,22 @@ function connection(label, connected) {
   controls();
 }
 const pending = new WeakSet();
-function paint(node, turn) {
+function paint(node, task) {
   if (pending.has(node)) return;
   pending.add(node);
   setTimeout(() => {
     pending.delete(node);
     if (!node.isConnected) return;
     const follow = bottom();
-    markdown(node, turn.text);
+    const turn = task.turns.at(-1);
+    const reasoning = node.querySelectorAll(".reasoning");
+    if (turn.reasoning && reasoning.length !== task.turns.filter(t => t.reasoning).length) {
+      node.replaceWith(response(task));
+    } else {
+      if (turn.reasoning) reasoning[reasoning.length - 1].textContent = turn.reasoning;
+      const answer = node.querySelector(":scope > .text");
+      if (answer && turn.text) markdown(answer, turn.text);
+    }
     if (follow) scrollArea.scrollTop = scrollArea.scrollHeight;
   }, 80);
 }
@@ -532,15 +558,17 @@ function receive(event) {
   } else if (event.conversation) {
     chats.set(event.conversation.id, event.conversation);
     render();
-  } else if (event.delta !== undefined) {
+  } else if (event.delta !== undefined || event.reasoning !== undefined) {
     const chat = chats.get(event.id);
     const index = chat.tasks.findIndex((t) => t.id === event.task);
     const turn = chat.tasks[index].turns.at(-1);
-    turn.text += event.delta;
+    if (event.reasoning !== undefined)
+      turn.reasoning = (turn.reasoning ?? "") + event.reasoning;
+    else turn.text += event.delta;
     slash.updateSide();
     if (selected === event.id) {
       const article = $("#timeline").children[index];
-      paint(article.querySelectorAll(".text")[chat.tasks[index].turns.length - 1], turn);
+      paint(article.querySelector(".response"), chat.tasks[index]);
     }
   } else if (event.error) connection("保存エラー", false);
 }
