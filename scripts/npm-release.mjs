@@ -112,12 +112,44 @@ export async function deliver(plan, mode, read, send) {
     );
   for (const p of pending) await send(p);
 }
-export async function confirmPublished(plan, read, pause = wait) {
+// Registry metadata can become visible before the corresponding tarball.
+async function downloadable(p, dist, request) {
+  const url = new URL(dist.tarball);
+  assert.equal(url.origin, new URL(registry).origin, "Unexpected tarball origin");
+  const response = await request(url, {
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 404) return false;
+    throw Error(p.name + " tarball HTTP " + response.status);
+  }
+  const hash = createHash("sha512");
+  for await (const chunk of response.body) hash.update(chunk);
+  assert.equal(
+    "sha512-" + hash.digest("base64"),
+    p.integrity,
+    p.name + " tarball integrity mismatch",
+  );
+  return true;
+}
+export async function confirmPublished(
+  plan,
+  read,
+  { pause = wait, request = fetch } = {},
+) {
   let pending = plan;
   for (let attempt = 0; ; attempt++) {
     const missing = [];
     for (const p of pending) {
-      if (!published(p, await read(p.name))) missing.push(p);
+      const data = await read(p.name);
+      if (
+        !published(p, data) ||
+        !(await downloadable(p, data.versions[p.version].dist, request))
+      )
+        missing.push(p);
     }
     if (!missing.length) return;
     const names = missing.map((p) => p.name).join(", ");
