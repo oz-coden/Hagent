@@ -10,7 +10,7 @@ import {
   SearchError,
 } from "@hagent/tool-web-search";
 import { weather, weatherApi } from "@hagent/tool-weather";
-import { webFetch } from "@hagent/tool-web-fetch";
+import { extractHtml, webFetch } from "@hagent/tool-web-fetch";
 import { createFallback, retryAfter } from "@hagent/fallback";
 import { createCache } from "@hagent/cache";
 import { createBudget } from "@hagent/accounting";
@@ -280,6 +280,21 @@ test("stable page IDs, line context, fresh snapshots, expiry and permission rech
     "MISSING_PAGE",
   );
 });
+test("standalone extraction shares URL handling, article selection and metadata", () => {
+  const html = `<title>A &amp; B</title><meta property="article:published_time" content="2026-01-01">
+    <nav>outside</nav><article><header>skip</header><p>One</p><p hidden>private</p><a href="doc">Two</a></article>`;
+  const article = extractHtml(html, url, { format: "text", excludeTags: ["header"] });
+  assert.deepEqual(article, {
+    title: "A & B", publishedAt: "2026-01-01", content: "One\nTwo",
+  });
+  assert.match(extractHtml(html, url).content, /https:\/\/example.org\/doc/);
+  assert.equal(extractHtml('<time itemprop="datePublished" datetime="yesterday">', url).publishedAt, "yesterday");
+  assert.equal(extractHtml("<p>one</p><p>two</p>", url, {
+    format: "text", lineBreakTags: [],
+  }).content, "onetwo");
+  assert.throws(() => extractHtml(html, url, { excludeTags: ["p,li"] }), TypeError);
+});
+
 test("HTML extraction, resolved links, custom output and raw source", async () => {
   const html =
     '<html><body><nav>menu</nav><main><h1>Title</h1><script>secret()</script><a href="/detail">more</a></main></body></html>';

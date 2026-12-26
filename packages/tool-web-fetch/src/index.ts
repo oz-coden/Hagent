@@ -1,5 +1,5 @@
-import { createRequire } from "node:module";
-import Turndown from "turndown";
+import { extractHtml } from "./html.js";
+export { extractHtml, type HtmlOptions } from "./html.js";
 import { defineTool, isToolError } from "@hagent/core";
 import {
   authorize,
@@ -53,46 +53,7 @@ function convert(
   format: "text" | "markdown",
   main: boolean,
 ) {
-  const { parseHTML } = createRequire(import.meta.url)("linkedom") as {
-    parseHTML(html: string): { document: Document };
-  };
-  const { document } = parseHTML(body);
-  for (const node of document.querySelectorAll(
-    "script,style,noscript,template,iframe,object,embed,svg,[hidden]",
-  ))
-    node.remove();
-  if (main)
-    for (const node of document.querySelectorAll(
-      "nav,aside,footer,[role=navigation]",
-    ))
-      node.remove();
-  const root =
-    (main && document.querySelector("article,main,[role=main]")) ||
-    document.querySelector("body") ||
-    document;
-  for (const node of root.querySelectorAll("a[href],img[src]")) {
-    const attr = node.tagName === "A" ? "href" : "src";
-    const value = node.getAttribute(attr)!;
-    if (
-      URL.canParse(value, url) &&
-      ["https:", "http:"].includes(new URL(value, url).protocol)
-    )
-      node.setAttribute(attr, new URL(value, url).href);
-    else node.removeAttribute(attr);
-  }
-  if (format === "text") {
-    for (const el of root.querySelectorAll("br,p,li,div,h1,h2,h3,h4,tr"))
-      el.after("\n");
-    return (
-      root.textContent ??
-      document.documentElement?.textContent ??
-      ""
-    ).trim();
-  }
-  return new Turndown({
-    headingStyle: "atx",
-    codeBlockStyle: "fenced",
-  }).turndown("innerHTML" in root ? root.innerHTML : document.toString());
+  return extractHtml(body, url, { format, mainContentOnly: main }).content;
 }
 function select(
   page: Snapshot,

@@ -39,3 +39,19 @@ if (first.pageId) {
 - 直近 8 件を既定で 5 分間メモリに保持します。default は URL と抽出条件に一致する最新の保存結果を利用し、refresh は新しい ID で再取得します。no-store は読み書きせず ID も発行しません。一時チャット用のインスタンスは終了時に破棄してください。
 
 同じ URL と抽出条件で並行取得が成功した場合、後から開始した取得を次の通常表示に使います。先に開始した取得が遅れて完了しても、保存期間と件数の範囲内で各結果を別々の pageId から参照できます。
+
+## 取得済みの HTML から本文とメタデータを読む
+
+`extractHtml(html, url, options)` は通信を行いません。`url` は相対リンクを解決するための取得後の URL です。戻り値の `content` は行番号なしの本文、`title` はページ名（なければ空文字列）、`publishedAt` は記事のメタ情報または time 要素から読んだ未検証の日時文字列（なければ null）です。ホスト側で日付の検証と出力量の制限を行ってください。
+
+```ts
+import { extractHtml } from "@hagent/tool-web-fetch";
+
+const article = extractHtml(html, finalUrl, {
+  format: "text",
+  excludeTags: ["header", "form"],
+  lineBreakTags: ["p", "li", "br", "blockquote"],
+});
+```
+
+既定は Markdown 形式で本文領域を優先します。`mainContentOnly: false` でページ全体が対象になります。`excludeTags` は追加で取り除く要素名、`lineBreakTags` はテキスト形式で直後に改行を挿入する要素名です。抽出した内容は信頼できない外部データとして扱ってください。

@@ -1,6 +1,6 @@
 {
   "name": "@hagent/tool-web-fetch",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Static web page retrieval and extraction tool for Hagent",
   "publishConfig": {
     "access": "public",
@@ -27,7 +27,7 @@
     }
   },
   "dependencies": {
-    "linkedom": "^0.18.12",
+    "@mixmark-io/domino": "^2.3.0",
     "turndown": "^7.2.0",
     "ipaddr.js": "^2.2.0"
   },
