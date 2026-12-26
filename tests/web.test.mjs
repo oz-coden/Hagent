@@ -884,8 +884,13 @@ test("Discard a racing manual summary on rewind and release the queue after canc
     ).status,
     200,
   );
+  // Clearing replaces the conversation object. Enqueue against the new one
+  // before the old summarizer finishes and verify the queue still drains.
+  await submit("after clear", conversationId);
   gate.resolve("summary");
   assert.equal((await first).status, 409);
+  await waitFor(done);
+  assert.equal(store.get(conversationId).history.at(-2).text, "after clear");
   assert.equal(store.get(conversationId).summary, undefined);
   gate = Promise.withResolvers();
   started = Promise.withResolvers();
