@@ -3,7 +3,7 @@ import { manager } from "@hagent/sandbox-manager";
 import { workerLimits } from "@hagent/sandbox-quickjs";
 import { delivery } from "@hagent/delivery";
 import { limits } from "@hagent/limits";
-import { invokeTool, run, type Provider, type ToolList } from "@hagent/core";
+import { run, type Provider, type ToolList } from "@hagent/core";
 import { toolControl } from "@hagent/tool-control";
 import { cli } from "@hagent/interface-cli";
 import { openai, openaiResponses } from "@hagent/provider-openai";
