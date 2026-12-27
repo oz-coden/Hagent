@@ -86,11 +86,13 @@ export async function compress(
       measureContext(policy, [], prompt).used >= budget)
   )
     return;
-  const ends = history.flatMap((m, i) =>
-    m.role === "assistant" && !m.calls?.length && i + 1 > (previous?.end ?? 0)
-      ? [i + 1]
-      : [],
-  );
+  const ends: number[] = [];
+  for (const [i, m] of history.entries()) {
+    if (i < (previous?.end ?? 0) || m.role !== "assistant" || m.calls?.length)
+      continue;
+    const next = history[i + 1];
+    if (next?.role !== "user" || !next.additional) ends.push(i + 1);
+  }
   const candidates = ends.slice(0, Math.max(0, ends.length - keep));
   let end = candidates.at(-1);
   if (!end) return;

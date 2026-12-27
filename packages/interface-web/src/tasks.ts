@@ -588,7 +588,9 @@ export function tasks(
             save(c);
           }
           if (event.type === "tool-end") {
-            t.turns.at(-1)!.tools.at(-1)!.output = event.output;
+            const tool = t.turns.at(-1)!.tools.at(-1)!;
+            tool.output = event.output;
+            if (event.skipped) tool.skipped = true;
             save(c);
           }
         },
@@ -600,10 +602,14 @@ export function tasks(
         t.status = "limited";
         t.limit = providerLimit;
       } else if (result.status === "limited") {
-        t.limit = Date.now() >= (state.limits.deadline ?? Infinity) ? "deadline"
-          : state.requests >= (state.limits.maxRequests ?? Infinity) &&
-            (!t.turns.length || t.turns.at(-1)?.tools.length) ? "requests"
-          : result.turns === 0 ? "resume" : "calls";
+        // Older supported versions of Core and Turns did not report the cause.
+        t.limit = result.limit ?? (
+          Date.now() >= (state.limits.deadline ?? Infinity) ? "deadline"
+          : (result.turns >= (agent.maxTurns ?? Infinity) ||
+             state.requests >= (state.limits.maxRequests ?? Infinity)) &&
+            (!result.turns || t.turns.at(-1)?.tools.length) ? "requests"
+          : result.turns === 0 ? "resume" : "calls"
+        );
       }
       // Failed runs may contain a bare prompt or a partially executed tool batch.
       if (result.status === "completed") {
