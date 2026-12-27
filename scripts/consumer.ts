@@ -3,12 +3,14 @@ import { manager } from "@hagent/sandbox-manager";
 import { workerLimits } from "@hagent/sandbox-quickjs";
 import { delivery } from "@hagent/delivery";
 import { limits } from "@hagent/limits";
-import { run, type Provider, type ToolList } from "@hagent/core";
+import { invokeTool, run, type Provider, type ToolList } from "@hagent/core";
 import { toolControl } from "@hagent/tool-control";
 import { cli } from "@hagent/interface-cli";
 import { openai, openaiResponses } from "@hagent/provider-openai";
 import { openrouter } from "@hagent/provider-openrouter";
 import { gemini } from "@hagent/provider-gemini";
+import { fileTools, readOperations, writeOperations } from "@hagent/tool-files";
+import { connectMcp } from "@hagent/mcp-client";
 import { shell } from "@hagent/tool-shell";
 import { discoverSkills, skillTool } from "@hagent/skills";
 
@@ -29,6 +31,26 @@ import {
   compose,
   type Instruction,
 } from "@hagent/instructions";
+export async function checkExtensions(url: string) {
+  const files = await fileTools({
+    root: ".",
+    operations: [...readOperations, ...writeOperations],
+  });
+  const [, read] = files;
+  const page = await invokeTool(read, { path: "README.md" });
+  const next: number | null = page.nextOffset;
+  void next;
+  const mcp = await connectMcp({ transport: { type: "http", url } });
+  try {
+    const tools: ToolList = [
+      ...files,
+      ...mcp.tools({ namespace: "test", allow: ["count"] }),
+    ];
+    void tools;
+  } finally {
+    await mcp.close();
+  }
+}
 export async function checkTypes() {
   await manager({ limits: workerLimits() }).close();
   await delivery({ adapters: {}, authorize: () => false }).dispatch();

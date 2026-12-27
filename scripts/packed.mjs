@@ -113,6 +113,17 @@ switch (name) {
       "text",
     );
     break;
+  case "tool-files": {
+    const tools = await api.fileTools({ root: "." });
+    assert.deepEqual(tools.map((tool) => tool.name), api.readOperations);
+    break;
+  }
+  case "mcp-client":
+    await assert.rejects(
+      api.connectMcp({ transport: { type: "http", url: "file:///example" } }),
+      /HTTPS/,
+    );
+    break;
   case "tool-shell":
     assert.equal(api.shell().name, "shell");
     break;

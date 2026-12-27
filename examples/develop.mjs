@@ -2,6 +2,8 @@ import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 import { cli } from "@hagent/interface-cli";
 
+import { withExtensions } from "./extensions.mjs";
+
 const providers = new Map([
   [
     "openai",
@@ -53,6 +55,9 @@ async function main() {
       cwd: str,
       skills: str,
       skill: { ...str, multiple: true },
+      files: str,
+      "write-files": { type: "boolean" },
+      mcp: { ...str, multiple: true },
       shell: { type: "boolean" },
       help: { type: "boolean" },
       "max-turns": str,
@@ -66,6 +71,9 @@ async function main() {
     console.log(`npm run cli -- --provider openai|openai-responses|openrouter|gemini --model MODEL [options] "依頼"
   --temporary                  一時チャット（履歴を保存しない）
   --image FILE [--vision-model MODEL]  画像を添付
+  --files DIR                  配下の一覧、テキストの読み取りと検索
+  --write-files                --files に作成と編集を追加（移動・削除は含まない）
+  --mcp FILE                   信頼済みの MCP 接続設定 JSON（複数指定可）
   --shell                      実行ユーザーの権限で任意のコマンドを許可
   --cwd DIR                    Shell の開始位置
   --skills DIR [--skill NAME]  Skill 集合と選択する名前（複数指定可）
@@ -127,21 +135,24 @@ async function main() {
       ),
     );
   }
-  const result = await cli(prompt, {
-    temporary: v.temporary,
-    temporaryTools: tools.map((t) => t.name),
-    images,
-    vision: () => v["vision-model"] ?? true,
-    provider,
-    model: v.model,
-    tools,
-    system:
-      v.system ??
-      "利用できるツールに応じて依頼を実行し、変更と検証結果を正確に報告してください。関連する Skill があれば本文を先に読んでください。",
-    maxTurns: number(v["max-turns"] ?? "20"),
-    maxCalls: number(v["max-calls"] ?? "30"),
-    signal: timeout ? AbortSignal.timeout(timeout) : undefined,
-  });
+  const signal = timeout ? AbortSignal.timeout(timeout) : undefined;
+  const result = await withExtensions(v, tools, signal, (tools) =>
+    cli(prompt, {
+      temporary: v.temporary,
+      temporaryTools: tools.map((t) => t.name),
+      images,
+      vision: () => v["vision-model"] ?? true,
+      provider,
+      model: v.model,
+      tools,
+      system:
+        v.system ??
+        "利用できるツールに応じて依頼を実行し、変更と検証結果を正確に報告してください。関連する Skill があれば本文を先に読んでください。",
+      maxTurns: number(v["max-turns"] ?? "20"),
+      maxCalls: number(v["max-calls"] ?? "30"),
+      signal,
+    }),
+  );
   return { completed: 0, failed: 1, limited: 2, cancelled: 130 }[result.status];
 }
 try {

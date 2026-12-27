@@ -135,6 +135,24 @@ read -rp 'Model ID: ' MODEL
 npm run cli -- --provider openai --model "$MODEL" 'Node.jsで境界値テストを書く例を示して'
 ```
 
+一覧・検索・テキストの読み取りだけを許可するには、`--files` に作業ディレクトリを指定します。ファイルの作成・置換・編集とディレクトリ作成には `--write-files` を追加します。移動と削除はライブラリの [fileTools](packages/tool-files/README.md) から個別に許可できます。読み取った内容はモデルに渡るため、作業領域から秘密情報を除いてください。
+
+```bash
+npm run cli -- --provider openai --model "$MODEL" --files ./docs '設計資料から導入手順を要約して'
+```
+
+[MCP クライアント](packages/mcp-client/README.md) は `--mcp FILE` ごとに 1 サーバーへ接続します。例えば、次の設定を作業領域外の信頼できるファイルに保存し、`--mcp "$HOME/docs-mcp.json"` を加えます。接続先、ツール名、ポートは利用するサーバーに合わせてください。この例ではモデルに `docs__search` だけを提供します。
+
+```json
+{
+  "namespace": "docs",
+  "transport": { "type": "http", "url": "http://127.0.0.1:8080/mcp" },
+  "allow": [{ "name": "docs.search", "as": "search" }]
+}
+```
+
+`transport` に `{"type":"stdio","command":"node","args":["/opt/tools/server.mjs"]}` を指定するとローカルプロセスを起動します。設定ファイルをモデルから変更できない場所に置いてください。MCP サーバーと Shell は `--files` の範囲に制限されません。
+
 **`--shell` は任意のコマンドを確認なしで実行する権限です。** 信頼できる専用 VM と実行ユーザーで使ってください。`--cwd` は開始位置で、アクセス範囲を制限しません。実行ユーザーが読み書きできる他のファイルやネットワークも対象になり得ます。次の例では、作業対象のパスを入力してから実行します。
 
 ```bash
@@ -182,6 +200,8 @@ else console.error(result.status, result.error?.message);
 | [`@hagent/core`](packages/core/README.md) | `run`、Provider・Tool・履歴・イベントの型。Tool の引数は同期 JSON Schema（draft-07 のオブジェクト）で検証します。 |
 | [`@hagent/provider-openai`](packages/provider-openai/README.md)、[`@hagent/provider-openrouter`](packages/provider-openrouter/README.md)、[`@hagent/provider-gemini`](packages/provider-gemini/README.md) | `openai`、`openaiResponses`、`openrouter`、`gemini`。各関数に `{ apiKey, fetch? }` を渡します。HTTP と SSE の共通実装 [`@hagent/provider-http`](packages/provider-http/README.md) は依存として導入されます。 |
 | [`@hagent/interface-cli`](packages/interface-cli/README.md) | `cli(prompt, options, terminal?)` と継続会話用の `session`。任意の Provider を使い、出力先を差し替えられます。 |
+| [`@hagent/tool-files`](packages/tool-files/README.md) | `await fileTools({ root, operations, authorize, limits })`。相対パスでテキストを操作します。既定は一覧・読み取り・検索です。 |
+| [`@hagent/mcp-client`](packages/mcp-client/README.md) | `await connectMcp({ transport })`。stdio または Streamable HTTP の接続から、許可した Tool を取り出します。 |
 | [`@hagent/tool-shell`](packages/tool-shell/README.md) | `shell({ cwd, executable, env, timeoutMs, maxBytes })`。省略時の環境は親プロセスを継承します。 |
 | [`@hagent/skills`](packages/skills/README.md) | `discoverSkills(directory, names?)`、`skill.read(path?)`、`skillTool`。対象名の配列を指定できます。 |
 | [`@hagent/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |

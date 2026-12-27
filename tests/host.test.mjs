@@ -247,3 +247,54 @@ test("the CLI does not install shell implicitly", async (t) => {
   assert.equal(r.requests[0].tools, undefined);
   assert.match(r.err, /Unknown tool: shell/);
 });
+
+test("CLI combines a real stdio MCP server and scoped file tools without Shell", async (t) => {
+  const root = await temp(t);
+  const config = join(await temp(t), "mcp.json");
+  await writeFile(
+    config,
+    JSON.stringify({
+      transport: {
+        type: "stdio",
+        command: process.execPath,
+        args: ["tests/mcp-fixture.mjs"],
+      },
+      namespace: "demo",
+      allow: ["math.add"],
+    }),
+  );
+  const steps = [
+    call("demo__math_add", { value: 41 }),
+    call("write_file", { path: "result.txt", text: "42" }),
+    call("read_file", { path: "result.txt" }),
+  ];
+  const result = await launch(
+    t,
+    (i) =>
+      i <= steps.length ? { tool_calls: [steps[i - 1]] } : { content: "ready" },
+    ["--files", root, "--write-files", "--mcp", config],
+  );
+  assert.equal(result.code, 0, result.err);
+  assert.equal(result.out, "ready\n");
+  assert.deepEqual(
+    result.requests[0].tools.map((t) => t.function.name),
+    [
+      "list_files",
+      "read_file",
+      "search_files",
+      "write_file",
+      "edit_file",
+      "make_directory",
+      "demo__math_add",
+    ],
+  );
+  assert.deepEqual(
+    JSON.parse(result.requests[1].messages.at(-1).content).text,
+    ["42"],
+  );
+  assert.equal(
+    JSON.parse(result.requests[3].messages.at(-1).content).text,
+    "42",
+  );
+  assert.equal(await readFile(join(root, "result.txt"), "utf8"), "42");
+});
