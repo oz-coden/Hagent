@@ -19,6 +19,55 @@ const setup = (defaults, config = {}) =>
   toolControl({ namespace: "alice", pollMs: 2, defaults, ...config });
 const code = (expected) => (e) => e.failure?.code === expected;
 const operation = { deduplicate: "operation" };
+test("steering after reservation skips the batch but never overrides a denial", async () => {
+  for (const deny of [false, true]) {
+    const instructions = [], events = [];
+    let reserved = false, executed = 0;
+    const control = setup({ resource: "slot" }, {
+      async onReserved() {
+        reserved = true;
+        instructions.push("use another destination");
+      },
+    });
+    const result = await run("send", {
+      control: control.control,
+      authorize: () => !(reserved && deny),
+      takeInstructions: () => instructions.splice(0),
+      onEvent: event => events.push(event),
+      model: "fake",
+      maxTurns: 2,
+      maxCalls: 2,
+      tools: [{ ...tool, execute: () => ++executed }],
+      provider: {
+        capabilities: { tools: true, streaming: false },
+        async generate({ messages }) {
+          if (messages.length === 1) return {
+            text: "",
+            calls: ["a", "b"].map(id => ({ id, name: tool.name, args: {} })),
+          };
+          return { text: messages.at(-1).text };
+        },
+      },
+    });
+    assert.equal(executed, 0);
+    assert.deepEqual(await control.inspect(), []);
+    if (deny) {
+      assert.equal(result.status, "failed");
+      assert.equal(result.error.failure.code, "DENIED");
+      assert.equal(result.turns, 1);
+      continue;
+    }
+    assert.equal(result.status, "completed");
+    assert.equal(result.text, "use another destination");
+    assert.equal(result.calls, 0);
+    const replies = result.messages.filter(m => m.role === "tool");
+    assert.deepEqual(replies.map(m => m.id), ["a", "b"]);
+    for (const m of replies) assert.match(m.text, /^Not executed/);
+    const ends = events.filter(e => e.type === "tool-end");
+    assert.deepEqual(ends.map(e => [e.call.id, e.skipped]), [["a", true]]);
+  }
+});
+
 test("host operation survives different provider IDs, never reaches model", async () => {
   let count = 0,
     turn = 0;

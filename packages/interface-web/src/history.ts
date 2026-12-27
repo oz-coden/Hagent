@@ -11,7 +11,7 @@ export interface Turn {
   speed?: { ms: number; chars: number; tokens?: number; fromRequest: boolean };
   reasoning?: string;
   text: string;
-  tools: { name: string; input?: string; output?: string }[];
+  tools: { name: string; input?: string; output?: string; skipped?: true }[];
 }
 type Limit = "deadline" | "requests" | "calls" | "timeout" | "output" | "resume";
 export interface Task {
@@ -106,8 +106,11 @@ export function editHistory(c: Conversation, action: unknown, taskId: unknown) {
   const count = action === "clear" ? 0 : index + 1;
   // Commit boundaries include every tool pair and continuation of a single task.
   const ends: number[] = [];
-  for (const [i, m] of c.history.entries())
-    if (m.role === "assistant" && !m.calls?.length) ends.push(i + 1);
+  for (const [i, m] of c.history.entries()) {
+    if (m.role !== "assistant" || m.calls?.length) continue;
+    const next = c.history[i + 1];
+    if (next?.role !== "user" || !next.additional) ends.push(i + 1);
+  }
   if (count && ends.length !== completed.length) return;
   const history = c.history.slice(0, count ? ends[count - 1] : 0);
   const retained = new Set(completed.slice(0, count));

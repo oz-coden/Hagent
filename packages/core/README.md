@@ -31,6 +31,8 @@ console.log(result.status, result.text);
 
 Tool.parameters は同期の draft-07 オブジェクトです。Ajv と ajv-formats で検証し、未知の format は拒否します。実行上限は未指定時に無制限です。必要に応じて maxTurns、maxCalls、signal、authorize を指定してください。
 
+`run` が上限で停止した場合、`result.limit` はモデル要求の上限で `requests`、次の Tool 呼び出し一式が残りの枠に収まらない場合は `calls` です。後者ではその一式を実行しません。
+
 [ソースからのビルド手順と組み合わせ例](https://github.com/oz-coden/Hagent#readme)
 
 invokeTool(tool, args, { authorize, signal }) はモデルを介さず検証と認可を経て Tool を直接実行します。画像入力は imageInput(name, mimeType, bytes) で作成し、run の images に渡します。vision(prompt, files) で true（現在のモデル）、モデル名（今回の切り替え）、false（メタデータだけ）を選択します。選択先が実際に画像に対応していることはホストが確認してください。
@@ -86,6 +88,8 @@ Core をホストと共有する拡張では、対応する Core を peerDepende
 `run`、`invokeTool`、`tryInvokeTool` の `control` にホストの関数を指定できます。引数検証と最初の認可後に呼ばれます。`request.execute()` は認可を再確認してから一度だけ実行できます。過去の結果を返す場合は直前に `await request.authorize()` を呼んでください。認可関数は複数回呼び出せるようにします。呼び出し回数の課金や一度限りの処理は含めません。
 
 制御関数はホストが信頼するコードです。Provider に制御情報は渡りません。未指定時は従来の動作を維持します。重複防止と排他制御には `@hagent/tool-control` を利用できます。
+
+`run` が再認可の直後に追加指示を検出すると、未着手の呼び出しは実行せず、各 ID に未実行の結果を返します。すでに `tool-start` を通知した分は `tool-end` に `skipped: true` を付け、`maxCalls` の枠を消費しません。制御関数は予約を解放し、受け取った例外をそのまま再送出してください。認可が拒否された場合は従来どおり `DENIED` です。
 
 ### 実行前の失敗
 

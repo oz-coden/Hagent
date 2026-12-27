@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { run, imageInput } from "@hagent/core";
-import { turn, advance } from "@hagent/turns";
+import { turn, advance, compress } from "@hagent/turns";
 import { session } from "@hagent/interface-cli";
 import { openai, openaiResponses } from "@hagent/provider-openai";
 import { gemini } from "@hagent/provider-gemini";
@@ -56,17 +56,35 @@ test("turn budget and deadline survive suspension", async () => {
       model(async () => later),
       () => 0,
     );
-    assert.equal(
-      (
-        await advance(
-          t,
-          model(() => assert.fail()),
-          () => 10002,
-        )
-      ).status,
-      "limited",
-    );
+    const result = await advance(t, model(() => assert.fail()), () => 10002);
+    assert.equal(result.status, "limited");
+    assert.equal(result.limit, limits.deadline ? "deadline" : "requests");
   }
+});
+test("an exhausted wake allowance is distinct from a zero request budget", async () => {
+  const t = turn("start", { maxResumes: 1 });
+  await advance(t, model(async () => later), () => 0);
+  t.limits.maxResumes = 0;
+  const result = await advance(t, model(() => assert.fail()), () => 10000);
+  assert.equal(result.status, "limited");
+  assert.equal(result.limit, "resume");
+});
+test("compaction never splits a retained request from its clarification", async () => {
+  const history = [
+    { role: "user", text: "old".repeat(50) },
+    { role: "assistant", text: "old answer" },
+    { role: "user", text: "keep" },
+    { role: "assistant", text: "initial answer" },
+    { role: "user", text: "clarify", additional: true },
+    { role: "assistant", text: "final answer" },
+  ];
+  const policy = {
+    revision: "1", model: "test", overhead: 0,
+    count: messages => JSON.stringify(messages).length,
+    compact: { keep: 1, label: "test", summarize: async () => "old" },
+  };
+  const result = await compress(history, undefined, policy, "", false, new AbortController().signal);
+  assert.equal(result.summary.end, 2);
 });
 test("instructions received during a tool skip only unstarted work with matched call IDs", async () => {
   const t = turn("one", { maxResumes: 0 });

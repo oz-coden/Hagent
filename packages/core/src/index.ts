@@ -118,7 +118,7 @@ export type RunEvent =
   | { type: "text"; delta: string }
   | { type: "usage"; turn: number; usage: Usage }
   | { type: "tool-start"; call: ToolCall }
-  | { type: "tool-end"; call: ToolCall; output: string }
+  | { type: "tool-end"; call: ToolCall; output: string; skipped?: true }
   | { type: "end"; status: Status };
 
 export interface ToolInvocation {
@@ -157,6 +157,8 @@ export interface Options {
 }
 export interface Result {
   status: Status;
+  /** The limit that stopped this run or its enclosing turn, when known. */
+  limit?: "requests" | "calls" | "deadline" | "resume";
   text: string;
   messages: Message[];
   turns: number;
@@ -202,6 +204,20 @@ function registry(tools: ToolList) {
   return entries;
 }
 
+const skippedOutput = "Not executed. Reassess after new instructions.";
+
+// Let a control release its reservation without treating a changed instruction
+// as a denied call. Only this internal signal can bypass stop-on-error.
+class Superseded extends ToolError {
+  constructor() {
+    super({
+      code: "SUPERSEDED",
+      message: skippedOutput,
+      outcome: "not-executed",
+    });
+  }
+}
+
 async function controlled<O>(
   tool: RegisteredTool,
   call: ToolCall,
@@ -226,9 +242,8 @@ async function controlled<O>(
   const authorize = async () => {
     signal.throwIfAborted();
     if (
-      (options.authorize &&
-        (await options.authorize(structuredClone(call), signal)) !== true) ||
-      interrupted?.()
+      options.authorize &&
+      (await options.authorize(structuredClone(call), signal)) !== true
     )
       throw new ToolError({
         code: "DENIED",
@@ -236,6 +251,7 @@ async function controlled<O>(
         outcome: "not-executed",
       });
     signal.throwIfAborted();
+    if (interrupted?.()) throw new Superseded();
   };
   let started = false;
   const result = await options.control({
@@ -453,7 +469,8 @@ async function execute(prompt: string, options: Options): Promise<Result> {
         }
         return finish("completed", reply.text);
       }
-      if (calls + batch.length > maxCalls) return finish("limited");
+      if (calls + batch.length > maxCalls)
+        return { ...finish("limited"), limit: "calls" };
       const ids = new Set<string>();
       const plan = batch.map((call) => {
         if (typeof call.id !== "string" || !call.id.trim() || ids.has(call.id))
@@ -490,7 +507,7 @@ async function execute(prompt: string, options: Options): Promise<Result> {
             role: "tool",
             name: call.name,
             id: call.id,
-            text: "Not executed. Reassess after new instructions.",
+            text: skippedOutput,
           });
         if (changed() || options.pauseAfterTools?.()) {
           skip();
@@ -534,6 +551,17 @@ async function execute(prompt: string, options: Options): Promise<Result> {
           output = render(tool, value);
         } catch (error) {
           signal.throwIfAborted();
+          if (error instanceof Superseded) {
+            calls--;
+            skip();
+            emit({
+              type: "tool-end",
+              call: structuredClone(call),
+              output: skippedOutput,
+              skipped: true,
+            });
+            continue;
+          }
           if (options.toolErrors !== "return") throw error;
           output = JSON.stringify(failure(error));
         }
@@ -550,7 +578,7 @@ async function execute(prompt: string, options: Options): Promise<Result> {
       if (changed()) append();
       else if (options.pauseAfterTools?.()) return finish("waiting");
     }
-    return finish("limited");
+    return { ...finish("limited"), limit: "requests" };
   } catch (error) {
     if (signal.aborted) return finish("cancelled");
     return finish(

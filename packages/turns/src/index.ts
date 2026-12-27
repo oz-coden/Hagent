@@ -95,14 +95,13 @@ async function step(
     manual = t.instructions.length > 0;
   if (t.status !== "running" && t.status !== "waiting")
     throw Error("Inactive turn");
-  if (
-    expired(t, now()) ||
-    (wake && !manual && t.resumes >= t.limits.maxResumes)
-  ) {
+  const timedOut = expired(t, now());
+  if (timedOut || (wake && !manual && t.resumes >= t.limits.maxResumes)) {
     t.status = "limited";
     delete t.wake;
     return {
       status: "limited",
+      limit: timedOut ? "deadline" : "resume",
       messages: t.messages,
       text: "",
       usage: [],
@@ -226,8 +225,10 @@ async function step(
   });
   const continued = result.messages[t.messages.length];
   if (wake && continued?.role === "user") continued.additional = true;
-  if (deadlineSignal?.aborted && !options.signal?.aborted)
+  if (deadlineSignal?.aborted && !options.signal?.aborted) {
     result.status = "limited";
+    result.limit = "deadline";
+  }
   t.requests += result.turns;
   t.calls += result.calls;
   t.status = result.status;

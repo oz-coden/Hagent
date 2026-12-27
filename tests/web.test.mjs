@@ -694,7 +694,132 @@ test("temporary web requests respect the host turn budget", async (t) => {
     ["completed", "failed", "limited"].includes(map.get(id)?.tasks[0]?.status),
   );
   assert.equal(chats.find((c) => c.id === id).tasks[0].status, "limited");
+  assert.equal(chats.find((c) => c.id === id).tasks[0].limit, "requests");
   assert.equal(calls, 0);
+});
+
+test("restored Web history keeps follow-ups with the original task across edits", async (t) => {
+  const id = "chat";
+  const history = [
+    { role: "user", text: "first" },
+    { role: "assistant", text: "initial reply" },
+    { role: "user", text: "clarify", additional: true },
+    { role: "assistant", text: "final reply" },
+    { role: "user", text: "second" },
+    { role: "assistant", text: "later reply" },
+  ];
+  const tasks = ["first", "second"].map(prompt => ({
+    id: prompt, prompt, createdAt: 0, status: "completed", turns: [], artifacts: [],
+  }));
+  const store = new Map([[id, { id, format: 1, history, tasks }]]);
+  const seen = [];
+  const web = await serveWeb({
+    store,
+    agent: () => ({
+      model: "test",
+      provider: {
+        capabilities,
+        async generate({ messages }) {
+          seen.push(messages.slice(0, -1));
+          return { text: "ok" };
+        },
+      },
+    }),
+  });
+  t.after(() => web.close());
+  const { request, submit, waitFor } = client(web);
+  for (const action of ["branch", "side", "rewind"]) {
+    const res = await request("/history", {
+      action, conversationId: id, taskId: "first", lastTaskId: "second",
+    });
+    assert.equal(res.status, 200, action);
+    await submit("new", (await res.json()).conversationId);
+    await waitFor(done);
+    assert.deepEqual(seen.at(-1), history.slice(0, 4), action);
+  }
+});
+
+test("repeated Web continuations preserve steering and exclude only dispatched tools", async (t) => {
+  const seen = [], effects = [];
+  const web = await serveWeb({
+    agent: ({ prompt, conversationId }) => ({
+      model: "test",
+      maxTurns: 1,
+      async control({ execute }) {
+        if (prompt === "research") {
+          const res = await api.request("/tasks", {
+            prompt: "this year only", conversationId, follow: true,
+          });
+          assert.equal(res.status, 202);
+        }
+        return execute();
+      },
+      tools: [{
+        name: "search", description: "", parameters: { type: "object" },
+        execute() {
+          effects.push(prompt);
+          return "search result";
+        },
+      }],
+      provider: {
+        capabilities,
+        async generate({ messages, tools }) {
+          seen.push({ text: messages.at(-1).text, names: tools.map(t => t.name) });
+          if (prompt === "finish") return { text: "done" };
+          return { text: "", calls: [{ name: "search", id: "1", args: {} }] };
+        },
+      },
+    }),
+  });
+  t.after(() => web.close());
+  const api = client(web);
+  let resume;
+  for (const prompt of ["research", "Japanese sources only", "finish"]) {
+    const res = await api.request("/tasks", { prompt, ...resume });
+    assert.equal(res.status, 202);
+    const { conversationId, taskId } = await res.json();
+    const chats = await api.waitFor(map =>
+      ["limited", "failed", "completed"].includes(map.get(conversationId)?.tasks.at(-1)?.status),
+    );
+    const task = chats[0].tasks.at(-1);
+    assert.equal(task.status, prompt === "finish" ? "completed" : "limited");
+    if (task.status === "limited") assert.equal(task.limit, "requests");
+    resume = { conversationId, resumeFrom: taskId };
+  }
+  assert.deepEqual(effects, ["Japanese sources only"]);
+  assert.deepEqual(seen.map(s => s.names), [["search"], ["search"], []]);
+  assert.match(seen[2].text, /research.*this year only.*Japanese sources only.*search result.*finish/s);
+});
+
+test("Web reports the limit that stopped the run, including ties", async (t) => {
+  const effects = [];
+  const web = await serveWeb({
+    agent: ({ prompt }) => ({
+      model: "test",
+      maxTurns: prompt === "zero" ? 0 : 1,
+      maxCalls: prompt === "batch" ? 0 : 1,
+      tools: [{
+        name: "work", description: "", parameters: { type: "object" },
+        execute: () => effects.push(prompt),
+      }],
+      provider: {
+        capabilities,
+        async generate() {
+          return { text: "", calls: [{ name: "work", id: "1", args: {} }] };
+        },
+      },
+    }),
+  });
+  t.after(() => web.close());
+  const { submit, waitFor } = client(web);
+  for (const [prompt, limit] of [
+    ["zero", "requests"], ["last", "requests"], ["batch", "calls"],
+  ]) {
+    const { conversationId: id } = await submit(prompt);
+    const chats = await waitFor(map => map.get(id)?.tasks[0]?.status === "limited");
+    assert.equal(chats.find(c => c.id === id).tasks[0].limit, limit);
+  }
+  assert.deepEqual(effects, ["last"]);
 });
 
 test("Manual and automatic compact preserve searchable originals and respect rewind", async (t) => {
