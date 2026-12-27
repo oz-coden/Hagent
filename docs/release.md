@@ -40,7 +40,26 @@ release:check はビルド、回帰試験、個別導入、外部の型検査と
 
 [公開ワークフロー](../.github/workflows/npm-publish.yml) は main の CI が成功したコミットだけを扱います。通常の push や PR で npm へ送信することはありません。Actions の npm release で main を選び、既定の check を実行すると、検証と配布物の保存だけを行います。
 
-### 新規パッケージを含むリリース
+### 新規パッケージの仮登録と Trusted Publishing
+
+初回から正式版を GitHub Actions で公開する場合は、先に名前を確保して発行元を登録します。実行者には `@hagent` のパッケージ作成権限と npm の二要素認証が必要です。GitHub への npm トークンの登録は不要です。
+
+1. 新しいチェックアウトで検証した `plan.json` を使い、[登録対象](../scripts/npm-registration.mjs) に製品タグ、新しいパッケージ名、版、SHA-512 を指定します。この変更を含む main で配布物が変わっていないことを確認します。登録対象はリリースごとに明示します。
+2. そのコミットのルートで次のコマンドを実行します。1 行目は公開情報の確認、2 行目は反映です。依存関係のインストールは不要です。Windows PowerShell では `npx.cmd` を使います。
+
+```sh
+npx --yes npm@11.21.3 run bootstrap:npm
+npx --yes npm@11.21.3 run bootstrap:npm -- --apply
+```
+
+3. ログインや二要素認証は手元の対話端末で行います。出力をパイプやファイルへ転送しないでください。適用時は npm の出力形式を検査するため npm 11.21.3 を使用します。新しい名前については一時ディレクトリに作った package.json だけを `0.0.0-bootstrap.0`、タグ `bootstrap` でステージします。[npm が公開する仮の版](https://docs.npmjs.com/staged-publishing/) は `0.0.0-stage` です。コマンドは `oz-coden/Hagent` の `npm-publish.yml` へ直接公開の権限を設定し、再取得して照合します。既存の異なる発行元や別のステージがあれば停止します。中断時は状態を確認して同じコマンドを再実行できます。
+4. **仮登録用のステージは承認せず、正式版の公開確認まで保留します。** [異なるバージョンは直接公開できます](https://docs.npmjs.com/cli/v11/commands/npm-stage/)。発行元の登録から 2 日以内に対象コミットの GitHub Release を公開し、confirm の成功を確認します。承認待ちに残った対象の `0.0.0-bootstrap.0`、タグ `bootstrap` だけを npm で Reject します。
+
+仮の版から直接公開できるのは登録対象と製品タグ、名前、版、SHA-512 が一致する場合だけです。未登録の名前には直接公開しません。発行元の設定は手元のコマンドと公開時の npm 認証で確認します。
+
+### 正式な配布物をステージして承認する場合
+
+初回の正式版を npm でレビューしてから公開する方式です。同じ版のリリースで仮登録用の手順と併用しないでください。
 
 新規登録と既存パッケージの更新を同時に扱えます。正式な GitHub Release を作る前に、対象の main で以下を実施します。stage は未公開の版すべてを依存順に登録します。公開済みの版は latest と SHA-512 が一致する場合に限りスキップします。承認が終わるまで対象コミットと配布内容を固定してください。
 
@@ -49,11 +68,11 @@ release:check はビルド、回帰試験、個別導入、外部の型検査と
 3. npm の Staged Packages で名前、版、公開範囲、タグと配布物を確認し、二要素認証で承認します。個別に承認する場合は plan.json の依存順を守り、生成先の依存パッケージを利用できるようになってから @hagent/create を最後に承認します。終了後はトークンを失効させて Secret を削除します。
 4. 途中で停止した場合は npm 側と plan.json の順序を照合し、先頭から連続して登録済みの分を確認してから、最初の未登録名（例 `@hagent/core`）を resume に指定します。応答が不明な送信は先に npm 側を確認してください。
 
-承認後は npm への反映を確認し、同じコミットを正式リリースに指定します。直接公開の事前検査では、未登録または仮登録だけのパッケージが残っていれば、送信を始める前に停止します。既存パッケージの Trusted Publisher 設定の有無までは検査できません。
+承認後は npm への反映を確認し、同じコミットを正式リリースに指定します。この方式では実際に公開する版の承認を先に済ませます。
 
 ### 次回以降の自動公開を有効にする
 
-初回の公開後、次のバージョンを公開する直前に各パッケージの npm Settings で Trusted Publisher を追加します。GitHub Actions を選び、所有者は `oz-coden`、リポジトリ名は `Hagent`、ファイル名は `npm-publish.yml`、Environment は空欄に設定します。直接公開（npm publish）を許可します。dist-tag の個別変更は不要です。追加パッケージも初回登録と設定が必要です。[新しい設定は2日以内に初回の公開を成功させる必要があります](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)。既に公開された版の照合だけでは有効化されません。
+初回の配布物を手動承認した場合は、次のバージョンを公開する直前に各パッケージの npm Settings で Trusted Publisher を追加します。仮登録で設定済みの発行元を追加し直す必要はありません。GitHub Actions を選び、所有者は `oz-coden`、リポジトリ名は `Hagent`、ファイル名は `npm-publish.yml`、Environment は空欄に設定します。直接公開（npm publish）を許可します。dist-tag の個別変更は不要です。追加パッケージも初回登録と設定が必要です。[新しい設定は2日以内に初回の公開を成功させる必要があります](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry)。既に公開された版の照合だけでは有効化されません。
 
 npm CLI で設定する場合は、ログインした端末で次のコマンドを各パッケージについて実行できます。既存設定は `npm trust list @hagent/core` で確認できます。
 

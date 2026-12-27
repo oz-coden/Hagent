@@ -6,7 +6,12 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 
-const registry = "https://registry.npmjs.org/";
+import {
+  registry,
+  registrations,
+  reservedForRelease,
+} from "./npm-registration.mjs";
+
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 function compare(a, b) {
   assert.match(a, stable);
@@ -64,6 +69,13 @@ export function validate(dir, tag, mode) {
     }
     expected.delete(name);
   }
+  for (const target of registrations(tag)) {
+    const pack = plan.find((entry) => entry.name === target.name);
+    assert(
+      pack?.version === target.version && pack.integrity === target.integrity,
+      "Review the first release archive for " + target.name,
+    );
+  }
   return plan;
 }
 async function lookup(name) {
@@ -93,16 +105,21 @@ export function published(p, data) {
   assert.equal(latest, p.version, p.name + " unexpected latest");
   return true;
 }
-export async function deliver(plan, mode, read, send) {
+export async function deliver(plan, mode, read, send, tag) {
   assert.ok(mode === "stage" || mode === "publish");
   const pending = [];
   const unregistered = [];
+  const initial = new Set(registrations(tag).map((p) => p.name));
   for (const p of plan) {
     const data = await read(p.name);
     if (published(p, data)) continue;
-    // An initial version can be any stable version, even in a mixed release.
+    // New OIDC grants are scoped to a specific tag, package and archive.
     const latest = data?.["dist-tags"]?.latest;
-    if (mode === "publish" && (!latest || latest === "0.0.0-stage"))
+    if (
+      mode === "publish" &&
+      (initial.has(p.name) || !latest || latest === "0.0.0-stage") &&
+      !reservedForRelease(tag, p, data)
+    )
       unregistered.push(p.name);
     pending.push(p);
   }
@@ -184,7 +201,7 @@ if (
         ? plan.findIndex((p) => p.name === process.env.RESUME)
         : 0;
     assert.ok(start >= 0, "Unknown resume package");
-    await deliver(plan.slice(start), mode, lookup, (p) => {
+    const send = (p) => {
       const file = join(dir, p.filename);
       assert.equal(digest(file), p.integrity);
       console.log(mode, p.name, p.version);
@@ -201,6 +218,7 @@ if (
         ],
         { stdio: "inherit" },
       );
-    });
+    };
+    await deliver(plan.slice(start), mode, lookup, send, tag);
   }
 }
