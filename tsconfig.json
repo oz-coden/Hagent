@@ -99,6 +99,12 @@
     },
     {
       "path": "packages/model-registry"
+    },
+    {
+      "path": "packages/tool-files"
+    },
+    {
+      "path": "packages/mcp-client"
     }
   ]
 }

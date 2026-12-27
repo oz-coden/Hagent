@@ -47,6 +47,8 @@ npm start -- "こんにちは"
 | 決まった時刻の処理 | [scheduler](../packages/scheduler) 単体。Agent の再開には [turns](../packages/turns)、宛先別の配送には [delivery](../packages/delivery) | [予約例](../examples/reminders.mjs)。定型通知だけならモデルは不要 |
 | 条件に応じた天気通知 | [tool-weather](../packages/tool-weather) ＋ scheduler ＋ [sandbox](../packages/sandbox) | [天気の例](../examples/scheduled-program.mjs)。ホストが予報取得・要約・通知の権限を設定 |
 | 隔離された JavaScript | sandbox ＋ [sandbox-manager](../packages/sandbox-manager) ＋ [sandbox-quickjs](../packages/sandbox-quickjs) | Linux の前提を確認してリポジトリで `npm run sandbox:setup`。一般のアプリ生成とは独立 |
+| ディレクトリ内の読み取り・検索・編集 | [tool-files](../packages/tool-files) | CLI の `--files DIR` で読み取り、`--write-files` で作成・編集も許可 |
+| MCP サーバーの Tool を使う | [mcp-client](../packages/mcp-client) | [CLI の設定例](../README.md#cli-で開発を依頼する)。stdio と Streamable HTTP に対応 |
 | 信頼済み環境でのコマンド実行 | [tool-shell](../packages/tool-shell) | [開発例](../examples/web-develop.mjs)。実行ユーザーの権限で動作し、cwd の外にもアクセスできる |
 
 ### 既存アプリに Tool を追加する例
