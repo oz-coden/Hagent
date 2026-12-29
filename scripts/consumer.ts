@@ -8,6 +8,7 @@ import { toolControl } from "@hagent/tool-control";
 import { cli } from "@hagent/interface-cli";
 import { openai, openaiResponses } from "@hagent/provider-openai";
 import { openrouter } from "@hagent/provider-openrouter";
+import { moderateText, openaiModeration } from "@hagent/moderation";
 import { gemini } from "@hagent/provider-gemini";
 import { fileTools, readOperations, writeOperations } from "@hagent/tool-files";
 import { connectMcp } from "@hagent/mcp-client";
@@ -322,6 +323,10 @@ export function configuredProviders() {
   openrouter({ apiKey: "demo", provider: { zdr: "true" } });
   return [
     openrouter(options),
+    moderateText(openrouter(options), {
+      classify: openaiModeration({ apiKey: "moderation-demo" }),
+      decide: result => result.flagged ? "review" : "allow",
+    }),
     gemini({ apiKey: "demo", parameters: { generationConfig: { topP: 0.7 } } }),
     openaiResponses({
       apiKey: "demo",

@@ -105,6 +105,9 @@
     },
     {
       "path": "packages/mcp-client"
+    },
+    {
+      "path": "packages/moderation"
     }
   ]
 }

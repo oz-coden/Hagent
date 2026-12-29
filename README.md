@@ -207,6 +207,7 @@ else console.error(result.status, result.error?.message);
 | [`@hagent/interface-web`](packages/interface-web/README.md) | `serveWeb` でブラウザから会話・タスクを操作。 |
 | [`@hagent/storage-sqlite`](packages/storage-sqlite/README.md) | `sqlite` で JSON データをローカルに永続化。 |
 | [`@hagent/accounting`](packages/accounting/README.md) | `accounting` で利用実績を記録。`createBudget` で実行前の予約と実行後の精算を管理。 |
+| [`@hagent/moderation`](packages/moderation/README.md) | `moderateText` でテキスト入出力を検査し、許可された回答だけを返す。分類器と判定規則を選択可能。 |
 | [`@hagent/metrics`](packages/metrics/README.md) | Tool・モデル・検索先の試行結果を選択した単位で集計。履歴と SQLite 保存は任意。 |
 | [`@hagent/memory`](packages/memory/README.md) | `memory` と `memoryTools` で長期記憶を利用。任意の `memoryContext` で参照と回答後の抽出を構成。 |
 | [`@hagent/interface-discord`](packages/interface-discord/README.md) | `createDiscordInterface` で既存の Client に接続。`toolCommand` はモデルを使わずに Tool を実行。 |

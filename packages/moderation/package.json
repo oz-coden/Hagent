@@ -1,0 +1,32 @@
+{
+  "name": "@hagent/moderation",
+  "version": "0.1.0",
+  "description": "Text moderation for Hagent providers with pluggable classifiers and policies",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "^24.24.0 || ^26.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oz-coden/Hagent.git",
+    "directory": "packages/moderation"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "peerDependencies": {
+    "@hagent/core": "^0.1.3"
+  }
+}
