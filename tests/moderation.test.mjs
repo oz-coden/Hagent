@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { run } from "@hagent/core";
-import { openai } from "@hagent/provider-openai";
+import { openai, openaiResponses } from "@hagent/provider-openai";
 import { openrouter } from "@hagent/provider-openrouter";
 import {
   moderateText,
@@ -325,4 +325,54 @@ test("moderation timeout aborts fetch and fails closed", async () => {
     moderateText(fake(assert.fail), { classify }).generate(request()),
     { reason: "unavailable" },
   );
+});
+
+test("Responses deltas and encrypted reasoning stay private across turns", async () => {
+  let i = 0;
+  const provider = moderateText(
+    openaiResponses({
+      apiKey: "demo",
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        assert.equal(body.store, false);
+        assert.doesNotMatch(init.body, /secret/);
+        if (i++)
+          assert.deepEqual(body.input[1], {
+            role: "assistant",
+            content: "answer",
+          });
+        const frames = [
+          { type: "response.output_text.delta", delta: "secret draft" },
+          {
+            type: "response.completed",
+            response: {
+              status: "completed",
+              output: [
+                { type: "reasoning", encrypted_content: "secret data" },
+                {
+                  type: "message",
+                  content: [{ type: "output_text", text: "answer" }],
+                },
+              ],
+            },
+          },
+        ];
+        return new Response(
+          frames
+            .map((frame) => "data: " + JSON.stringify(frame) + "\n\n")
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    }),
+    { classify: async () => clean },
+  );
+  const events = [];
+  const options = { provider, model, onEvent: (e) => events.push(e) };
+  const first = await run("hi", options);
+  const next = await run("again", { ...options, history: first.messages });
+  assert.equal(first.text, "answer");
+  assert.equal(next.text, "answer");
+  assert.equal(i, 2);
+  assert.doesNotMatch(JSON.stringify([first, next, events]), /secret/);
 });
