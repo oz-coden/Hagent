@@ -222,3 +222,24 @@ test("publisher inspection reads only completed trust records and ignores intera
   );
   await assert.rejects(inspect(), /Could not verify/);
 });
+
+test("v0.2.20 permits only the reviewed moderation archive over a reservation", async () => {
+  const release = "v0.2.20";
+  const packs = registrations(release);
+  assert.deepEqual(packs.map(({ name, version }) => [name, version]), [
+    ["@hagent/moderation", "0.1.0"],
+  ]);
+  const sent = [];
+  await deliver(packs, "publish", reserved, (p) => sent.push(p), release);
+  assert.deepEqual(sent, packs);
+  for (const [candidate, version] of [
+    [{ ...packs[0], integrity: "changed" }, release],
+    [packs[0], "v0.2.21"],
+    [a, release],
+  ]) {
+    await assert.rejects(
+      deliver([candidate], "publish", reserved, assert.fail, version),
+      /Stage and approve/,
+    );
+  }
+});
