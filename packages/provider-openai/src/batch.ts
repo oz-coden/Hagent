@@ -37,6 +37,17 @@ export interface OpenAIBatchJob {
   errors: { code: string; line: number | null }[];
 }
 
+export interface OpenAIBatchPage {
+  jobs: OpenAIBatchJob[];
+  /** Cursor from the unfiltered page, even if no Responses jobs matched. */
+  nextAfter: string | null;
+}
+
+export type OpenAIBatchRecovery =
+  | { status: "not_found" }
+  | { status: "found"; job: OpenAIBatchJob }
+  | { status: "ambiguous"; ids: string[] };
+
 export type OpenAIBatchResult = {
   customId: string;
   statusCode: number | null;
@@ -244,6 +255,32 @@ export function openaiBatch({
     return res;
   }
 
+  async function page(
+    { after, limit = 20 }: { after?: string; limit?: number } = {},
+    signal = AbortSignal.timeout(120_000),
+  ): Promise<OpenAIBatchPage> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new RangeError("Expected a batch page size between 1 and 100");
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (after !== undefined) params.set("after", id(after, "batch"));
+    const response = await request("batches?" + params, signal);
+    const data = parse(await response.text());
+    signal.throwIfAborted();
+    if (!Array.isArray(data.data) || typeof data.has_more !== "boolean")
+      throw new Error("Invalid batch page");
+    const all = list(data.data);
+    const jobs: OpenAIBatchJob[] = [];
+    for (const entry of all) {
+      id(entry.id, "batch");
+      if (required(entry.endpoint) === endpoint) jobs.push(job(entry));
+    }
+    if (!data.has_more) return { jobs, nextAfter: null };
+    const nextAfter = id(data.last_id, "batch");
+    if (nextAfter !== all.at(-1)?.id || nextAfter === after)
+      throw new Error("Invalid batch cursor");
+    return { jobs, nextAfter };
+  }
+
   async function read(batchId: string, signal: AbortSignal, cancel = false) {
     const path = "batches/" + id(batchId, "batch");
     const res = cancel
@@ -280,8 +317,51 @@ export function openaiBatch({
     retrieve(batchId: string, signal = AbortSignal.timeout(120_000)) {
       return read(batchId, signal);
     },
-    cancel(batchId: string, signal = AbortSignal.timeout(120_000)) {
-      return read(batchId, signal, true);
+    list: page,
+    /** Read-only reconciliation of an uncertain create. Never resend a paid request. */
+    async recover(
+      inputFileId: string,
+      signal = AbortSignal.timeout(120_000),
+    ): Promise<OpenAIBatchRecovery> {
+      id(inputFileId, "file");
+      const matches = new Map<string, OpenAIBatchJob>();
+      const cursors = new Set<string>();
+      let after: string | null = null;
+      do {
+        const { jobs, nextAfter }: OpenAIBatchPage = await page(
+          after ? { after, limit: 100 } : { limit: 100 },
+          signal,
+        );
+        for (const item of jobs) {
+          if (item.inputFileId === inputFileId) matches.set(item.id, item);
+        }
+        if (nextAfter && cursors.has(nextAfter))
+          throw new Error("Repeated batch cursor");
+        if (nextAfter) cursors.add(nextAfter);
+        after = nextAfter;
+      } while (after);
+      const first = matches.values().next().value;
+      if (!first) return { status: "not_found" };
+      if (matches.size > 1)
+        return { status: "ambiguous", ids: [...matches.keys()] };
+      return { status: "found", job: first };
+    },
+    async cancel(
+      target: string | Pick<OpenAIBatchJob, "id" | "inputFileId">,
+      signal = AbortSignal.timeout(120_000),
+    ) {
+      const batchId = typeof target === "string" ? target : target.id;
+      const expected =
+        typeof target === "string" ? null : id(target.inputFileId, "file");
+      const current = await read(batchId, signal);
+      if (expected && current.inputFileId !== expected)
+        throw new Error("Input file ID mismatch");
+      if (current.status !== "validating" && current.status !== "in_progress")
+        return current;
+      const cancelled = await read(batchId, signal, true);
+      if (current.inputFileId !== cancelled.inputFileId)
+        throw new Error("Input file ID mismatch");
+      return cancelled;
     },
     async *results(
       batchId: string,

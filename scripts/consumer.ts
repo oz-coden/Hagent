@@ -363,7 +363,14 @@ models.choices("user");
 export async function batchConsumer(input: OpenAIBatchInput, signal: AbortSignal) {
   const batch = openaiBatch({ apiKey: "demo" });
   const file: File = openaiBatchFile(input);
-  const job = await batch.create(await batch.upload(input, signal), signal);
+  const inputFileId = await batch.upload(input, signal);
+  const job = await batch.create(inputFileId, signal);
+  const page = await batch.list({ limit: 10 }, signal);
+  if (page.nextAfter) await batch.list({ after: page.nextAfter }, signal);
+  const recovered = await batch.recover(inputFileId, signal);
+  if (recovered.status === "found" && recovered.job.id === job.id) {
+    await batch.retrieve(recovered.job.id, signal);
+  }
   const items = new Map<string, string>();
   for await (const row of batch.results(job.id, signal)) {
     items.set(row.customId, row.ok ? row.text : row.code);

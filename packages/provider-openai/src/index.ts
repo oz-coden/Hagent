@@ -11,5 +11,7 @@ export {
   openaiBatchFile,
   type OpenAIBatchInput,
   type OpenAIBatchJob,
+  type OpenAIBatchPage,
+  type OpenAIBatchRecovery,
   type OpenAIBatchResult,
 } from "./batch.js";
