@@ -9,6 +9,16 @@ const placeholder = "0.0.0-stage";
 // Only reviewed first releases may publish over an npm name reservation.
 // An absent package or a version bump alone never opts a package in.
 export function registrations(tag) {
+  if (tag === "v0.2.20") {
+    return [
+      {
+        name: "@hagent/moderation",
+        version: "0.1.0",
+        integrity:
+          "sha512-342PcAQMar8ixPt278nzFwHmuJPXgFKDNJZspo4HH9ot2BeL6vZzkV5Nm6+Y/9RmN45e7/RkfkBUJOQGyVLrzA==",
+      },
+    ];
+  }
   if (tag !== "v0.2.18") return [];
   return [
     {
