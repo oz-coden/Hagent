@@ -122,6 +122,7 @@ test("invalid input and cancellation before send never reach the network", async
 test("inspect status, retrieve validation errors and request cancellation without polling", async () => {
   const { api, calls } = mock(
     { ...job, status: "in_progress" },
+    { ...job, status: "in_progress" },
     { ...job, status: "cancelling" },
     {
       ...job,
@@ -138,6 +139,7 @@ test("inspect status, retrieve validation errors and request cancellation withou
   assert.deepEqual(
     calls.map((c) => [c.method ?? "GET", c.path]),
     [
+      ["GET", "batches/batch_123"],
       ["GET", "batches/batch_123"],
       ["POST", "batches/batch_123/cancel"],
       ["GET", "batches/batch_123"],
@@ -288,4 +290,154 @@ test("an aborted download does not return buffered remaining rows", async () => 
   assert.equal((await rows.next()).value.customId, "b");
   controller.abort();
   await assert.rejects(rows.next(), { name: "AbortError" });
+});
+
+test("cancel checks identity, endpoint and optional file before any write", async () => {
+  for (const change of [
+    { id: "batch_wrong" },
+    { endpoint: "/v1/embeddings" },
+    { input_file_id: "file-other" },
+    { status: "unknown" },
+  ]) {
+    const { api, calls } = mock({ ...job, status: "in_progress", ...change });
+    await assert.rejects(
+      api.cancel({ id: job.id, inputFileId: job.input_file_id }),
+    );
+    assert.deepEqual(
+      calls.map((c) => c.method ?? "GET"),
+      ["GET"],
+    );
+  }
+  const { api, calls } = mock(new Response(null, { status: 403 }));
+  await assert.rejects(api.cancel(job.id), /403/);
+  assert.equal(calls.length, 1);
+});
+
+test("cancel skips inactive jobs and checks the identity after the request", async () => {
+  for (const status of [
+    "completed",
+    "expired",
+    "cancelled",
+    "cancelling",
+    "failed",
+    "finalizing",
+  ]) {
+    const { api, calls } = mock({ ...job, status });
+    assert.equal((await api.cancel(job.id)).status, status);
+    assert.deepEqual(
+      calls.map((c) => c.method ?? "GET"),
+      ["GET"],
+    );
+  }
+  const { api, calls } = mock(
+    { ...job, status: "validating" },
+    { ...job, status: "cancelling", input_file_id: "file-2" },
+  );
+  await assert.rejects(
+    api.cancel({ id: job.id, inputFileId: "file-1" }),
+    /mismatch/,
+  );
+  assert.deepEqual(
+    calls.map((c) => c.method ?? "GET"),
+    ["GET", "POST"],
+  );
+});
+
+test("aborting between preflight and cancel prevents the POST", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const api = openaiBatch({
+    apiKey: "stub",
+    fetch: async () => {
+      calls++;
+      controller.abort();
+      return Response.json({ ...job, status: "in_progress" });
+    },
+  });
+  await assert.rejects(api.cancel(job.id, controller.signal), {
+    name: "AbortError",
+  });
+  assert.equal(calls, 1);
+});
+
+const other = { ...job, id: "batch_other", endpoint: "/v1/embeddings" };
+const page = (data, has_more = false) => ({
+  data,
+  has_more,
+  last_id: data.at(-1)?.id ?? null,
+});
+
+test("list paginates on the raw page and skips unrelated endpoints", async () => {
+  const { api, calls } = mock(page([other], true), page([job]));
+  const first = await api.list();
+  assert.deepEqual(first, { jobs: [], nextAfter: other.id });
+  const next = await api.list({ limit: 1, after: first.nextAfter });
+  assert.equal(next.jobs[0].id, job.id);
+  assert.equal(next.nextAfter, null);
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    ["batches?limit=20", "batches?limit=1&after=batch_other"],
+  );
+  for (const options of [
+    { limit: 0 },
+    { limit: 101 },
+    { limit: 2.5 },
+    { after: "batch_x?" },
+  ])
+    await assert.rejects(api.list(options));
+  assert.equal(calls.length, 2);
+});
+
+test("a lost create response can be recovered by file without a second POST", async () => {
+  const { api, calls } = mock(
+    new Response(null, { status: 504 }),
+    page([other], true),
+    page([job]),
+  );
+  await assert.rejects(api.create("file-1"), /504/);
+  const recovered = await api.recover("file-1");
+  assert.equal(recovered.status, "found");
+  assert.equal(recovered.job.id, job.id);
+  assert.deepEqual(
+    calls.map((c) => c.method ?? "GET"),
+    ["POST", "GET", "GET"],
+  );
+});
+
+test("unmatched and ambiguous batches never pick a job or resend", async () => {
+  const { api, calls } = mock(
+    page([other, job]),
+    page([job], true),
+    page([{ ...job, id: "batch_2" }]),
+  );
+  assert.deepEqual(await api.recover("file-other"), { status: "not_found" });
+  assert.deepEqual(await api.recover("file-1"), {
+    status: "ambiguous",
+    ids: [job.id, "batch_2"],
+  });
+  assert.ok(calls.every((c) => !c.method));
+  await assert.rejects(api.recover("invalid"), /Invalid/);
+  await assert.rejects(api.recover("file-1", AbortSignal.abort()), {
+    name: "AbortError",
+  });
+  assert.equal(calls.length, 3);
+});
+
+test("malformed pages, partial scans and cursor loops cannot look like recovery", async () => {
+  for (const pages of [
+    [{ has_more: false }],
+    [{ data: [] }],
+    [page([], true)],
+    [page([{ id: "batch_x" }])],
+    [page([job], true), new Response(null, { status: 429 })],
+    [page([job], true), page([other], true), page([job], true)],
+    [page([job], true), page([job], true)],
+  ]) {
+    const { api, calls } = mock(...pages);
+    await assert.rejects(
+      api.recover("file-1"),
+      /Invalid|Expected|Repeated|429/,
+    );
+    assert.ok(calls.every((c) => !c.method));
+  }
 });

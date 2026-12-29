@@ -27,14 +27,29 @@ export interface OperationStore {
   transaction<T>(edit: (rows: Map<string, Operation>) => T): T | Promise<T>;
 }
 
+function synchronous<T>(value: T): T {
+  if (typeof (value as { then?: unknown } | null)?.then === "function") {
+    void Promise.resolve(value).catch(() => {});
+    throw TypeError("Expected a synchronous callback");
+  }
+  return value;
+}
+
 export function memoryStore(): OperationStore {
   let rows = new Map<string, Operation>();
+  let editing = false;
   return {
     transaction(edit) {
-      const next = structuredClone(rows);
-      const result = edit(next);
-      rows = next;
-      return result;
+      if (editing) throw Error("Nested transaction");
+      editing = true;
+      try {
+        const next = structuredClone(rows);
+        const result = synchronous(edit(next));
+        rows = next;
+        return result;
+      } finally {
+        editing = false;
+      }
     },
   };
 }
@@ -58,7 +73,7 @@ export function sqliteStore(db: SQLiteConnection): OperationStore {
         );
         const rows = new Map<string, Operation>();
         for (const [id, text] of original) rows.set(id, JSON.parse(text));
-        const result = edit(rows);
+        const result = synchronous(edit(rows));
         for (const id of original.keys()) if (!rows.has(id)) remove.run(id);
         for (const [id, row] of rows) {
           const text = JSON.stringify(row);

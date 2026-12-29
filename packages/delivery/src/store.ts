@@ -11,14 +11,29 @@ import type { State, Store } from "./types.js";
 function initial(): State {
   return { paused: false, items: [] };
 }
+function synchronous<T>(value: T): T {
+  if (typeof (value as { then?: unknown } | null)?.then === "function") {
+    void Promise.resolve(value).catch(() => {});
+    throw TypeError("Expected a synchronous callback");
+  }
+  return value;
+}
+
 export function memoryStore(): Store {
   let state = initial();
+  let editing = false;
   return {
     transaction(edit) {
-      const next = structuredClone(state);
-      const value = edit(next);
-      state = next;
-      return value;
+      if (editing) throw Error("Nested transaction");
+      editing = true;
+      try {
+        const next = structuredClone(state);
+        const result = synchronous(edit(next));
+        state = next;
+        return result;
+      } finally {
+        editing = false;
+      }
     },
   };
 }
@@ -37,7 +52,7 @@ export function sqliteStore(db: SQLiteConnection, name = "default"): Store {
         const row = read.all(name)[0];
         const state: State = row ? JSON.parse(String(row.state)) : initial();
         const before = row ? String(row.state) : JSON.stringify(state);
-        const result = edit(state);
+        const result = synchronous(edit(state));
         const after = JSON.stringify(state);
         if (after !== before) write.run(name, after);
         db.exec("COMMIT");

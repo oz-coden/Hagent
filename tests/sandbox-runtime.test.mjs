@@ -152,8 +152,13 @@ test("wire limits count UTF-16 units, UTF-8 bytes and newline equally for both m
     frames([Buffer.from([123, 34, 255, 34, 58, 49, 125, 10])], 100).next(),
   );
 });
-test("one-shot QuickJS, WASM limits, fresh globals and no host bindings", async (t) => {
+test("QuickJS interrupts a non-terminating program with a short evaluation budget", async (t) => {
   const { runtime } = await connect(t, { limits: { cpuMs: 100 } });
+  await assert.rejects(execute(runtime, "while(true){}"), e => e.failure?.code === "TIMEOUT");
+});
+test("one-shot QuickJS, WASM limits, fresh globals and no host bindings", async (t) => {
+  // Context initialization can consume a short wall-clock budget on a busy host.
+  const { runtime } = await connect(t, { limits: { cpuMs: 1000 } });
   assert.deepEqual(
     await execute(runtime, 'console.log("日本語");globalThis.x=1;6*7'),
     { value: "42", logs: ["日本語"] },

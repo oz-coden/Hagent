@@ -1,6 +1,6 @@
 {
   "name": "@hagent/delivery",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Recoverable, authorized multi-destination delivery for Hagent",
   "publishConfig": {
     "access": "public",

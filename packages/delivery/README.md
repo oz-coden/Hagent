@@ -61,7 +61,7 @@ db.exec("PRAGMA busy_timeout = 1000");
 const store = sqliteStore(db, "outbound");
 ```
 
-既定はメモリです。SQLite はホスト所有の専用接続を使い、同じ名前の状態を BEGIN IMMEDIATE で一括更新します。全履歴を読み書きするため、大量配信には分割または独自の Store を検討してください。transaction は同期的に編集を直列化し、例外時には破棄します。送信前の sending を確定してから外部サービスを呼びます。
+既定はメモリです。SQLite はホスト所有の専用接続を使い、同じ名前の状態を BEGIN IMMEDIATE で一括更新します。全履歴を読み書きするため、大量配信には分割または独自の Store を検討してください。transaction は同期的に編集を直列化し、例外時には破棄します。組み込みストアは入れ子のトランザクションと Promise を返す編集関数を拒否します。送信前の sending を確定してから外部サービスを呼びます。
 
 1. list()、inspect(id)、unresolved(ageMs) で未解決の宛先と revision を確認します。pause() は新しい送信開始を止め、resume() は再開します。送信中の操作は残ります。
 2. sending が残った場合は旧ワーカーの停止を確認します。interrupt(id, target, revision, operator) は状態を unknown にし、設定した再送方針を適用します。照合中に再送したくない場合は先に停止してください。

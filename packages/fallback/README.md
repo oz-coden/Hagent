@@ -51,3 +51,5 @@ await lookup.run("example");
 `runCandidates(models, signal, {run, next, reason, switching})` は配列順に候補を試し、最後の失敗をそのまま伝えます。next は副作用や請求状態を考慮して継続可否を返します。呼び出し単位で状態を分離し、同一モデルの別設定も個別に扱います。
 
 `retryRequest({retries, signal, run, delay})` の run は 0 起点の試行番号と preventRetry を受け取ります。delay は待機時間（ミリ秒）または再試行しない場合に undefined を返します。予算拒否などは preventRetry() でその要求の再試行を止めます。
+
+候補切替中に取り消した場合は次の候補を実行しません。試行中の取消後に結果が返った場合も、呼び出し元には取消理由を伝えます。送信済みのリクエストの成否や費用は別途記録してください。

@@ -1,6 +1,6 @@
 {
   "name": "@hagent/storage-sqlite",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "SQLite document storage for Hagent",
   "publishConfig": {
     "access": "public",

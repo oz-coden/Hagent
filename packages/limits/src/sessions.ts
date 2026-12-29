@@ -1,5 +1,6 @@
 import type { limits } from "./index.js";
 import type { Request } from "./types.js";
+import { synchronous } from "./synchronous.js";
 
 export type SessionStatus = "cancelled" | "expired" | "timed_out" | "failed" | "completed" | "limited";
 export interface SessionResult<T> {
@@ -22,6 +23,12 @@ export interface SessionOptions<J, T> {
   /** Notifications are observational. They cannot retain a slot. */
   event?(job: J, phase: "accepted" | "queued" | "started"): void;
   finish?(job: J, outcome: SessionResult<T>, accepted: boolean): void;
+}
+
+function observe(notify: () => void) {
+  try {
+    void Promise.resolve(notify()).catch(() => {});
+  } catch { /* Notifications cannot strand a ticket. */ }
 }
 
 /** One local admission queue backed by an existing limits gate.
@@ -53,14 +60,12 @@ export function sessionQueue<D extends object, T>(options: SessionOptions<D & {i
       signal?.removeEventListener("abort", cancel);
       jobs.delete(id);
       const result = {id, status, ...value};
-      try {
-        unsubscribe?.();
-        options.finish?.(job, {...result}, accepted);
-      } catch { /* A failed observer must not strand a completed ticket. */ }
+      if (unsubscribe) observe(unsubscribe);
+      observe(() => options.finish?.(job, {...result}, accepted));
       resolve(result);
     }
     function event(phase: "accepted" | "queued" | "started") {
-      try { options.event?.(job, phase); } catch { /* observational */ }
+      observe(() => options.event?.(job, phase));
     }
     function cancel() {
       if (finished) return;
@@ -91,7 +96,7 @@ export function sessionQueue<D extends object, T>(options: SessionOptions<D & {i
         timeout.aborted ? "timed_out" : admitted.aborted ? "cancelled" : undefined;
       try {
         active.throwIfAborted();
-        options.start?.(job);
+        synchronous(options.start?.(job));
         event("started");
         active.throwIfAborted();
         const result = await options.execute(job, active, now());
@@ -100,7 +105,7 @@ export function sessionQueue<D extends object, T>(options: SessionOptions<D & {i
           end(status, {result});
           active.throwIfAborted();
         }
-        end(options.limited?.(result) ? "limited" : "completed", {result});
+        end(synchronous(options.limited?.(result)) === true ? "limited" : "completed", {result});
       } catch (error) {
         end(interrupted() ?? "failed", {error});
         throw error;
@@ -108,14 +113,14 @@ export function sessionQueue<D extends object, T>(options: SessionOptions<D & {i
     }
     jobs.set(id, entry);
     try {
-      options.accept?.(job);
+      synchronous(options.accept?.(job));
       accepted = true;
       signal?.addEventListener("abort", cancel, {once: true});
       event("accepted");
       if (signal?.aborted) cancel();
       expire();
       if (!finished) {
-        const work = gate.submit({...options.request(job), signal: controller.signal}, run);
+        const work = gate.submit({...synchronous(options.request(job)), signal: controller.signal}, run);
         void work.result.catch(error => end(controller.signal.aborted ? "cancelled" : "failed", {error}));
         unsubscribe = gate.subscribe(change => {
           if (!finished && change.id === work.id && change.kind === "queued") event("queued");
@@ -129,9 +134,10 @@ export function sessionQueue<D extends object, T>(options: SessionOptions<D & {i
   return {
     enqueue,
     list: (allow: (job: Job) => boolean) => [...jobs.values()]
-      .filter(({job}) => allow(job)).map(({job, started}) => ({id: job.id, queued: !started})),
+      .filter(({job}) => synchronous(allow(job)) === true)
+      .map(({job, started}) => ({id: job.id, queued: !started})),
     cancel(allow: (job: Job) => boolean) {
-      for (const entry of jobs.values()) if (allow(entry.job)) {
+      for (const entry of jobs.values()) if (synchronous(allow(entry.job)) === true) {
         entry.cancel();
         return true;
       }

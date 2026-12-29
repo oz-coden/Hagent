@@ -117,3 +117,51 @@ if (["completed", "expired", "cancelled"].includes(job.status)) {
 - `store: false` を指定しても Batch 用の入出力ファイルは別途保存されます。出力とエラーファイルの既定の保持期間は作成から 30 日です。必要な結果は早めに回収してください。
 
 [OpenAI Batch API ガイド](https://developers.openai.com/api/docs/guides/batch) · [API リファレンス](https://developers.openai.com/api/reference/resources/batches/methods/create/)
+
+### 一覧から開始結果を復旧する（0.1.4 以降）
+
+`list` は 1 ページだけ取得し、Responses 用のジョブを返します。`limit` は絞り込み前の件数です（1～100、既定 20）。別用途のジョブしかないページでも `nextAfter` があれば次のページがあります。
+
+```js
+import { openaiBatch } from "@hagent/provider-openai";
+
+const batch = openaiBatch({ apiKey: process.env.OPENAI_API_KEY });
+const first = await batch.list({ limit: 10 });
+for (const job of first.jobs) console.log(job.id, job.status);
+if (first.nextAfter) {
+  const second = await batch.list({ after: first.nextAfter, limit: 10 });
+  console.log(second.jobs.length);
+}
+```
+
+ジョブごとに新しい入力ファイルを用意し、`create` の前にファイル ID を保存してください。開始の応答が届かなければ、別プロセスから次のように照合できます。アップロード自体の応答を失いファイル ID が不明な場合は利用できません。
+
+```js
+import { openaiBatch } from "@hagent/provider-openai";
+
+const batch = openaiBatch({ apiKey: process.env.OPENAI_API_KEY });
+const result = await batch.recover(process.env.INPUT_FILE_ID);
+if (result.status === "found") {
+  console.log(result.job.id, result.job.status);
+} else if (result.status === "ambiguous") {
+  console.log(result.ids); // 同一ファイルの複数のジョブを個別に確認
+} else {
+  console.log("未確認。時間を置いて再照合してください。");
+}
+```
+
+`recover` は全ページを読み取ります。結果は照合時点のものです。反映の遅延や同時実行があるため、未検出は未作成の証明にはなりません。途中の通信失敗やタイムアウトでは例外を返します。いずれも自動で再送・取消はしません。
+
+取消時は保存済みの組を `batch.cancel({ id: batchId, inputFileId: fileId })` に渡すと、対象のエンドポイントとジョブ ID に加えてファイル ID も照合します。既存の `batch.cancel(batchId)` ではファイル ID の一致は確認できません。どちらも直前に状態を取得し、`validating` または `in_progress` の場合のみ取消を要求します。他の状態では取得したジョブをそのまま返します。確認と取消の間に状態が変わる可能性があります。ホスト側で利用者ごとの操作権限を必ず確認してください。
+
+[一覧 API](https://developers.openai.com/api/reference/resources/batches/methods/list/) · [取消 API](https://developers.openai.com/api/reference/resources/batches/methods/cancel/)
+
+### Moderation との併用
+
+[実行例](https://github.com/oz-coden/Hagent/blob/main/examples/moderated-batch.mjs) では、固定の問い合わせを 1 件ずつ検査し、全件が通ったときだけファイルをアップロードします。取得した回答も個別に検査し、許可した本文だけを呼び出し元に渡します。検査に失敗したら処理を中断します。外部に送信できない情報は、最初の検査より前にホストで除去してください。
+
+ソースのルートでビルド後、`OPENAI_API_KEY` と `MODEL` を設定して、各手順を別々に実行します。入力と回答が OpenAI に送信され、生成には料金が発生します。
+
+1. `node examples/moderated-batch.mjs upload` でファイル ID を保存します。
+2. `node examples/moderated-batch.mjs create FILE_ID` を一度実行し、ジョブ ID を保存します。結果が不明なら `node examples/moderated-batch.mjs recover FILE_ID` で照合します。
+3. 終了後に `node examples/moderated-batch.mjs read FILE_ID BATCH_ID` を実行します。端末には本文を出力せず、依頼 ID と判定だけを表示します。
