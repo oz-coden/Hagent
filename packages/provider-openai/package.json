@@ -1,6 +1,6 @@
 {
   "name": "@hagent/provider-openai",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "OpenAI Responses and Chat Completions provider for Hagent",
   "publishConfig": {
     "access": "public",

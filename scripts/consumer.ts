@@ -6,7 +6,7 @@ import { limits } from "@hagent/limits";
 import { run, type Provider, type ToolList } from "@hagent/core";
 import { toolControl } from "@hagent/tool-control";
 import { cli } from "@hagent/interface-cli";
-import { openai, openaiResponses } from "@hagent/provider-openai";
+import { openai, openaiResponses, openaiBatch, openaiBatchFile, type OpenAIBatchInput } from "@hagent/provider-openai";
 import { openrouter } from "@hagent/provider-openrouter";
 import { moderateText, openaiModeration } from "@hagent/moderation";
 import { gemini } from "@hagent/provider-gemini";
@@ -359,3 +359,14 @@ const settings = config({
 const models = modelRegistry<string>({ models: () => [], allow: () => false });
 settings.resolve("user", []);
 models.choices("user");
+
+export async function batchConsumer(input: OpenAIBatchInput, signal: AbortSignal) {
+  const batch = openaiBatch({ apiKey: "demo" });
+  const file: File = openaiBatchFile(input);
+  const job = await batch.create(await batch.upload(input, signal), signal);
+  const items = new Map<string, string>();
+  for await (const row of batch.results(job.id, signal)) {
+    items.set(row.customId, row.ok ? row.text : row.code);
+  }
+  return { file, items };
+}

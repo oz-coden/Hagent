@@ -5,3 +5,11 @@ export { openaiResponses } from "./responses.js";
 export function openai(connection: Connection): Provider {
   return chat(connection, "https://api.openai.com/v1/chat/completions");
 }
+
+export {
+  openaiBatch,
+  openaiBatchFile,
+  type OpenAIBatchInput,
+  type OpenAIBatchJob,
+  type OpenAIBatchResult,
+} from "./batch.js";

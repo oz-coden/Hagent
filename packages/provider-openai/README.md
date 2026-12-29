@@ -53,3 +53,67 @@ const responses = openaiResponses({
   parameters: { reasoning: { effort: "low" } }
 });
 ```
+
+## Batch API でまとめて処理する
+
+`@hagent/provider-openai` 0.1.3 以降の `openaiBatch` は、独立したテキストの依頼を OpenAI の `/v1/responses` にまとめて送ります。通常の `run` とは別に使います。画像、ツール実行、会話の継続、ストリーミングには対応していません。
+
+### 送信前に確認する
+
+`openaiBatchFile` はローカルで入力を検証し JSONL の File を返します。依頼ごとに一意で、個人情報を含まない `customId` を割り当ててください。1 ファイルは同じモデルで 1～50,000 件、UTF-8 で最大 200,000,000 バイトです。ファイルの作成には入力全体をメモリに保持するため、メモリが限られる場合は小さな単位に分割してください。
+
+```js
+import { openaiBatchFile, openaiBatch } from "@hagent/provider-openai";
+
+const input = {
+  model: process.env.MODEL,
+  instructions: "問い合わせを「配送」「返品」「その他」のいずれかに分類してください。",
+  maxOutputTokens: 128,
+  requests: [
+    { customId: "q-1", input: "何日くらいで届きますか？" },
+    { customId: "q-2", input: "サイズ交換はできますか？" },
+  ],
+};
+console.log(openaiBatchFile(input).size);
+```
+
+### アップロードと開始
+
+以下では外部に入力を送信し、生成料金が発生します。`MODEL` には Batch と Responses に対応するモデルを指定してください。ホスト側で事前に予算、送信可否、機密情報を確認します。通常の Provider に適用したモデレーションや利用上限はこの API に引き継がれません。
+
+```js
+// 上の例に続けて実行
+const batch = openaiBatch({ apiKey: process.env.OPENAI_API_KEY });
+const fileId = await batch.upload(input);
+console.log("Input file", fileId);
+const job = await batch.create(fileId);
+console.log("Batch", job.id);
+```
+
+実運用ではファイル ID、ジョブ ID、元の依頼と `customId` の対応を永続化します。自動再試行や常駐ポーリングは行いません。開始要求の応答が失われた場合は、再送前に OpenAI 側で同じファイルのジョブが作成済みか確認してください。
+
+### 後から結果を取得する
+
+別プロセスでも保存したジョブ ID から再開できます。次の例は状態を一度確認し、処理が終了していれば結果を読み取ります。
+
+```js
+import { openaiBatch } from "@hagent/provider-openai";
+
+const batch = openaiBatch({ apiKey: process.env.OPENAI_API_KEY });
+const job = await batch.retrieve(process.env.BATCH_ID);
+console.log(job.status, job.counts, job.errors);
+if (["completed", "expired", "cancelled"].includes(job.status)) {
+  for await (const item of batch.results(job.id)) {
+    // 本文は item.ok が真のときだけ item.text で参照できます。
+    console.log(item.customId, item.ok ? "OK" : item.code, item.usage?.totalTokens);
+  }
+}
+```
+
+- 結果は入力順とは限りません。`results` は最新状態を確認し、出力とエラーの両ファイルを順に読みます。行ごとの失敗、拒否、未完了には `ok: false` を返します。ジョブ全体の検証失敗は `retrieve` の `errors` で行番号とコードを確認します。
+- 行の破損、重複 ID、完了時の件数不一致などは途中で例外になります。1 行の上限は UTF-16 で 16,777,216 コード単位です。保存にはジョブ ID と `customId` の組を使用し、最後に元の依頼一覧と照合してください。
+- `batch.cancel(job.id)` は取消を要求します。`cancelling` 中は再度状態を確認します。取消や 24 時間の処理期限切れでも実行済みの分には課金され、部分結果を取得できる場合があります。
+- 各メソッドの第 2 引数には AbortSignal を渡せます。省略時のタイムアウトは 1 操作につき 120 秒です。通信の中断ではサーバーのジョブは停止しません。
+- `store: false` を指定しても Batch 用の入出力ファイルは別途保存されます。出力とエラーファイルの既定の保持期間は作成から 30 日です。必要な結果は早めに回収してください。
+
+[OpenAI Batch API ガイド](https://developers.openai.com/api/docs/guides/batch) · [API リファレンス](https://developers.openai.com/api/reference/resources/batches/methods/create/)

@@ -233,6 +233,8 @@ HTTP エラーには接続先のホスト名、ステータス、分類、取得
 
 ### OpenAI の API を選ぶ
 
+独立したテキストをまとめて処理する場合は、[OpenAI Batch API の使い方](packages/provider-openai/README.md#batch-api-でまとめて処理する)を参照してください。`openaiBatch` で依頼を送信し、保存したジョブ ID から後で結果を取得できます。
+
 `openai({ apiKey })` は Chat Completions、`openaiResponses({ apiKey })` は Responses を使用します。次は外部 API に接続し、料金が発生し得る例です。
 
 ```js
