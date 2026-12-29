@@ -12,6 +12,27 @@ switch (name) {
     assert.deepEqual(c.resolve("host", []), {});
     break;
   }
+  case "moderation": {
+    const { run } = await import("@hagent/core");
+    const provider = api.moderateText(
+      {
+        capabilities: { streaming: false, tools: false },
+        generate: async () => ({ text: "answer" }),
+      },
+      {
+        classify: async (_, { stage }) => ({
+          flagged: stage === "output",
+          categories: {},
+          scores: {},
+        }),
+      },
+    );
+    const result = await run("question", { provider, model: "local" });
+    assert.ok(result.error instanceof api.ModerationError);
+    assert.equal(result.error.reason, "block");
+    assert.equal(result.text, "");
+    break;
+  }
   case "model-registry": {
     const r = api.modelRegistry({ models: () => [], allow: () => false });
     assert.deepEqual(r.choices(null), []);
