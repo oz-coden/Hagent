@@ -51,6 +51,25 @@ const opts = {
   authorize: (actor, t, op) =>
     actor === "root" || op === "read" || t.id === actor,
 };
+test("config reports rejected subscribers and isolates error handler failures", async () => {
+  const errors = [], seen = [];
+  const c = config({
+    ...opts,
+    async onError(error) {
+      errors.push(error.message);
+      throw Error("reporting failed");
+    },
+  });
+  c.subscribe(async () => { throw Error("async subscriber"); });
+  c.subscribe(() => { throw Error("sync subscriber"); });
+  c.subscribe(change => seen.push(change.revision));
+  assert.equal(c.replace("root", host, 0, {max: 40}).revision, 1);
+  assert.deepEqual(seen, [1]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(errors, ["sync subscriber", "async subscriber"]);
+  assert.equal(c.read("root", host).values.max, 40);
+});
+
 test("layers restrict tools, booleans and cost; request changes never persist", () => {
   const c = config(opts);
   c.replace("root", host, 0, {

@@ -198,6 +198,13 @@ export function config(options: Options) {
   const keep = options.history;
   check(natural(keep));
   const listeners = new Set<(change: Change) => void>();
+  function report(error: unknown) {
+    try {
+      void Promise.resolve(options.onError?.(error)).catch(() => {});
+    } catch {
+      /* The configuration has already been committed. */
+    }
+  }
   function allow(actor: string, t: Target, op: "read" | "write" | "history") {
     name(actor);
     key(t);
@@ -296,13 +303,9 @@ export function config(options: Options) {
       };
       for (const fn of [...listeners]) {
         try {
-          fn(structuredClone(change));
+          void Promise.resolve(fn(structuredClone(change))).catch(report);
         } catch (error) {
-          try {
-            options.onError?.(error);
-          } catch {
-            /* Already committed. */
-          }
+          report(error);
         }
       }
       return current;

@@ -174,6 +174,7 @@ export async function runCandidates<M, T>(models: readonly M[], signal: AbortSig
     id: String(index),
     run() {
       if (index) policy.switching?.(models[index - 1]!, model, failure);
+      signal.throwIfAborted();
       return policy.run(model, index);
     },
   })), {decide(error) {
@@ -199,11 +200,15 @@ export async function retryRequest<T>(options: {
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     let stopped = false;
-    try { return await options.run(attempt, () => { stopped = true; }); }
-    catch (error) {
+    try {
+      const result = await options.run(attempt, () => { stopped = true; });
+      signal.throwIfAborted();
+      return result;
+    } catch (error) {
       signal.throwIfAborted();
       if (stopped || attempt >= retries) throw error;
       const ms = options.delay(error, attempt);
+      signal.throwIfAborted();
       if (ms === undefined) throw error;
       if (!Number.isSafeInteger(ms) || ms < 0 || ms > 2147483647) throw RangeError("Invalid retry delay");
       if (ms) await sleep(ms, undefined, {signal}).catch(e => { signal.throwIfAborted(); throw e; });

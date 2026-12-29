@@ -31,6 +31,75 @@ test("sessions admit once, filter cancellation, and never run cancelled waiters"
   assert.deepEqual(queue.list(() => true), []);
 });
 
+test("rejected session notifications neither leak nor hold a slot", async () => {
+  const events = [];
+  const queue = sessionQueue({
+    gate: limits(), capacity: 1, timeoutMs: 5000,
+    request: () => ({keys: []}),
+    execute: () => 42,
+    async event(job, phase) { events.push(phase); throw Error("event"); },
+    async finish(job, outcome) { events.push(outcome.status); throw Error("finish"); },
+  });
+  assert.equal((await queue.enqueue({}).promise).result, 42);
+  assert.equal((await queue.enqueue({}, {signal: AbortSignal.abort()}).promise).status, "cancelled");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["accepted", "started", "completed", "accepted", "cancelled"]);
+});
+
+test("sessions fail before execution if a persistence barrier returns a promise", async () => {
+  for (const phase of ["accept", "start"]) {
+    let executed = false, accepted;
+    const queue = sessionQueue({
+      gate: limits(), capacity: 1, timeoutMs: 5000,
+      request: () => ({keys: []}),
+      [phase]: async () => { throw Error("late storage failure"); },
+      execute() { executed = true; },
+      finish(job, outcome, saved) { accepted = saved; },
+    });
+    const outcome = await queue.enqueue({}).promise;
+    assert.equal(outcome.status, "failed");
+    assert.match(outcome.error.message, /synchronous/);
+    assert.equal(accepted, phase === "start");
+    assert.equal(executed, false);
+    assert.deepEqual(queue.list(() => true), []);
+  }
+  await new Promise(resolve => setImmediate(resolve));
+});
+
+test("session requests and result classifiers cannot silently accept promises", async () => {
+  for (const phase of ["request", "limited"]) {
+    let executed = false;
+    const queue = sessionQueue({
+      gate: limits(), capacity: 1, timeoutMs: 5000,
+      request: () => ({keys: []}),
+      execute() { executed = true; return 42; },
+      [phase]: async () => { throw Error("unexpected async hook"); },
+    });
+    const outcome = await queue.enqueue({}).promise;
+    assert.equal(outcome.status, "failed");
+    assert.match(outcome.error.message, /synchronous/);
+    assert.equal(executed, phase === "limited");
+  }
+  await new Promise(resolve => setImmediate(resolve));
+});
+
+test("only a synchronous true grants session listing or cancellation", async () => {
+  const queue = sessionQueue({
+    gate: limits(), capacity: 1, timeoutMs: 5000,
+    request: () => ({keys: []}),
+    execute: () => 42,
+  });
+  const ticket = queue.enqueue({});
+  for (const allow of [async () => false, async () => { throw Error("lookup failed"); }]) {
+    assert.throws(() => queue.list(allow), /synchronous/);
+    assert.throws(() => queue.cancel(allow), /synchronous/);
+  }
+  assert.deepEqual(queue.list(() => "false"), []);
+  assert.equal(queue.cancel(() => ({})), false);
+  assert.equal((await ticket.promise).status, "completed");
+  await new Promise(resolve => setImmediate(resolve));
+});
+
 test("expired, pre-aborted, storage failure and timeout release capacity", async () => {
   let calls = 0;
   const queue = sessionQueue({

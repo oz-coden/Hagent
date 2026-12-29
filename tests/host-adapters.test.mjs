@@ -48,6 +48,33 @@ test("each retry has its own dispatch record and a refused reservation stops ret
   }),/^Error: a$/);
 });
 
+test("cancellation wins over late retry results", async () => {
+  const controller = new AbortController();
+  const reason = new Error("cancelled");
+  const attempts = [];
+  await assert.rejects(retryRequest({
+    signal: controller.signal, retries: 2, delay: () => 0,
+    async run(attempt) {
+      attempts.push(attempt);
+      controller.abort(reason);
+      return "late";
+    },
+  }), error => error === reason);
+  assert.deepEqual(attempts, [0]);
+});
+
+test("candidate switching can cancel before the next dispatch", async () => {
+  const reason = new Error("cancelled");
+  const next = new AbortController();
+  const tried = [];
+  await assert.rejects(runCandidates(["a", "b"], next.signal, {
+    run(model) { tried.push(model); throw Error("failed"); },
+    switching: () => next.abort(reason),
+    reason: () => "failed", next: () => true,
+  }), error => error === reason);
+  assert.deepEqual(tried, ["a"]);
+});
+
 test("discord intake orders a channel and recovers after failure",async()=>{
   const events=[], ingest=discordIntake((_,id)=>events.push(id));
   const wait=Promise.withResolvers();
@@ -74,13 +101,19 @@ test("memory filters before ranking and rejects duplicate ids",()=>{
     weight:()=>1,compare:()=>0,limit:1})[0].score,1);
 });
 
-test("SQLite writes stay atomic on the supplied connection",t=>{
+test("SQLite writes stay atomic on the supplied connection",async t=>{
   const db=new DatabaseSync(":memory:");
   t.after(()=>db.close());
   db.exec("CREATE TABLE t(n)");
   assert.throws(()=>immediate(db,()=>{db.exec("INSERT INTO t VALUES(1)");throw Error("failed");}));
   assert.equal(db.prepare("SELECT COUNT(*) n FROM t").get().n,0);
   assert.throws(()=>immediate(db,()=>Promise.resolve()),/synchronous/);
+  assert.throws(()=>immediate(db,async()=>{
+    db.exec("INSERT INTO t VALUES(2)");
+    throw Error("late storage failure");
+  }),/synchronous/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM t").get().n,0);
   assert.equal(db.isTransaction,false);
 });
 

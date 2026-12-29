@@ -173,8 +173,10 @@ export function immediate<T>(
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = write();
-    if (typeof (result as {then?: unknown} | null)?.then === "function")
+    if (typeof (result as {then?: unknown} | null)?.then === "function") {
+      void Promise.resolve(result).catch(() => {});
       throw TypeError("Expected synchronous transaction");
+    }
     db.exec("COMMIT");
     return result;
   } catch (error) {

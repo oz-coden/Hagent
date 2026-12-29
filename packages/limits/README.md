@@ -96,7 +96,7 @@ db.exec("PRAGMA busy_timeout = 1000");
 const store = sqliteStore(db, "shared");
 ```
 
-SQLite は専用接続で BEGIN IMMEDIATE を使い、名前単位で状態を読み書きします。接続の終了はホストが行います。同じ状態を共有するワーカーは規則、時刻基準、保持方針を揃えてください。独自 Store は transaction の同期編集を直列化し、成功時に全体を確定し、例外時に破棄します。
+SQLite は専用接続で BEGIN IMMEDIATE を使い、名前単位で状態を読み書きします。接続の終了はホストが行います。同じ状態を共有するワーカーは規則、時刻基準、保持方針を揃えてください。独自 Store は transaction の同期編集を直列化し、成功時に全体を確定し、例外時に破棄します。組み込みストアは入れ子のトランザクションと Promise を返す編集関数を拒否します。
 
 処理の本体や Promise は保存しません。待機側は pollMs 間隔で再判定し、実行中は leaseMs の約 3 分の 1 ごとに生存を通知します。期限切れの判定は次の操作や inspect で行います。停止したワーカーの待機は取り消し、実行枠は既定で保留します。処理が停止したことを確認してから resolve(id, outcome) で精算してください。expired を release にすると unknown として解放します。通信断や長いイベントループ停止では元の処理が生きている可能性があり、自動解放時に重複実行の危険があります。
 
@@ -118,4 +118,8 @@ const ticket = queue.enqueue({ owner: "local", run: async () => "ok" });
 if (ticket) console.log(await ticket.promise);
 ```
 
-accept と start は同期の保存処理です。例外時は実行しません。event と finish は同期の観測用です。finish の第3引数は accept が成功したかを示します。list と cancel の判定関数はホストが信頼できる主体・権限から構築します。cancel は最初の一致だけを取り消します。
+accept と start は同期の保存処理です。例外を投げた場合や Promise を返した場合はジョブを実行しません。すでに開始された非同期の書き込みは取り消せないため、保存は必ず同期的に完了してください。
+
+event と finish は観測用です。同期的に呼び出し、戻り値の完了を待ちません。通知の失敗はジョブの結果に影響しません。finish の第3引数は accept が成功したかを示します。
+
+request、limited、list と cancel の判定関数は同期関数です。Promise を返すとエラーになります。ホストで本人と操作権限を確認し、list と cancel の判定関数が true を返したジョブだけを対象にします。cancel は最初の一致だけを取り消します。
